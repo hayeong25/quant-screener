@@ -73,7 +73,7 @@ def load_my_holdings() -> list[dict]:
     return []
 
 
-@st.cache_data(ttl=600)
+@st.cache_data(ttl=60)  # 1분마다 가격 갱신
 def load_prices_and_fx(tickers: list[str]) -> tuple[pd.DataFrame, float]:
     """TOP 종목들의 최근 3개월 가격과 USD/KRW 환율을 가져온다."""
     import yfinance as yf
@@ -97,7 +97,7 @@ def load_prices_and_fx(tickers: list[str]) -> tuple[pd.DataFrame, float]:
     return prices, fx_rate
 
 
-@st.cache_data(ttl=600)
+@st.cache_data(ttl=60)  # 1분마다 가격 갱신
 def load_dividend_etfs() -> pd.DataFrame:
     """배당 ETF 데이터를 수집하여 안정성 + 배당 수익률 기준으로 순위를 매긴다."""
     import yfinance as yf
@@ -239,15 +239,19 @@ def load_dividend_etfs() -> pd.DataFrame:
             "변동성": f"{vol * 100:.1f}%",
             "_score": score,
             "_fx": fx_rate,
+            "_timing_order": {2: 0, 1: 1, 0: 2, -1: 3}.get(timing_score, 4),
+            "_div_yield_raw": div_yield,
         })
 
     if not rows:
         return pd.DataFrame()
 
-    df = pd.DataFrame(rows).sort_values("_score", ascending=False)
+    # 매수 타이밍 좋은 순 → 배당수익률 높은 순
+    df = pd.DataFrame(rows).sort_values(
+        ["_timing_order", "_div_yield_raw"], ascending=[True, False]
+    )
     fx_val = df["_fx"].iloc[0]
-    df["순위"] = range(1, len(df) + 1)
-    result = df.set_index("ticker").drop(columns=["_score", "_fx"])
+    result = df.set_index("ticker").drop(columns=["_score", "_fx", "_timing_order", "_div_yield_raw"])
     result.attrs["fx_rate"] = fx_val
     return result
 
@@ -261,6 +265,14 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="collapsed",
 )
+
+# 상단 여백 줄이기 + Deploy/Stop 버튼 숨기기
+st.markdown("""
+<style>
+    .block-container { padding-top: 1rem; }
+    header[data-testid="stHeader"] { display: none; }
+</style>
+""", unsafe_allow_html=True)
 
 screening, factors, portfolio = load_data()
 _korean_names = load_korean_names()
@@ -277,16 +289,15 @@ name_map = pd.Series(
 # =========================================================================
 # Overview (단일 페이지)
 # =========================================================================
-st.title("Quant Screener — Overview")
-st.markdown("미국 주식 1,500+ 종목 — 팩터 분석 + 추세 품질 + 시장 전망 종합")
+st.title("Quant Screener")
 
 # ── TOP 30 종목 테이블 ──
 updated_at = _meta.get("last_updated", "")
 if updated_at:
-    st.subheader("TOP 30 종목 순위")
-    st.caption(f"분석 시각: {updated_at}  |  다음 자동 갱신까지 대시보드에 실시간 반영")
+    st.subheader("TOP 30")
+    st.caption(f"{updated_at} 기준")
 else:
-    st.subheader("TOP 30 종목 순위")
+    st.subheader("TOP 30")
 
 top30 = screening.head(30).copy()
 top30_tickers = top30.index.tolist()
@@ -420,11 +431,17 @@ for ticker in top30_tickers:
         "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
         "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
         "3개월 평균(원)": f"₩{avg_3m:,}" if avg_3m else "-",
-        "순위": rank_val,
     })
 
 display_df = pd.DataFrame(rows, index=top30_tickers)
-st.caption(f"환율 기준: $1 = ₩{fx_rate:,.0f}")
+
+# 상승 가능성 높은 순 → 매수 타이밍 좋은 순 정렬
+_upside_order = {"매우 높음": 0, "높음": 1, "보통": 2, "낮음": 3, "매우 낮음": 4}
+_timing_order = {"지금 매수": 0, "매수 괜찮음": 1, "중립": 2, "조금 대기": 3, "대기 권장": 4, "판단 불가": 5}
+display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
+display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
+display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
+
 st.dataframe(display_df, use_container_width=True, height=700)
 st.markdown(
     """<small>
@@ -438,14 +455,12 @@ st.markdown(
 
 st.markdown("---")
 
-# ── 배당 ETF 순위 ──
-st.subheader("배당 ETF 순위")
-st.caption("고배당 + 저변동 + 안정적 상승 기준 | 배당수익률·변동성·3개월 수익률·베타 종합")
+# ── 배당 ETF ──
+st.subheader("배당 ETF")
 
 div_etf_df = load_dividend_etfs()
 if not div_etf_df.empty:
     etf_fx = div_etf_df.attrs.get("fx_rate", fx_rate)
-    st.caption(f"환율 기준: $1 = ₩{etf_fx:,.0f}")
     st.dataframe(div_etf_df, use_container_width=True, height=550)
     st.markdown(
         """<small>
@@ -611,8 +626,6 @@ if my_holdings:
 
         hold_rows.append({
             "기업명": nm,
-            "상승 가능성": upside,
-            "매수 타이밍": buy_timing_label,
             "추가 매수 추천": add_buy,
             "손절 판단": stop_loss,
             "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
@@ -652,6 +665,4 @@ if my_holdings:
         st.metric("보유 종목 수", f"{len(my_holdings)}종목")
 
     st.dataframe(hold_df, use_container_width=True, height=500)
-    st.caption(f"환율 기준: $1 = ₩{hold_fx:,.0f}")
 
-st.caption(f"데이터는 5분마다 자동 리로드됩니다 | 분석 종목: {len(factors)}개")
