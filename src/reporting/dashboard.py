@@ -630,7 +630,6 @@ if my_holdings:
         pnl_pct = (pnl / cost * 100) if cost > 0 else 0
 
         hold_rows.append({
-            "분야": sector_val,
             "기업명": nm,
             "추가 매수 여부": add_buy,
             "손절 판단": stop_loss,
@@ -640,8 +639,6 @@ if my_holdings:
             "수익률": f"{pnl_pct:+.1f}%",
             "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
-            "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
-            "3개월 평균(원)": f"₩{avg_3m:,}" if avg_3m else "-",
         })
 
     hold_df = pd.DataFrame(hold_rows, index=holding_tickers)
