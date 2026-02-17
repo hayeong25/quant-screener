@@ -1,0 +1,75 @@
+"""정규화 모듈 — Z-score, 백분위 순위, 윈저라이제이션."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+
+class Normalizer:
+    """팩터 원시값을 비교 가능한 점수로 정규화한다."""
+
+    @staticmethod
+    def winsorize(series: pd.Series, lower: float = 0.025, upper: float = 0.975) -> pd.Series:
+        """극단값을 지정 백분위로 클리핑한다.
+
+        Args:
+            series: 원시 팩터 값
+            lower: 하한 백분위 (기본 2.5%)
+            upper: 상한 백분위 (기본 97.5%)
+        """
+        low_val = series.quantile(lower)
+        high_val = series.quantile(upper)
+        return series.clip(lower=low_val, upper=high_val)
+
+    @staticmethod
+    def zscore(series: pd.Series) -> pd.Series:
+        """Z-스코어 정규화 = (값 - 평균) / 표준편차."""
+        mean = series.mean()
+        std = series.std()
+        if std == 0 or pd.isna(std):
+            return pd.Series(0.0, index=series.index)
+        return (series - mean) / std
+
+    @staticmethod
+    def percentile_rank(series: pd.Series) -> pd.Series:
+        """백분위 순위 (0~100)."""
+        return series.rank(pct=True) * 100
+
+    @staticmethod
+    def minmax(series: pd.Series) -> pd.Series:
+        """Min-Max 스케일링 (0~1)."""
+        min_val = series.min()
+        max_val = series.max()
+        if max_val == min_val:
+            return pd.Series(0.5, index=series.index)
+        return (series - min_val) / (max_val - min_val)
+
+    def normalize(
+        self,
+        series: pd.Series,
+        method: str = "percentile",
+        winsorize: bool = True,
+        lower: float = 0.025,
+        upper: float = 0.975,
+    ) -> pd.Series:
+        """팩터 값을 정규화한다.
+
+        Args:
+            series: 원시 팩터 값
+            method: 정규화 방법 ("zscore" | "percentile" | "minmax")
+            winsorize: 윈저라이제이션 적용 여부
+            lower: 윈저라이제이션 하한 백분위
+            upper: 윈저라이제이션 상한 백분위
+        """
+        result = series.copy()
+        if winsorize:
+            result = self.winsorize(result, lower, upper)
+
+        normalizers = {
+            "zscore": self.zscore,
+            "percentile": self.percentile_rank,
+            "minmax": self.minmax,
+        }
+        return normalizers[method](result)

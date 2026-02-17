@@ -1,0 +1,480 @@
+"""Quant Screener CLI — 전체 파이프라인을 실행한다.
+
+흐름: 미국 주식 전체 유니버스 → 가격/재무 데이터 수집 → 팩터 계산 → 스코어링 → 포트폴리오 구성
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+import time
+from pathlib import Path
+
+# Windows 콘솔 UTF-8 출력 설정
+if sys.platform == "win32":
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
+import numpy as np
+import pandas as pd
+import yfinance as yf
+import yaml
+
+# 프로젝트 루트를 Python 경로에 추가
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.factors.value import ValueFactors
+from src.factors.momentum import MomentumFactors
+from src.factors.quality import QualityFactors
+from src.factors.growth import GrowthFactors
+from src.factors.risk import RiskFactors
+from src.factors.registry import FactorRegistry
+from src.scoring.composite import CompositeScorer
+from src.portfolio.constructor import PortfolioConstructor
+
+logger = logging.getLogger(__name__)
+
+
+# =========================================================================
+# 1. 유니버스 수집
+# =========================================================================
+def _fetch_wiki_table(url: str, symbol_col: str, name_col: str) -> pd.DataFrame:
+    """Wikipedia 테이블에서 티커/기업명을 가져오는 헬퍼."""
+    import io
+    import urllib.request
+
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req) as resp:
+        html = resp.read().decode("utf-8")
+    tables = pd.read_html(io.StringIO(html))
+    df = tables[0]
+    # Symbol 컬럼명이 다를 수 있으므로 유연하게 매칭
+    sym_col = None
+    nm_col = None
+    for c in df.columns:
+        cl = str(c).lower().strip()
+        if cl in (symbol_col.lower(), "symbol", "ticker", "ticker symbol"):
+            sym_col = c
+        if cl in (name_col.lower(), "security", "company", "company name", "name"):
+            nm_col = c
+    if sym_col is None:
+        sym_col = df.columns[0]
+    if nm_col is None:
+        nm_col = df.columns[1]
+    result = df[[sym_col, nm_col]].copy()
+    result.columns = ["symbol", "name"]
+    result["symbol"] = result["symbol"].astype(str).str.strip().str.replace(".", "-", regex=False)
+    # 유효한 티커만 남기기 (영문 대문자 + 숫자 + 하이픈, 최대 5자)
+    valid_mask = result["symbol"].str.match(r"^[A-Z][A-Z0-9\-]{0,5}$")
+    result = result[valid_mask].reset_index(drop=True)
+    return result
+
+
+def fetch_universe() -> tuple[list[str], dict[str, str]]:
+    """미국 주식 전체 유니버스를 수집한다.
+
+    S&P 500 + S&P 400 MidCap + S&P 600 SmallCap + NASDAQ-100 을 합쳐
+    약 1,500+ 종목의 포괄적 유니버스를 구성한다.
+    한국인 투자자가 구매할 수 있는 NYSE/NASDAQ/AMEX 상장 종목을 모두 포함한다.
+    """
+    logger.info("미국 주식 전체 유니버스 수집 중 (S&P 1500 + NASDAQ-100)...")
+
+    all_stocks = pd.DataFrame(columns=["symbol", "name"])
+
+    sources = [
+        ("S&P 500", "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", "symbol", "security"),
+        ("S&P 400 MidCap", "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies", "symbol", "security"),
+        ("S&P 600 SmallCap", "https://en.wikipedia.org/wiki/List_of_S%26P_600_companies", "symbol", "security"),
+        ("NASDAQ-100", "https://en.wikipedia.org/wiki/Nasdaq-100", "ticker", "company"),
+    ]
+
+    for label, url, sym_col, nm_col in sources:
+        try:
+            df = _fetch_wiki_table(url, sym_col, nm_col)
+            before = len(all_stocks)
+            all_stocks = pd.concat([all_stocks, df], ignore_index=True)
+            logger.info("  %s: %d종목 수집", label, len(df))
+        except Exception as e:
+            logger.warning("  %s 수집 실패 (건너뜀): %s", label, e)
+
+    # 중복 제거 (첫 번째 등장한 이름 유지)
+    all_stocks = all_stocks.drop_duplicates(subset="symbol", keep="first")
+
+    tickers = all_stocks["symbol"].tolist()
+    name_map = dict(zip(all_stocks["symbol"], all_stocks["name"]))
+
+    logger.info("전체 유니버스: %d개 종목 (중복 제거 후)", len(tickers))
+    return tickers, name_map
+
+
+# =========================================================================
+# 2. 가격 데이터 수집
+# =========================================================================
+def fetch_prices(tickers: list[str], period: str = "2y") -> pd.DataFrame:
+    """yfinance로 전 종목 일별 종가를 일괄 다운로드한다."""
+    logger.info("가격 데이터 다운로드 (기간: %s)...", period)
+    data = yf.download(tickers, period=period, auto_adjust=True, progress=False)
+    close = data["Close"]
+    logger.info("가격 데이터: %d일 × %d종목", *close.shape)
+    return close
+
+
+# =========================================================================
+# 3. 재무 데이터 수집 (yfinance info 일괄 조회)
+# =========================================================================
+def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
+    """yfinance Ticker.info에서 핵심 재무 지표를 수집한다."""
+    fields = [
+        "trailingPE", "priceToBook", "enterpriseToEbitda",
+        "freeCashflow", "marketCap", "totalDebt", "totalCash",
+        "ebitda", "trailingEps",
+        "returnOnEquity", "returnOnAssets", "grossMargins",
+        "debtToEquity", "operatingCashflow",
+        "revenueGrowth", "earningsGrowth",
+        "totalRevenue", "grossProfits", "netIncomeToCommon",
+        "sharesOutstanding", "currentRatio",
+        "sector",
+        "beta",
+    ]
+
+    records = []
+    total = len(tickers)
+
+    logger.info("재무 데이터 수집 시작: %d개 종목", total)
+
+    # 배치 처리: yfinance Tickers 객체를 활용
+    batch_size = 80
+    for i in range(0, total, batch_size):
+        batch = tickers[i : i + batch_size]
+        batch_num = i // batch_size + 1
+        total_batches = (total + batch_size - 1) // batch_size
+        logger.info("  배치 %d/%d (%d종목)...", batch_num, total_batches, len(batch))
+
+        ticker_objs = yf.Tickers(" ".join(batch))
+        for symbol in batch:
+            try:
+                info = ticker_objs.tickers[symbol].info
+                row = {"ticker": symbol}
+                for f in fields:
+                    row[f] = info.get(f)
+                records.append(row)
+            except Exception as e:
+                logger.debug("  %s 건너뜀: %s", symbol, e)
+
+        time.sleep(0.2)  # rate limit 방지
+
+    df = pd.DataFrame(records).set_index("ticker")
+    logger.info("재무 데이터 수집 완료: %d개 종목", len(df))
+    return df
+
+
+# =========================================================================
+# 4. 팩터 계산
+# =========================================================================
+def calculate_factors(
+    fundamentals: pd.DataFrame,
+    close_prices: pd.DataFrame,
+    benchmark_close: pd.Series,
+) -> pd.DataFrame:
+    """수집된 데이터로부터 전체 팩터를 계산한다."""
+    logger.info("팩터 계산 시작...")
+    tickers = fundamentals.index.tolist()
+    factor_df = pd.DataFrame(index=tickers)
+
+    # --- 가치 팩터 ---
+    factor_df["pe_ratio"] = fundamentals["trailingPE"]
+    factor_df["pb_ratio"] = fundamentals["priceToBook"]
+    factor_df["ev_to_ebitda"] = fundamentals["enterpriseToEbitda"]
+
+    mcap = fundamentals["marketCap"]
+    fcf = fundamentals["freeCashflow"]
+    factor_df["fcf_yield"] = ValueFactors.fcf_yield(
+        fcf.fillna(0), mcap.fillna(0)
+    )
+
+    # --- 모멘텀 팩터 ---
+    for ticker in tickers:
+        if ticker not in close_prices.columns:
+            continue
+        ts = close_prices[ticker].dropna()
+        if len(ts) < 253:
+            continue
+
+        # 12-1 모멘텀
+        mom_12_1 = MomentumFactors.price_momentum(ts, lookback=252, skip=21)
+        factor_df.loc[ticker, "price_momentum_12_1"] = mom_12_1.iloc[-1]
+
+        # 6-1 모멘텀
+        mom_6_1 = MomentumFactors.price_momentum(ts, lookback=126, skip=21)
+        factor_df.loc[ticker, "price_momentum_6_1"] = mom_6_1.iloc[-1]
+
+        # RSI
+        rsi_series = MomentumFactors.rsi(ts)
+        factor_df.loc[ticker, "rsi_14"] = rsi_series.iloc[-1]
+
+    # --- 퀄리티 팩터 ---
+    factor_df["roe"] = fundamentals["returnOnEquity"].apply(
+        lambda x: x * 100 if pd.notna(x) else np.nan
+    )
+    factor_df["gross_margin"] = fundamentals["grossMargins"].apply(
+        lambda x: x * 100 if pd.notna(x) else np.nan
+    )
+    factor_df["debt_to_equity"] = fundamentals["debtToEquity"]
+
+    # ROIC 근사 (yfinance에서 직접 제공하지 않으므로 ROA 기반 대리 지표)
+    factor_df["roic"] = fundamentals["returnOnAssets"].apply(
+        lambda x: x * 100 if pd.notna(x) else np.nan
+    )
+
+    # 피오트로스키 F-Score 간이 버전 (사용 가능한 데이터로 부분 계산)
+    f_score = pd.Series(0, index=tickers, dtype=int)
+    f_score += (fundamentals["netIncomeToCommon"].fillna(0) > 0).astype(int)
+    f_score += (fundamentals["operatingCashflow"].fillna(0) > 0).astype(int)
+    f_score += (fundamentals["returnOnAssets"].fillna(0) > 0).astype(int)
+    f_score += (fundamentals["operatingCashflow"].fillna(0) >
+                fundamentals["netIncomeToCommon"].fillna(0)).astype(int)
+    f_score += (fundamentals["debtToEquity"].fillna(999) < 100).astype(int)
+    f_score += (fundamentals["currentRatio"].fillna(0) > 1).astype(int)
+    f_score += (fundamentals["grossMargins"].fillna(0) > 0.3).astype(int)
+    factor_df["piotroski_f_score"] = f_score
+
+    # --- 성장 팩터 ---
+    factor_df["revenue_growth_yoy"] = fundamentals["revenueGrowth"].apply(
+        lambda x: x * 100 if pd.notna(x) else np.nan
+    )
+    factor_df["eps_growth_yoy"] = fundamentals["earningsGrowth"].apply(
+        lambda x: x * 100 if pd.notna(x) else np.nan
+    )
+    # 3Y CAGR — 단일 시점 데이터로는 정확한 계산 불가, revenueGrowth로 대리
+    factor_df["revenue_growth_3y_cagr"] = factor_df["revenue_growth_yoy"]
+
+    # --- 리스크 팩터 ---
+    factor_df["beta"] = fundamentals["beta"]
+
+    for ticker in tickers:
+        if ticker not in close_prices.columns:
+            continue
+        ts = close_prices[ticker].dropna()
+        if len(ts) < 253:
+            continue
+
+        returns = ts.pct_change().dropna()
+
+        # 연율화 변동성
+        vol = RiskFactors.annualized_volatility(returns, window=252)
+        factor_df.loc[ticker, "volatility_annual"] = vol.iloc[-1]
+
+        # 최대 낙폭 (1년)
+        mdd = RiskFactors.max_drawdown(ts.iloc[-252:])
+        factor_df.loc[ticker, "max_drawdown"] = mdd.iloc[-1]
+
+    # 섹터 정보 보존
+    factor_df["sector"] = fundamentals["sector"]
+
+    logger.info("팩터 계산 완료: %d종목 × %d팩터", *factor_df.shape)
+    return factor_df
+
+
+# =========================================================================
+# 5. 유니버스 필터링
+# =========================================================================
+def apply_universe_filter(
+    factor_df: pd.DataFrame,
+    fundamentals: pd.DataFrame,
+    config_path: str = "config/universe.yaml",
+) -> pd.DataFrame:
+    """universe.yaml 설정에 따라 유니버스를 필터링한다."""
+    with open(config_path, encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+
+    filters = cfg.get("filters", {})
+    before = len(factor_df)
+
+    # 시가총액 필터
+    min_mcap = filters.get("min_market_cap", 0)
+    if min_mcap > 0:
+        valid = fundamentals["marketCap"].fillna(0) >= min_mcap
+        factor_df = factor_df[valid.reindex(factor_df.index, fill_value=False)]
+
+    # 섹터 제외
+    exclude_sectors = cfg.get("exclude_sectors", [])
+    if exclude_sectors:
+        factor_df = factor_df[~factor_df["sector"].isin(exclude_sectors)]
+
+    after = len(factor_df)
+    logger.info("유니버스 필터링: %d → %d종목", before, after)
+    return factor_df
+
+
+# =========================================================================
+# 6. 결과 출력
+# =========================================================================
+def print_results(
+    scored_df: pd.DataFrame,
+    portfolio: pd.DataFrame,
+    factor_df: pd.DataFrame,
+) -> None:
+    """스크리닝 결과를 터미널에 출력한다."""
+    print("\n" + "=" * 80)
+    print("  QUANT SCREENER — 최종 스크리닝 결과")
+    print("=" * 80)
+
+    # 상위 30 종목 순위
+    score_cols = [c for c in scored_df.columns if c.startswith("score_")]
+    display_cols = score_cols + ["composite_score", "rank"]
+    top = scored_df.head(30)[display_cols].copy()
+
+    # 기업명, 섹터 정보 추가
+    if "company_name" in factor_df.columns:
+        top.insert(0, "company_name", factor_df["company_name"].reindex(top.index))
+    if "sector" in factor_df.columns:
+        top.insert(0, "sector", factor_df["sector"].reindex(top.index))
+
+    print("\n[ 상위 30 종목 순위 ]")
+    print("-" * 80)
+
+    # 깔끔한 테이블 출력
+    pd.set_option("display.max_columns", 20)
+    pd.set_option("display.width", 120)
+    pd.set_option("display.float_format", lambda x: f"{x:.2f}")
+    print(top.to_string())
+
+    # 포트폴리오 구성
+    print("\n\n[ 포트폴리오 구성 (동일 비중) ]")
+    print("-" * 80)
+    port_display = portfolio.copy()
+    port_display["weight_pct"] = port_display["weight"] * 100
+    if "company_name" in factor_df.columns:
+        port_display.insert(0, "company_name", factor_df["company_name"].reindex(port_display.index))
+    if "sector" in factor_df.columns:
+        port_display.insert(0, "sector", factor_df["sector"].reindex(port_display.index))
+    print(port_display.to_string())
+
+    # 섹터별 분포
+    if "sector" in port_display.columns:
+        print("\n\n[ 섹터별 비중 ]")
+        print("-" * 40)
+        sector_weights = port_display.groupby("sector")["weight_pct"].sum().sort_values(ascending=False)
+        for sector, weight in sector_weights.items():
+            bar = "█" * int(weight)
+            print(f"  {sector:<25s} {weight:5.1f}% {bar}")
+
+    # 팩터 요약 통계
+    print("\n\n[ 포트폴리오 팩터 요약 (평균값) ]")
+    print("-" * 40)
+    numeric_factors = [
+        "pe_ratio", "pb_ratio", "ev_to_ebitda", "fcf_yield",
+        "price_momentum_12_1", "rsi_14",
+        "roe", "gross_margin", "debt_to_equity", "roic",
+        "piotroski_f_score",
+        "revenue_growth_yoy", "eps_growth_yoy",
+        "beta", "volatility_annual", "max_drawdown",
+    ]
+    port_tickers = portfolio.index.tolist()
+    for f in numeric_factors:
+        if f in factor_df.columns:
+            port_val = factor_df.loc[
+                factor_df.index.isin(port_tickers), f
+            ].mean()
+            univ_val = factor_df[f].mean()
+            if pd.notna(port_val) and pd.notna(univ_val):
+                diff = port_val - univ_val
+                arrow = "▲" if diff > 0 else "▼" if diff < 0 else "─"
+                print(f"  {f:<25s}  포트폴리오: {port_val:>8.2f}  |  유니버스: {univ_val:>8.2f}  {arrow} {diff:+.2f}")
+
+    print("\n" + "=" * 80)
+
+
+# =========================================================================
+# 메인
+# =========================================================================
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Quant Screener — 미국 주식 다중 팩터 스크리닝 시스템",
+    )
+    parser.add_argument("--log-level", default="INFO",
+                        choices=["DEBUG", "INFO", "WARNING", "ERROR"])
+    parser.add_argument("--top-n", type=int, default=30)
+    parser.add_argument("--config-dir", default=str(PROJECT_ROOT / "config"))
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=getattr(logging, args.log_level),
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+    start_time = time.time()
+    config_dir = args.config_dir
+
+    # ── 1. 유니버스 수집 ──
+    tickers, name_map = fetch_universe()
+
+    # ── 2. 가격 데이터 수집 ──
+    close_prices = fetch_prices(tickers, period="2y")
+
+    # 벤치마크 (SPY)
+    spy = yf.download("SPY", period="2y", auto_adjust=True, progress=False)["Close"]
+
+    # ── 3. 재무 데이터 수집 ──
+    fundamentals = fetch_fundamentals(tickers)
+
+    # ── 4. 팩터 계산 ──
+    factor_df = calculate_factors(fundamentals, close_prices, spy)
+
+    # 기업명 추가
+    factor_df.insert(0, "company_name", factor_df.index.map(
+        lambda t: name_map.get(t, "")
+    ))
+
+    # ── 5. 유니버스 필터링 ──
+    factor_df = apply_universe_filter(
+        factor_df, fundamentals, f"{config_dir}/universe.yaml"
+    )
+
+    # ── 6. 스코어링 ──
+    registry = FactorRegistry(f"{config_dir}/factors.yaml")
+    scorer = CompositeScorer(registry)
+
+    # 스코어링에 사용할 팩터만 추출 (sector 등 비수치 제외)
+    scoring_factors = registry.all_factor_names()
+    scoring_input = factor_df[
+        [c for c in scoring_factors if c in factor_df.columns]
+    ].copy()
+
+    # NaN이 너무 많은 종목 제거 (팩터의 50% 이상 결측이면 제외)
+    min_factors = len(scoring_input.columns) * 0.5
+    scoring_input = scoring_input.dropna(thresh=int(min_factors))
+    logger.info("스코어링 대상: %d종목 (%d팩터)",
+                len(scoring_input), len(scoring_input.columns))
+
+    scored_df = scorer.score(scoring_input)
+
+    # ── 7. 포트폴리오 구성 ──
+    constructor = PortfolioConstructor(f"{config_dir}/universe.yaml")
+    portfolio = constructor.equal_weight(scored_df)
+    portfolio = constructor.apply_constraints(portfolio, max_position=0.05)
+
+    # ── 8. 결과 출력 ──
+    elapsed = time.time() - start_time
+    logger.info("전체 파이프라인 소요 시간: %.1f초", elapsed)
+
+    print_results(scored_df, portfolio, factor_df)
+
+    # ── 9. 결과 CSV 저장 ──
+    output_dir = PROJECT_ROOT / "output"
+    output_dir.mkdir(exist_ok=True)
+
+    today = pd.Timestamp.now().strftime("%Y%m%d")
+    scored_df.to_csv(output_dir / f"screening_{today}.csv")
+    portfolio.to_csv(output_dir / f"portfolio_{today}.csv")
+    factor_df.to_csv(output_dir / f"factors_{today}.csv")
+    logger.info("결과 저장: output/ 디렉토리")
+
+
+if __name__ == "__main__":
+    main()

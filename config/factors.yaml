@@ -1,0 +1,92 @@
+# =============================================================================
+# 팩터 정의 및 가중치
+# =============================================================================
+
+# 정규화 설정
+normalization:
+  method: "percentile"             # zscore | percentile | minmax
+  winsorize:
+    enabled: true
+    lower: 0.025                   # 2.5 백분위
+    upper: 0.975                   # 97.5 백분위
+  sector_neutral: false            # true: 섹터 내 순위, false: 전체 순위
+
+# -----------------------------------------------------------------------------
+# 팩터 카테고리별 정의
+# 각 팩터: name, weight(카테고리 내 비중), direction(asc=낮을수록 좋음, desc=높을수록 좋음)
+# -----------------------------------------------------------------------------
+
+categories:
+  value:
+    weight: 0.25                   # 전체 복합 점수에서의 비중
+    factors:
+      - name: "ev_to_ebitda"
+        weight: 0.30
+        direction: "asc"           # 낮을수록 저평가
+      - name: "fcf_yield"
+        weight: 0.30
+        direction: "desc"          # 높을수록 매력적
+      - name: "pe_ratio"
+        weight: 0.20
+        direction: "asc"
+      - name: "pb_ratio"
+        weight: 0.20
+        direction: "asc"
+
+  momentum:
+    weight: 0.25
+    factors:
+      - name: "price_momentum_12_1"
+        weight: 0.40
+        direction: "desc"          # 높을수록 강한 모멘텀
+      - name: "price_momentum_6_1"
+        weight: 0.30
+        direction: "desc"
+      - name: "rsi_14"
+        weight: 0.30
+        direction: "desc"          # 50~70 범위가 이상적
+
+  quality:
+    weight: 0.25
+    factors:
+      - name: "roic"
+        weight: 0.30
+        direction: "desc"          # 높을수록 고품질
+      - name: "roe"
+        weight: 0.20
+        direction: "desc"
+      - name: "gross_margin"
+        weight: 0.20
+        direction: "desc"
+      - name: "debt_to_equity"
+        weight: 0.15
+        direction: "asc"           # 낮을수록 안전
+      - name: "piotroski_f_score"
+        weight: 0.15
+        direction: "desc"
+
+  growth:
+    weight: 0.15
+    factors:
+      - name: "revenue_growth_yoy"
+        weight: 0.35
+        direction: "desc"
+      - name: "eps_growth_yoy"
+        weight: 0.35
+        direction: "desc"
+      - name: "revenue_growth_3y_cagr"
+        weight: 0.30
+        direction: "desc"
+
+  risk:
+    weight: 0.10
+    factors:
+      - name: "beta"
+        weight: 0.30
+        direction: "asc"           # 낮을수록 안정적
+      - name: "volatility_annual"
+        weight: 0.40
+        direction: "asc"
+      - name: "max_drawdown"
+        weight: 0.30
+        direction: "asc"           # 절대값 기준 낮을수록 양호

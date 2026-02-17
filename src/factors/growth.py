@@ -1,0 +1,37 @@
+"""성장 팩터 — 매출/EPS 성장률, CAGR 등."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+
+class GrowthFactors:
+    """재무 데이터로부터 성장 팩터를 계산한다."""
+
+    @staticmethod
+    def yoy_growth(current: pd.Series, previous: pd.Series) -> pd.Series:
+        """전년 대비 성장률 (YoY %).
+
+        Args:
+            current: 현재 기간 값
+            previous: 직전 동일 기간 값
+
+        Returns:
+            성장률 (%)
+        """
+        return ((current / previous.replace(0, float("nan"))) - 1) * 100
+
+    @staticmethod
+    def cagr(start_value: pd.Series, end_value: pd.Series, years: int) -> pd.Series:
+        """연평균 복합 성장률 (CAGR %).
+
+        Args:
+            start_value: 시작 시점 값
+            end_value: 종료 시점 값
+            years: 기간 (년)
+        """
+        ratio = end_value / start_value.replace(0, float("nan"))
+        # 음수 비율은 CAGR 계산 불가
+        ratio = ratio.where(ratio > 0, float("nan"))
+        return (np.power(ratio, 1 / years) - 1) * 100

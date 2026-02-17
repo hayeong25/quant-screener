@@ -1,0 +1,71 @@
+"""팩터 레지스트리 — config/factors.yaml 기반으로 팩터를 동적으로 관리한다."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+import yaml
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class FactorDef:
+    """단일 팩터 정의."""
+
+    name: str
+    category: str           # value | momentum | quality | growth | risk
+    weight: float           # 카테고리 내 가중치
+    direction: str          # asc (낮을수록 좋음) | desc (높을수록 좋음)
+
+
+@dataclass
+class CategoryDef:
+    """팩터 카테고리 정의."""
+
+    name: str
+    weight: float           # 전체 복합 점수에서의 가중치
+    factors: list[FactorDef]
+
+
+class FactorRegistry:
+    """factors.yaml에서 팩터 설정을 읽어 관리한다."""
+
+    def __init__(self, config_path: str = "config/factors.yaml"):
+        with open(config_path, encoding="utf-8") as f:
+            raw = yaml.safe_load(f)
+
+        self.normalization = raw.get("normalization", {})
+        self.categories: list[CategoryDef] = []
+
+        for cat_name, cat_cfg in raw.get("categories", {}).items():
+            factors = [
+                FactorDef(
+                    name=f["name"],
+                    category=cat_name,
+                    weight=f["weight"],
+                    direction=f["direction"],
+                )
+                for f in cat_cfg.get("factors", [])
+            ]
+            self.categories.append(
+                CategoryDef(name=cat_name, weight=cat_cfg["weight"], factors=factors)
+            )
+        logger.info(
+            "팩터 레지스트리 로드: %d 카테고리, %d 팩터",
+            len(self.categories),
+            sum(len(c.factors) for c in self.categories),
+        )
+
+    def get_category(self, name: str) -> CategoryDef | None:
+        """카테고리명으로 카테고리 정의를 반환한다."""
+        for cat in self.categories:
+            if cat.name == name:
+                return cat
+        return None
+
+    def all_factor_names(self) -> list[str]:
+        """모든 팩터명 리스트를 반환한다."""
+        return [f.name for c in self.categories for f in c.factors]

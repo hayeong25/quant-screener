@@ -1,0 +1,92 @@
+# =============================================================================
+# 안정형 투자 팩터 가중치 (Conservative Profile)
+# =============================================================================
+# 핵심 원칙:
+#   - 리스크 최소화 (낮은 변동성, 낮은 베타, 작은 MDD)
+#   - 고품질 기업 우선 (높은 수익성, 낮은 부채)
+#   - 급등주 회피 (모멘텀 비중 축소, 과열 필터링)
+#   - 적정 가치 (합리적 밸류에이션)
+# =============================================================================
+
+normalization:
+  method: "percentile"
+  winsorize:
+    enabled: true
+    lower: 0.025
+    upper: 0.975
+  sector_neutral: false
+
+categories:
+  risk:
+    weight: 0.30                       # 10% → 30% (안정성 최우선)
+    factors:
+      - name: "beta"
+        weight: 0.30
+        direction: "asc"               # 낮을수록 안정적
+      - name: "volatility_annual"
+        weight: 0.40
+        direction: "asc"               # 낮을수록 안정적
+      - name: "max_drawdown"
+        weight: 0.30
+        direction: "asc"               # 낙폭 작을수록 좋음
+
+  quality:
+    weight: 0.30                       # 25% → 30% (우량 기업 선호)
+    factors:
+      - name: "roic"
+        weight: 0.25
+        direction: "desc"
+      - name: "roe"
+        weight: 0.20
+        direction: "desc"
+      - name: "gross_margin"
+        weight: 0.20
+        direction: "desc"
+      - name: "debt_to_equity"
+        weight: 0.20
+        direction: "asc"               # 부채 비중 ↑ (안정성)
+      - name: "piotroski_f_score"
+        weight: 0.15
+        direction: "desc"
+
+  value:
+    weight: 0.20                       # 25% → 20%
+    factors:
+      - name: "ev_to_ebitda"
+        weight: 0.30
+        direction: "asc"
+      - name: "fcf_yield"
+        weight: 0.30
+        direction: "desc"
+      - name: "pe_ratio"
+        weight: 0.20
+        direction: "asc"
+      - name: "pb_ratio"
+        weight: 0.20
+        direction: "asc"
+
+  momentum:
+    weight: 0.10                       # 25% → 10% (급등주 회피)
+    factors:
+      - name: "price_momentum_12_1"
+        weight: 0.40
+        direction: "desc"
+      - name: "price_momentum_6_1"
+        weight: 0.30
+        direction: "desc"
+      - name: "rsi_14"
+        weight: 0.30
+        direction: "desc"
+
+  growth:
+    weight: 0.10                       # 15% → 10% (성장보다 안정)
+    factors:
+      - name: "revenue_growth_yoy"
+        weight: 0.35
+        direction: "desc"
+      - name: "eps_growth_yoy"
+        weight: 0.35
+        direction: "desc"
+      - name: "revenue_growth_3y_cagr"
+        weight: 0.30
+        direction: "desc"

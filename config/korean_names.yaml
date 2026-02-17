@@ -1,0 +1,382 @@
+# 미국 주요 기업 한글명 매핑
+# 티커: 한글 기업명
+# 매핑이 없는 기업은 영문명이 그대로 표시됩니다.
+
+# === 대형 기술주 ===
+AAPL: 애플
+MSFT: 마이크로소프트
+GOOGL: 알파벳 (구글) A
+GOOG: 알파벳 (구글) C
+AMZN: 아마존
+META: 메타 (페이스북)
+NVDA: 엔비디아
+TSLA: 테슬라
+AVGO: 브로드컴
+ORCL: 오라클
+CRM: 세일즈포스
+ADBE: 어도비
+AMD: AMD
+INTC: 인텔
+CSCO: 시스코
+IBM: IBM
+QCOM: 퀄컴
+TXN: 텍사스 인스트루먼츠
+AMAT: 어플라이드 머티리얼즈
+MU: 마이크론
+LRCX: 램리서치
+KLAC: KLA
+SNPS: 시놉시스
+CDNS: 케이던스
+MRVL: 마벨 테크놀로지
+ON: 온세미컨덕터
+NXPI: NXP 반도체
+ADI: 아날로그 디바이시스
+MCHP: 마이크로칩 테크놀로지
+NOW: 서비스나우
+PANW: 팔로알토 네트웍스
+CRWD: 크라우드스트라이크
+SNOW: 스노우플레이크
+DDOG: 데이터독
+NET: 클라우드플레어
+ZS: 지스케일러
+FTNT: 포티넷
+PLTR: 팔란티어
+SHOP: 쇼피파이
+SQ: 블록 (스퀘어)
+COIN: 코인베이스
+UBER: 우버
+ABNB: 에어비앤비
+DASH: 도어대시
+RBLX: 로블록스
+U: 유니티
+SNAP: 스냅
+PINS: 핀터레스트
+ROKU: 로쿠
+DELL: 델 테크놀로지
+HPQ: HP
+HPE: HPE
+SMCI: 슈퍼마이크로컴퓨터
+ARM: ARM 홀딩스
+APP: 앱러빈
+
+# === 통신/미디어 ===
+NFLX: 넷플릭스
+DIS: 디즈니
+CMCSA: 컴캐스트
+T: AT&T
+VZ: 버라이즌
+TMUS: T-모바일
+PARA: 파라마운트
+WBD: 워너브라더스 디스커버리
+FOX: 폭스 A
+FOXA: 폭스 B
+SPOT: 스포티파이
+TTD: 더 트레이드 데스크
+
+# === 금융 ===
+JPM: JP모건 체이스
+BAC: 뱅크오브아메리카
+WFC: 웰스파고
+GS: 골드만삭스
+MS: 모건스탠리
+C: 씨티그룹
+BLK: 블랙록
+SCHW: 찰스슈왑
+AXP: 아메리칸 익스프레스
+COF: 캐피탈원
+USB: US뱅코프
+PNC: PNC 파이낸셜
+TFC: 트루이스트
+BK: 뉴욕멜론
+STT: 스테이트 스트리트
+AIG: AIG
+MET: 메트라이프
+PRU: 프루덴셜
+ALL: 올스테이트
+TRV: 트래블러스
+CB: 처브
+AFL: 애플락
+CINF: 신시내티 파이낸셜
+MMC: 마시&맥레넌
+AON: 에이온
+V: 비자
+MA: 마스터카드
+PYPL: 페이팔
+FIS: FIS
+FISV: 파이서브
+SYF: 싱크로니 파이낸셜
+DFS: 디스커버 파이낸셜
+ICE: 인터컨티넨탈 익스체인지
+CME: CME 그룹
+ACGL: 아치 캐피탈
+JHG: 야누스 헨더슨
+FHI: 페더레이티드 허미스
+NMIH: NMI 홀딩스
+ORI: 올드 리퍼블릭
+EZPW: EZCORP
+L: 로이즈
+
+# === 헬스케어/제약 ===
+JNJ: 존슨앤존슨
+UNH: 유나이티드헬스
+LLY: 일라이 릴리
+PFE: 화이자
+ABBV: 애브비
+MRK: 머크
+TMO: 써모피셔
+ABT: 애보트
+BMY: 브리스톨 마이어스 스큅
+AMGN: 암젠
+GILD: 길리어드 사이언스
+ISRG: 인튜이티브 서지컬
+VRTX: 버텍스 파마슈티컬스
+REGN: 리제네론
+MDT: 메드트로닉
+SYK: 스트라이커
+BSX: 보스턴 사이언티픽
+EW: 에드워즈 라이프사이언스
+ZTS: 조에티스
+CI: 시그나
+ELV: 엘레반스 헬스
+HUM: 휴마나
+CVS: CVS 헬스
+MCK: 맥케슨
+DHR: 다나허
+A: 애질런트 테크놀로지
+DXCM: 덱스콤
+IDXX: 아이덱스
+IQV: IQVIA
+INCY: 인사이트
+UHS: 유니버설 헬스 서비스
+THC: 테넷 헬스케어
+EXEL: 엑셀릭시스
+HALO: 할로자임
+CPRX: 카탈리스트 파마슈티컬스
+COLL: 콜레지움 파마슈티컬
+INVA: 이노비바
+HRMY: 하모니 바이오사이언스
+MD: 페디아트릭스 메디컬
+PAHC: 피브로 애니멀 헬스
+BIIB: 바이오젠
+MRNA: 모더나
+ILMN: 일루미나
+BIO: 바이오래드
+
+# === 소비재/유통 ===
+WMT: 월마트
+COST: 코스트코
+HD: 홈디포
+LOW: 로우스
+TGT: 타겟
+AMZN: 아마존
+NKE: 나이키
+SBUX: 스타벅스
+MCD: 맥도날드
+CMG: 치폴레
+YUM: 얌! 브랜즈
+DPZ: 도미노피자
+LULU: 룰루레몬
+TJX: TJX 컴퍼니스
+ROST: 로스 스토어스
+BURL: 벌링턴
+GPS: 갭
+TPR: 태피스트리 (코치)
+RL: 랄프로렌
+ULTA: 울타 뷰티
+EL: 에스티 로더
+PG: 프록터앤갬블
+KO: 코카콜라
+PEP: 펩시코
+MNST: 몬스터 베버리지
+KDP: 켈러닥터페퍼
+CL: 콜게이트 파몰리브
+KMB: 킴벌리클라크
+PM: 필립모리스
+MO: 알트리아
+KR: 크로거
+SYY: 시스코 (식품유통)
+GIS: 제너럴밀스
+K: 켈라노바
+HSY: 허쉬
+MDLZ: 몬델리즈
+CPB: 캠벨수프
+LVS: 라스베이거스 샌즈
+WYNN: 윈 리조트
+MGM: MGM 리조트
+MAR: 메리어트
+HLT: 힐튼
+H: 하얏트
+RCL: 로열캐리비안
+CCL: 카니발
+BKE: 버클
+GHC: 그레이엄 홀딩스
+PRDO: 퍼도세오 에듀케이션
+F: 포드
+GM: 제너럴 모터스
+TM: 도요타 (ADR)
+TSLA: 테슬라
+RIVN: 리비안
+
+# === 산업재 ===
+CAT: 캐터필러
+DE: 디어앤컴퍼니
+HON: 허니웰
+GE: GE 에어로스페이스
+RTX: RTX (레이시온)
+BA: 보잉
+LMT: 록히드마틴
+NOC: 노스롭그러먼
+GD: 제너럴 다이내믹스
+HII: 헌팅턴 잉걸스
+TXT: 텍스트론
+UPS: UPS
+FDX: 페덱스
+UNP: 유니온퍼시픽
+CSX: CSX
+NSC: 노퍽서던
+WM: 웨이스트 매니지먼트
+RSG: 리퍼블릭 서비시스
+EMR: 에머슨 일렉트릭
+ETN: 이튼
+ROK: 록웰 오토메이션
+MMM: 3M
+ITW: 일리노이 툴 웍스
+IR: 잉거솔랜드
+PH: 파커 해니핀
+FIX: 컴포트 시스템즈
+TEL: TE 커넥티비티
+TER: 테라다인
+
+# === 에너지 ===
+XOM: 엑슨모빌
+CVX: 셰브론
+COP: 코노코필립스
+EOG: EOG 리소시스
+SLB: 슐럼버거
+OXY: 옥시덴탈
+PXD: 파이오니어 내추럴
+DVN: 데본 에너지
+FANG: 다이아몬드백 에너지
+MPC: 마라톤 페트롤리엄
+VLO: 발레로 에너지
+PSX: 필립스66
+HES: 헤스
+HAL: 할리버튼
+BKR: 베이커 휴즈
+CTRA: 코테라 에너지
+CF: CF 인더스트리스
+LPG: 도리안 LPG
+NFG: 내셔널 퓨얼 가스
+FTI: 테크닙FMC
+
+# === 소재 ===
+LIN: 린데
+APD: 에어프로덕츠
+SHW: 셔윈윌리엄스
+ECL: 에코랩
+NEM: 뉴몬트
+FCX: 프리포트맥모란
+NUE: 뉴코어
+DOW: 다우
+DD: 듀폰
+PPG: PPG 인더스트리스
+ALB: 앨버말
+GOLD: 배릭골드
+
+# === 유틸리티/부동산 ===
+NEE: 넥스트에라 에너지
+DUK: 듀크 에너지
+SO: 서던 컴퍼니
+D: 도미니언 에너지
+AEP: 아메리칸 일렉트릭
+SRE: 셈프라
+EXC: 엑셀론
+XEL: 엑셀 에너지
+WEC: WEC 에너지
+ES: 에버소스
+ED: 컨솔리데이티드 에디슨
+EIX: 에디슨 인터내셔널
+PEG: PSEG
+AWK: 아메리칸 워터웍스
+AMT: 아메리칸 타워
+PLD: 프로로지스
+CCI: 크라운캐슬
+EQIX: 에퀴닉스
+SPG: 사이먼 프로퍼티
+O: 리얼티 인컴
+PSA: 퍼블릭 스토리지
+DLR: 디지털 리얼티
+WELL: 웰타워
+AVB: 아발론베이
+EQR: 에퀴티 레지덴셜
+OHI: 오메가 헬스케어
+CTRE: 케어트러스트 REIT
+
+# === 기타 ===
+BRK-B: 버크셔 해서웨이
+FSLR: 퍼스트솔라
+ENPH: 엔페이즈 에너지
+DG: 달러제너럴
+DLTR: 달러트리
+FIVE: 파이브빌로우
+CHWY: 츄이
+W: 웨이페어
+ETSY: 엣시
+ZM: 줌 비디오
+DOCU: 도큐사인
+OKTA: 옥타
+TWLO: 트윌리오
+MDB: 몽고DB
+TEAM: 아틀라시안
+VEEV: 비바 시스템즈
+WDAY: 워크데이
+HUBS: 허브스팟
+BILL: 빌닷컴
+PCTY: 페이로시티
+PAYC: 페이컴
+DGX: 퀘스트 진단
+
+# === TOP 50 추가 종목 ===
+MCY: 머큐리 제너럴
+FCFS: 퍼스트캐시
+AMG: 어필리에이티드 매니저스
+CBOE: Cboe 글로벌 마켓
+CACI: CACI 인터내셔널
+LDOS: 레이도스
+MLI: 뮬러 인더스트리스
+DCI: 도널드슨
+CW: 커티스-라이트
+WTS: 와츠 워터 테크놀로지
+WWD: 우드워드
+PSMT: 프라이스스마트
+LHX: L3해리스
+ORA: 오르맷 테크놀로지
+CMI: 커민스
+COR: 센코라
+WT: 위즈덤트리
+REX: REX 아메리칸 리소시스
+NTCT: 넷스카우트 시스템즈
+ZWS: 전 엘케이 워터
+HOLX: 홀로직
+VMI: 밸몬트 인더스트리스
+ESE: ESCO 테크놀로지
+MOG-A: 무그
+PWR: 퀀타 서비시스
+ADM: 아처 대니얼스 미들랜드
+TXNM: TXNM 에너지
+EA: 일렉트로닉 아츠
+HIG: 하트퍼드
+HUBB: 허벨
+JKHY: 잭 헨리
+JBSS: 존 B. 산필리포
+NBIX: 뉴로크린 바이오사이언스
+CTSH: 코그니전트
+EHC: 엔컴패스 헬스
+SAFT: 세이프티 인슈어런스
+SIGI: 셀렉티브 인슈어런스
+SEIC: SEI 인베스트먼츠
+MTG: MGIC 인베스트먼트
+SPNT: 시리우스포인트
+MMS: 맥시무스
+COKE: 코카콜라 컨솔리데이티드
+GLPI: 게이밍 앤 레저 프로퍼티스

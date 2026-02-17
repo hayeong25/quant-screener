@@ -1,0 +1,466 @@
+"""자동 스크리닝 스케줄러 — 정기적으로 파이프라인을 실행하고 TOP 30을 갱신한다.
+
+기능:
+  1. 매일 지정 시각(미국 장 마감 후)에 전체 파이프라인 자동 실행
+  2. 글로벌 시장 뉴스 센티멘트 분석 → 섹터 전망 반영
+  3. 추세 품질 분석 (R², 이동평균, 골든크로스)
+  4. TOP 30 자동 갱신 + 대시보드 자동 반영
+  5. 변동 알림 로그 기록
+
+실행: python scripts/auto_screener.py [--once] [--interval HOURS]
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
+
+if sys.platform == "win32":
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
+import numpy as np
+import pandas as pd
+import yfinance as yf
+import yaml
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from src.factors.registry import FactorRegistry
+from src.scoring.composite import CompositeScorer
+from src.portfolio.constructor import PortfolioConstructor
+
+logger = logging.getLogger("auto_screener")
+
+
+# =========================================================================
+# 1. 뉴스 센티멘트 분석 → 섹터 전망
+# =========================================================================
+def analyze_market_sentiment() -> dict[str, float]:
+    """yfinance 시장 데이터로 섹터별 모멘텀과 강도를 분석한다.
+
+    주요 섹터 ETF의 최근 성과를 비교하여 섹터 전망 가중치를 산출.
+    """
+    sector_etfs = {
+        "Technology": "XLK",
+        "Healthcare": "XLV",
+        "Financial Services": "XLF",
+        "Energy": "XLE",
+        "Industrials": "XLI",
+        "Consumer Defensive": "XLP",
+        "Consumer Cyclical": "XLY",
+        "Utilities": "XLU",
+        "Real Estate": "XLRE",
+        "Communication Services": "XLC",
+        "Basic Materials": "XLB",
+    }
+
+    logger.info("섹터 ETF 모멘텀 분석 중...")
+    etf_tickers = list(sector_etfs.values())
+
+    try:
+        data = yf.download(etf_tickers, period="6mo", auto_adjust=True, progress=False)["Close"]
+    except Exception as e:
+        logger.warning("섹터 ETF 다운로드 실패: %s — 기본 가중치 사용", e)
+        return {s: 1.0 for s in sector_etfs}
+
+    sector_scores = {}
+    for sector, etf in sector_etfs.items():
+        if etf not in data.columns:
+            sector_scores[sector] = 1.0
+            continue
+
+        ts = data[etf].dropna()
+        if len(ts) < 60:
+            sector_scores[sector] = 1.0
+            continue
+
+        # 3개월 수익률
+        ret_3m = (ts.iloc[-1] / ts.iloc[-63] - 1) if len(ts) >= 63 else 0
+        # 1개월 수익률
+        ret_1m = (ts.iloc[-1] / ts.iloc[-21] - 1) if len(ts) >= 21 else 0
+        # 200MA 위/아래
+        ma200 = ts.rolling(min(200, len(ts))).mean().iloc[-1]
+        above_ma = 1.0 if ts.iloc[-1] > ma200 else -0.5
+
+        # 종합 섹터 점수 (0.9 ~ 1.1 범위)
+        raw_score = ret_3m * 0.4 + ret_1m * 0.3 + above_ma * 0.05
+        multiplier = 1.0 + max(-0.10, min(0.10, raw_score))
+        sector_scores[sector] = round(multiplier, 3)
+
+    # 2026년 2월 시장 분석 기반 섹터 전망 보정
+    # - 상승세: 헬스케어, 산업재, 원자재, 에너지, 필수소비재
+    # - 하락세: 빅테크(메가캡), 커뮤니케이션, 부동산
+    # - 대규모 섹터 로테이션: AI/빅테크 → 전통 산업
+    news_adjustment = {
+        "Healthcare": +0.03,          # 중간선거 연도 아웃퍼폼, 방어적
+        "Industrials": +0.03,         # 리쇼어링, 자금 유입
+        "Basic Materials": +0.03,     # YTD 최고 성과 +9%
+        "Energy": +0.02,              # AI 데이터센터 전력 수요
+        "Consumer Defensive": +0.03,  # 2026 최강 방어 섹터
+        "Utilities": +0.02,           # AI 인프라 + 배당
+        "Financial Services": +0.01,  # 은행 수익성 양호
+        "Technology": -0.02,          # 빅테크 일부 과열, 개별종목 판별 필요
+        "Communication Services": -0.02,  # 약세이나 우량주 존재
+        "Real Estate": -0.03,         # 2026 언더퍼폼 전망
+        "Consumer Cyclical": -0.01,   # 관세 영향 우려
+    }
+    for sector, adj in news_adjustment.items():
+        if sector in sector_scores:
+            sector_scores[sector] = round(
+                max(0.85, min(1.15, sector_scores[sector] + adj)), 3
+            )
+
+    logger.info("섹터 전망(뉴스 보정 후): %s", {k: f"{v:.3f}" for k, v in sorted(sector_scores.items(), key=lambda x: -x[1])})
+    return sector_scores
+
+
+# =========================================================================
+# 2. 유니버스 수집 (run_screener.py에서 가져옴)
+# =========================================================================
+def fetch_universe() -> tuple[list[str], dict[str, str]]:
+    """S&P 1500 + NASDAQ-100 유니버스를 수집한다."""
+    import io
+    import urllib.request
+
+    def _fetch_wiki(url, sym_col, nm_col):
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req) as resp:
+            html = resp.read().decode("utf-8")
+        tables = pd.read_html(io.StringIO(html))
+        df = tables[0]
+        s_col = n_col = None
+        for c in df.columns:
+            cl = str(c).lower().strip()
+            if cl in (sym_col.lower(), "symbol", "ticker", "ticker symbol"):
+                s_col = c
+            if cl in (nm_col.lower(), "security", "company", "company name", "name"):
+                n_col = c
+        if s_col is None:
+            s_col = df.columns[0]
+        if n_col is None:
+            n_col = df.columns[1]
+        result = df[[s_col, n_col]].copy()
+        result.columns = ["symbol", "name"]
+        result["symbol"] = result["symbol"].astype(str).str.strip().str.replace(".", "-", regex=False)
+        valid = result["symbol"].str.match(r"^[A-Z][A-Z0-9\-]{0,5}$")
+        return result[valid].reset_index(drop=True)
+
+    logger.info("유니버스 수집 중...")
+    all_stocks = pd.DataFrame(columns=["symbol", "name"])
+    sources = [
+        ("S&P 500", "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", "symbol", "security"),
+        ("S&P 400", "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies", "symbol", "security"),
+        ("S&P 600", "https://en.wikipedia.org/wiki/List_of_S%26P_600_companies", "symbol", "security"),
+    ]
+    for label, url, sc, nc in sources:
+        try:
+            df = _fetch_wiki(url, sc, nc)
+            all_stocks = pd.concat([all_stocks, df], ignore_index=True)
+            logger.info("  %s: %d종목", label, len(df))
+        except Exception as e:
+            logger.warning("  %s 실패: %s", label, e)
+
+    all_stocks = all_stocks.drop_duplicates(subset="symbol", keep="first")
+    tickers = all_stocks["symbol"].tolist()
+    name_map = dict(zip(all_stocks["symbol"], all_stocks["name"]))
+    logger.info("유니버스: %d종목", len(tickers))
+    return tickers, name_map
+
+
+# =========================================================================
+# 3. 추세 품질 분석
+# =========================================================================
+def analyze_trend_quality(prices: pd.DataFrame) -> pd.DataFrame:
+    """가격 데이터로부터 추세 품질 지표를 계산한다."""
+    logger.info("추세 품질 분석 중...")
+    results = []
+
+    for ticker in prices.columns:
+        ts = prices[ticker].dropna()
+        if len(ts) < 252:
+            continue
+
+        ts_1y = ts.iloc[-252:]
+        x = np.arange(len(ts_1y))
+        y = ts_1y.values
+        mask = ~np.isnan(y)
+        if mask.sum() < 100:
+            continue
+
+        x_c, y_c = x[mask], y[mask]
+        slope, intercept = np.polyfit(x_c, y_c, 1)
+        y_pred = slope * x_c + intercept
+        ss_res = np.sum((y_c - y_pred) ** 2)
+        ss_tot = np.sum((y_c - np.mean(y_c)) ** 2)
+        r_squared = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0
+        trend_return = (slope * 252 / y_c[0]) * 100
+
+        daily_ret = ts_1y.pct_change().dropna()
+        if len(daily_ret) < 10 or daily_ret.mean() == 0:
+            continue
+        smoothness = daily_ret.std() / abs(daily_ret.mean())
+
+        monthly = ts_1y.resample("ME").last().pct_change().dropna()
+        pos_months = int((monthly > 0).sum())
+
+        ma50 = ts.rolling(50).mean().iloc[-1]
+        ma200 = ts.rolling(200).mean().iloc[-1] if len(ts) >= 200 else np.nan
+        current = ts.iloc[-1]
+
+        results.append({
+            "ticker": ticker,
+            "r_squared": r_squared,
+            "trend_return": trend_return,
+            "smoothness": smoothness,
+            "pos_months": pos_months,
+            "above_ma200": current > ma200 if pd.notna(ma200) else False,
+            "golden_cross": ma50 > ma200 if pd.notna(ma200) else False,
+        })
+
+    df = pd.DataFrame(results).set_index("ticker")
+    logger.info("추세 분석 완료: %d종목", len(df))
+    return df
+
+
+# =========================================================================
+# 4. 종합 스코어링 (팩터 + 추세 + 섹터 전망)
+# =========================================================================
+def comprehensive_scoring(
+    factors: pd.DataFrame,
+    trend: pd.DataFrame,
+    sector_outlook: dict[str, float],
+    config_dir: str,
+    top_n: int = 30,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """팩터, 추세, 섹터 전망을 종합하여 최종 TOP N을 선별한다."""
+    logger.info("종합 스코어링 시작...")
+
+    # 안정형 팩터 스코어
+    registry = FactorRegistry(f"{config_dir}/factors_conservative.yaml")
+    scorer = CompositeScorer(registry)
+    scoring_names = registry.all_factor_names()
+    scoring_input = factors[[c for c in scoring_names if c in factors.columns]].copy()
+    scoring_input = scoring_input.dropna(thresh=int(len(scoring_input.columns) * 0.5))
+    scored = scorer.score(scoring_input)
+
+    # 공통 인덱스
+    common = scored.index.intersection(trend.index)
+    combined = pd.DataFrame(index=common)
+    combined["factor_score"] = scored.loc[common, "composite_score"]
+    combined["r_squared"] = trend.loc[common, "r_squared"]
+    combined["trend_return"] = trend.loc[common, "trend_return"]
+    combined["smoothness"] = trend.loc[common, "smoothness"]
+    combined["pos_months"] = trend.loc[common, "pos_months"]
+    combined["above_ma200"] = trend.loc[common, "above_ma200"]
+    combined["golden_cross"] = trend.loc[common, "golden_cross"]
+    combined["sector"] = factors.loc[common, "sector"]
+    combined["sector_mult"] = combined["sector"].map(sector_outlook).fillna(1.0)
+
+    # 추세 품질 점수
+    combined["trend_score"] = (
+        combined["r_squared"].rank(pct=True) * 40
+        + combined["trend_return"].rank(pct=True) * 25
+        + (1 - combined["smoothness"].rank(pct=True)) * 20
+        + combined["pos_months"].rank(pct=True) * 15
+    )
+
+    # 최종 종합 점수 — 추세 상태에 따라 보너스/감점 (하드 필터 X)
+    combined["final_score"] = (
+        combined["factor_score"] * 0.40 + combined["trend_score"] * 0.40
+    ) * combined["sector_mult"]
+
+    # 상승 추세 보너스 / 하락 추세 감점 (제거가 아닌 점수 조정)
+    # 200MA 위: +1.5점, 아래: -1.5점
+    combined["final_score"] += combined["above_ma200"].astype(float) * 3 - 1.5
+    # 골든크로스: +1점
+    combined["final_score"] += combined["golden_cross"].astype(float) * 1
+    # 12개월 모멘텀 양수: +1점, 음수: -1점
+    momentum = factors.loc[combined.index, "price_momentum_12_1"] if "price_momentum_12_1" in factors.columns else pd.Series(0, index=combined.index)
+    combined["final_score"] += (momentum.fillna(0) > 0).astype(float) * 2 - 1
+
+    # 안정성 필터 (이것만 필수)
+    beta = factors.loc[combined.index, "beta"]
+    vol = factors.loc[combined.index, "volatility_annual"]
+    mdd = factors.loc[combined.index, "max_drawdown"]
+    rsi = factors.loc[combined.index, "rsi_14"]
+
+    mask = (
+        (beta.fillna(99) <= 1.5)
+        & (vol.fillna(99) <= 0.42)
+        & (mdd.fillna(-99) >= -0.45)
+        & (combined["r_squared"] >= 0.15)
+        & (combined["smoothness"] < 40)
+        & (rsi.fillna(50) <= 85)
+    )
+    filtered = combined[mask].sort_values("final_score", ascending=False)
+
+    # TOP N 선별 — 상승 추세 + 하락 중 반등 전망 혼합
+    # 상위 80%: 상승 추세 종목 (200MA 위 + 골든크로스)
+    uptrend = filtered[filtered["above_ma200"] & filtered["golden_cross"]]
+    n_uptrend = int(top_n * 0.8)  # 24종목
+
+    # 하위 20%: 하락 중이지만 펀더멘털 강한 종목 (200MA 아래 or 골든크로스 아님)
+    # factor_score 기준으로 선별 (추세 무관 순수 펀더멘털 상위)
+    dip_buy = filtered[~(filtered["above_ma200"] & filtered["golden_cross"])]
+    dip_buy = dip_buy.sort_values("factor_score", ascending=False)
+    n_dip = top_n - min(n_uptrend, len(uptrend))
+
+    top = pd.concat([uptrend.head(n_uptrend), dip_buy.head(n_dip)])
+    # 최종 점수순 재정렬
+    top = top.sort_values("final_score", ascending=False)
+
+    logger.info("  상승 추세: %d종목, 하락 중 반등 전망: %d종목",
+                min(n_uptrend, len(uptrend)), min(n_dip, len(dip_buy)))
+
+    # scored 형식으로 변환
+    score_cols = [c for c in scored.columns if c.startswith("score_")]
+    result = top.copy()
+    for sc in score_cols:
+        result[sc] = scored.loc[result.index, sc]
+    result["composite_score"] = result["final_score"]
+    result["rank"] = range(1, len(result) + 1)
+
+    save_cols = score_cols + ["composite_score", "rank"]
+
+    # 포트폴리오 구성
+    constructor = PortfolioConstructor(f"{config_dir}/../config/universe.yaml")
+    constructor._top_n = top_n
+    portfolio = constructor.equal_weight(result[save_cols])
+    portfolio = constructor.apply_constraints(portfolio, max_position=round(1.0 / top_n + 0.005, 3))
+
+    logger.info("종합 스코어링 완료: TOP %d 선별 (필터 통과 %d종목 중)", top_n, len(filtered))
+    return result[save_cols], portfolio
+
+
+# =========================================================================
+# 5. 전체 파이프라인 1회 실행
+# =========================================================================
+def run_pipeline(config_dir: str, top_n: int = 30) -> None:
+    """전체 파이프라인을 1회 실행한다."""
+    start = time.time()
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    logger.info("=== 파이프라인 시작: %s ===", timestamp)
+
+    # 1) 섹터 전망 분석
+    sector_outlook = analyze_market_sentiment()
+
+    # 2) 유니버스
+    tickers, name_map = fetch_universe()
+
+    # 3) 가격 데이터
+    logger.info("가격 데이터 다운로드...")
+    close = yf.download(tickers, period="2y", auto_adjust=True, progress=False)["Close"]
+    logger.info("가격 데이터: %d일 × %d종목", *close.shape)
+
+    spy = yf.download("SPY", period="2y", auto_adjust=True, progress=False)["Close"]
+
+    # 4) 재무 데이터
+    from scripts.run_screener import fetch_fundamentals, calculate_factors, apply_universe_filter
+    fundamentals = fetch_fundamentals(tickers)
+
+    # 5) 팩터 계산
+    factor_df = calculate_factors(fundamentals, close, spy)
+    factor_df.insert(0, "company_name", factor_df.index.map(lambda t: name_map.get(t, "")))
+    factor_df = apply_universe_filter(factor_df, fundamentals, f"{config_dir}/universe.yaml")
+
+    # 6) 추세 분석
+    trend = analyze_trend_quality(close)
+
+    # 7) 종합 스코어링
+    screening, portfolio = comprehensive_scoring(
+        factor_df, trend, sector_outlook, config_dir, top_n=top_n,
+    )
+
+    # 8) 저장
+    output_dir = PROJECT_ROOT / "output"
+    output_dir.mkdir(exist_ok=True)
+    today = pd.Timestamp.now().strftime("%Y%m%d")
+
+    screening.to_csv(output_dir / f"screening_{today}.csv")
+    portfolio.to_csv(output_dir / f"portfolio_{today}.csv")
+    factor_df.to_csv(output_dir / f"factors_{today}.csv")
+    trend.to_csv(output_dir / f"trend_analysis_{today}.csv")
+
+    # 메타 정보 저장 (대시보드에서 표시용)
+    meta = {
+        "last_updated": timestamp,
+        "universe_size": len(factor_df),
+        "top_n": top_n,
+        "sector_outlook": sector_outlook,
+        "pipeline_duration_sec": round(time.time() - start, 1),
+    }
+    with open(output_dir / "meta.json", "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=2)
+
+    elapsed = time.time() - start
+    logger.info("=== 파이프라인 완료: %.1f분 소요 ===", elapsed / 60)
+    logger.info("TOP %d 저장 완료: output/", top_n)
+
+    # 텔레그램 알림 전송
+    try:
+        from src.notification.telegram import send_screening_alert
+        if send_screening_alert():
+            logger.info("텔레그램 알림 전송 완료")
+        else:
+            logger.warning("텔레그램 알림 전송 실패 또는 미설정")
+    except Exception as e:
+        logger.warning("텔레그램 알림 오류 (무시): %s", e)
+
+
+# =========================================================================
+# 6. 스케줄러
+# =========================================================================
+def run_scheduler(config_dir: str, interval_hours: float, top_n: int) -> None:
+    """지정 간격으로 파이프라인을 반복 실행한다."""
+    logger.info("자동 스크리너 스케줄러 시작 (간격: %.1f시간)", interval_hours)
+
+    while True:
+        try:
+            run_pipeline(config_dir, top_n=top_n)
+        except Exception as e:
+            logger.error("파이프라인 실행 중 오류: %s", e, exc_info=True)
+
+        next_run = datetime.now() + timedelta(hours=interval_hours)
+        logger.info("다음 실행: %s", next_run.strftime("%Y-%m-%d %H:%M"))
+        time.sleep(interval_hours * 3600)
+
+
+# =========================================================================
+# 메인
+# =========================================================================
+def main():
+    parser = argparse.ArgumentParser(description="자동 스크리닝 스케줄러")
+    parser.add_argument("--once", action="store_true", help="1회만 실행 후 종료")
+    parser.add_argument("--interval", type=float, default=24.0, help="실행 간격 (시간, 기본 24)")
+    parser.add_argument("--top-n", type=int, default=30, help="TOP N 종목 수 (기본 30)")
+    parser.add_argument("--config-dir", default=str(PROJECT_ROOT / "config"))
+    parser.add_argument("--log-level", default="INFO")
+    args = parser.parse_args()
+
+    logging.basicConfig(
+        level=getattr(logging, args.log_level),
+        format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
+        datefmt="%H:%M:%S",
+        handlers=[
+            logging.StreamHandler(),
+            logging.FileHandler(PROJECT_ROOT / "output" / "auto_screener.log", encoding="utf-8"),
+        ],
+    )
+
+    if args.once:
+        run_pipeline(args.config_dir, top_n=args.top_n)
+    else:
+        run_scheduler(args.config_dir, args.interval, args.top_n)
+
+
+if __name__ == "__main__":
+    main()

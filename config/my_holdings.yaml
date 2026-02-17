@@ -1,0 +1,66 @@
+# 내 보유 종목
+# ticker: 티커 심볼 (yfinance 기준)
+# shares: 보유 수량
+# cost_krw: 투자 원금 (원화)
+# current_value_krw: 기록 시점 현재가치 (참고용, 실시간 가격으로 갱신됨)
+
+holdings:
+  - ticker: "MA"
+    name: "마스터카드"
+    shares: 1.0
+    cost_krw: 803396
+
+  - ticker: "MSFT"
+    name: "마이크로소프트"
+    shares: 1.227411
+    cost_krw: 852636
+
+  - ticker: "MRK"
+    name: "머크"
+    shares: 0.895053
+    cost_krw: 143291
+
+  - ticker: "BRK-B"
+    name: "버크셔 해서웨이 B"
+    shares: 1.0
+    cost_krw: 748803
+
+  - ticker: "AVGO"
+    name: "브로드컴"
+    shares: 1.0
+    cost_krw: 559090
+
+  - ticker: "AMZN"
+    name: "아마존"
+    shares: 4.943793
+    cost_krw: 1582343
+
+  - ticker: "AAPL"
+    name: "애플"
+    shares: 8.401167
+    cost_krw: 3034698
+
+  - ticker: "LLY"
+    name: "일라이 릴리"
+    shares: 1.0
+    cost_krw: 1620363
+
+  - ticker: "PLTR"
+    name: "팔란티어"
+    shares: 6.026818
+    cost_krw: 1508127
+
+  - ticker: "AMD"
+    name: "AMD"
+    shares: 2.286536
+    cost_krw: 753787
+
+  - ticker: "QQQ"
+    name: "인베스코 QQQ ETF"
+    shares: 0.836855
+    cost_krw: 753765
+
+  - ticker: "TQQQ"
+    name: "프로셰어즈 QQQ 3배 ETF"
+    shares: 9.597718
+    cost_krw: 753801

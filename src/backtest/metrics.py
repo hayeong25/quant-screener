@@ -1,0 +1,86 @@
+"""성과 지표 계산 — CAGR, 샤프, MDD, 소르티노 등."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+
+class PerformanceMetrics:
+    """포트폴리오 성과 지표를 계산한다."""
+
+    TRADING_DAYS = 252
+    RISK_FREE_RATE = 0.04  # 연 4% 기본값
+
+    @staticmethod
+    def cagr(returns: pd.Series) -> float:
+        """연평균 복합 성장률 (CAGR)."""
+        if returns.empty:
+            return 0.0
+        total_return = (1 + returns).prod()
+        years = len(returns) / PerformanceMetrics.TRADING_DAYS
+        if years <= 0:
+            return 0.0
+        return float(np.power(total_return, 1 / years) - 1)
+
+    @staticmethod
+    def sharpe_ratio(returns: pd.Series, risk_free: float | None = None) -> float:
+        """샤프 비율 = (연환산 수익 - 무위험이자율) / 연환산 변동성."""
+        if returns.empty or returns.std() == 0:
+            return 0.0
+        rf = risk_free if risk_free is not None else PerformanceMetrics.RISK_FREE_RATE
+        excess = returns.mean() - rf / PerformanceMetrics.TRADING_DAYS
+        return float(excess / returns.std() * np.sqrt(PerformanceMetrics.TRADING_DAYS))
+
+    @staticmethod
+    def sortino_ratio(returns: pd.Series, risk_free: float | None = None) -> float:
+        """소르티노 비율 — 하방 리스크만 고려."""
+        if returns.empty:
+            return 0.0
+        rf = risk_free if risk_free is not None else PerformanceMetrics.RISK_FREE_RATE
+        excess = returns.mean() - rf / PerformanceMetrics.TRADING_DAYS
+        downside = returns[returns < 0].std()
+        if downside == 0 or pd.isna(downside):
+            return 0.0
+        return float(excess / downside * np.sqrt(PerformanceMetrics.TRADING_DAYS))
+
+    @staticmethod
+    def max_drawdown(returns: pd.Series) -> float:
+        """최대 낙폭 (MDD) — 음수 값으로 반환."""
+        if returns.empty:
+            return 0.0
+        cumulative = (1 + returns).cumprod()
+        peak = cumulative.cummax()
+        drawdown = (cumulative - peak) / peak
+        return float(drawdown.min())
+
+    @staticmethod
+    def calmar_ratio(returns: pd.Series) -> float:
+        """칼마 비율 = CAGR / |MDD|."""
+        mdd = PerformanceMetrics.max_drawdown(returns)
+        if mdd == 0:
+            return 0.0
+        return PerformanceMetrics.cagr(returns) / abs(mdd)
+
+    @classmethod
+    def calculate_all(
+        cls,
+        returns: pd.Series,
+        benchmark_returns: pd.Series | None = None,
+    ) -> dict[str, float]:
+        """모든 성과 지표를 한 번에 계산한다."""
+        result = {
+            "cagr": cls.cagr(returns),
+            "sharpe_ratio": cls.sharpe_ratio(returns),
+            "sortino_ratio": cls.sortino_ratio(returns),
+            "max_drawdown": cls.max_drawdown(returns),
+            "calmar_ratio": cls.calmar_ratio(returns),
+            "volatility": float(returns.std() * np.sqrt(cls.TRADING_DAYS)) if not returns.empty else 0.0,
+            "total_return": float((1 + returns).prod() - 1) if not returns.empty else 0.0,
+        }
+
+        if benchmark_returns is not None and not benchmark_returns.empty:
+            result["benchmark_cagr"] = cls.cagr(benchmark_returns)
+            result["alpha"] = result["cagr"] - result["benchmark_cagr"]
+
+        return result

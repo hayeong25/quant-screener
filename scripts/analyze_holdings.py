@@ -1,0 +1,272 @@
+"""보유 종목 12개 종합 분석 스크립트."""
+import sys, os
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
+import pandas as pd
+import numpy as np
+import yfinance as yf
+import yaml
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+factors = pd.read_csv(ROOT / "output/factors_20260216.csv", index_col=0)
+screening = pd.read_csv(ROOT / "output/screening_20260216.csv", index_col=0)
+
+with open(ROOT / "config/my_holdings.yaml", encoding="utf-8") as f:
+    holdings = yaml.safe_load(f)["holdings"]
+
+fx = yf.download("KRW=X", period="5d", progress=False)["Close"]
+fx_rate = float(fx.iloc[-1]) if len(fx) > 0 else 1450
+
+tickers = [h["ticker"] for h in holdings]
+print("5년 주가 다운로드 중...")
+prices_5y = yf.download(tickers, period="5y", auto_adjust=True, progress=False)["Close"]
+print()
+
+summary_rows = []
+
+for h in holdings:
+    tk = h["ticker"]
+    nm = h["name"]
+    shares = h["shares"]
+    cost = h["cost_krw"]
+
+    print("=" * 95)
+    print(f"  {tk} ({nm})")
+    print(f"  보유: {shares}주 | 투자원금: ₩{cost:,}")
+    print("=" * 95)
+
+    # 팩터
+    if tk in factors.index:
+        fi = factors.loc[tk]
+        print()
+        print("  [ 팩터 데이터 ]")
+        items = [
+            ("pe_ratio", "P/E"), ("pb_ratio", "P/B"), ("ev_to_ebitda", "EV/EBITDA"),
+            ("roe", "ROE(%)"), ("gross_margin", "매출총이익률(%)"),
+            ("revenue_growth_yoy", "매출성장(%)"), ("eps_growth_yoy", "EPS성장(%)"),
+            ("beta", "Beta"), ("volatility_annual", "변동성"),
+            ("max_drawdown", "MDD"), ("rsi_14", "RSI"),
+            ("price_momentum_12_1", "12M모멘텀(%)"),
+        ]
+        for col, label in items:
+            val = fi.get(col)
+            if pd.notna(val):
+                if col in ("volatility_annual", "max_drawdown"):
+                    print(f"    {label:<16s}: {val:.1%}")
+                elif col == "beta":
+                    print(f"    {label:<16s}: {val:.2f}")
+                else:
+                    print(f"    {label:<16s}: {val:.1f}")
+
+    if tk in screening.index:
+        s = screening.loc[tk]
+        print(f"    종합점수        : {s['composite_score']:.1f} (순위 {int(s['rank'])}/{len(screening)})")
+    else:
+        print("    (안정형 TOP 50에 미포함)")
+
+    # 주가
+    if tk not in prices_5y.columns:
+        print("    주가 데이터 없음")
+        print()
+        continue
+
+    close = prices_5y[tk].dropna()
+    if len(close) < 50:
+        print("    주가 데이터 부족")
+        print()
+        continue
+
+    current = close.iloc[-1]
+    current_krw = current * fx_rate
+    current_val = current * fx_rate * shares
+    pnl = current_val - cost
+    pnl_pct = (pnl / cost * 100) if cost > 0 else 0
+
+    print()
+    print("  [ 투자 손익 ]")
+    print(f"    현재가: ${current:.2f} (₩{int(current_krw):,})")
+    print(f"    평가금액: ₩{int(current_val):,}")
+    print(f"    손익: ₩{int(pnl):,} ({pnl_pct:+.1f}%)")
+
+    print()
+    print("  [ 5년 주가 ]")
+    print(f"    5Y 최저: ${close.min():.2f} ({close.idxmin().strftime('%Y-%m-%d')})")
+    print(f"    5Y 최고: ${close.max():.2f} ({close.idxmax().strftime('%Y-%m-%d')})")
+    print(f"    5Y 수익률: {(current / close.iloc[0] - 1) * 100:+.0f}%")
+
+    yearly = close.resample("YE").last()
+    yr_parts = []
+    for i in range(1, len(yearly)):
+        yr = yearly.index[i].year
+        ret = (yearly.iloc[i] / yearly.iloc[i - 1] - 1) * 100
+        yr_parts.append(f"{yr}:{ret:+.0f}%")
+    print(f"    연도별: {' | '.join(yr_parts)}")
+
+    # 기술적 분석
+    ma50 = close.rolling(50).mean().iloc[-1]
+    ma200 = close.rolling(200).mean().iloc[-1] if len(close) >= 200 else np.nan
+
+    above_50 = "위" if current > ma50 else "아래"
+    above_200 = "위" if pd.notna(ma200) and current > ma200 else ("아래" if pd.notna(ma200) else "-")
+    gc = "예" if pd.notna(ma200) and ma50 > ma200 else "아니오"
+
+    print()
+    print("  [ 기술적 분석 ]")
+    if pd.notna(ma200):
+        print(f"    50일MA: ${ma50:.2f} ({above_50}) | 200일MA: ${ma200:.2f} ({above_200}) | 골든크로스: {gc}")
+    else:
+        print(f"    50일MA: ${ma50:.2f} ({above_50})")
+
+    # R²
+    r2 = 0
+    trend_ret = 0
+    ts_1y = close.iloc[-min(252, len(close)):]
+    x = np.arange(len(ts_1y))
+    y = ts_1y.values
+    mask = ~np.isnan(y)
+    if mask.sum() > 50:
+        x_c, y_c = x[mask], y[mask]
+        slope, intercept = np.polyfit(x_c, y_c, 1)
+        y_pred = slope * x_c + intercept
+        ss_res = np.sum((y_c - y_pred) ** 2)
+        ss_tot = np.sum((y_c - np.mean(y_c)) ** 2)
+        r2 = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0
+        trend_ret = (slope * 252 / y_c[0]) * 100
+        r2_label = "꾸준" if r2 > 0.7 else "보통" if r2 > 0.5 else "불안정"
+        print(f"    R²: {r2:.2f} ({r2_label}) | 추세수익: {trend_ret:+.0f}%/년")
+
+    pct_5y = (close <= current).mean() * 100
+    print(f"    5년 백분위: {pct_5y:.0f}%")
+
+    # 급락 이력
+    cummax = close.cummax()
+    dd = (close - cummax) / cummax
+    dd_events = []
+    in_dd = False
+    dd_start = None
+    for date, d in dd.items():
+        if d < -0.20 and not in_dd:
+            in_dd = True
+            dd_start = date
+        elif d > -0.05 and in_dd:
+            peak = cummax.loc[dd_start]
+            trough = close.loc[dd_start:date].min()
+            dd_events.append(f"{dd_start.strftime('%Y-%m')} ${peak:.0f} -> ${trough:.0f} ({(trough / peak - 1) * 100:.0f}%)")
+            in_dd = False
+    if dd_events:
+        print(f"    20%+ 급락 이력: {' | '.join(dd_events)}")
+    else:
+        print("    20%+ 급락 이력: 없음")
+
+    # 종합 판단
+    signals = 0
+    reasons_bull = []
+    reasons_bear = []
+
+    if current > ma50:
+        signals += 1; reasons_bull.append("50MA 위")
+    else:
+        signals -= 1; reasons_bear.append("50MA 아래")
+
+    if pd.notna(ma200) and current > ma200:
+        signals += 1; reasons_bull.append("200MA 위")
+    elif pd.notna(ma200):
+        signals -= 1; reasons_bear.append("200MA 아래")
+
+    if pd.notna(ma200) and ma50 > ma200:
+        signals += 1; reasons_bull.append("골든크로스")
+    elif pd.notna(ma200):
+        signals -= 1; reasons_bear.append("데드크로스")
+
+    if mask.sum() > 50:
+        if r2 > 0.7 and trend_ret > 0:
+            signals += 1; reasons_bull.append(f"꾸준한 상승(R² {r2:.2f})")
+        elif r2 < 0.3:
+            signals -= 1; reasons_bear.append("추세 불안정")
+
+    if tk in factors.index:
+        beta_val = factors.loc[tk, "beta"]
+        vol_val = factors.loc[tk, "volatility_annual"]
+        if pd.notna(beta_val) and beta_val > 1.5:
+            signals -= 1; reasons_bear.append(f"고베타({beta_val:.1f})")
+        elif pd.notna(beta_val) and beta_val < 0.8:
+            signals += 1; reasons_bull.append(f"저베타({beta_val:.1f})")
+        if pd.notna(vol_val) and vol_val > 0.40:
+            signals -= 1; reasons_bear.append(f"고변동({vol_val:.0%})")
+
+    if pnl_pct < -15:
+        signals -= 1; reasons_bear.append(f"큰 손실({pnl_pct:.1f}%)")
+    elif pnl_pct > 10:
+        signals += 1; reasons_bull.append(f"수익 중({pnl_pct:+.1f}%)")
+
+    if pct_5y >= 95:
+        signals -= 1; reasons_bear.append(f"5년 고점권({pct_5y:.0f}%)")
+    elif pct_5y <= 30:
+        signals += 1; reasons_bull.append(f"저점권({pct_5y:.0f}%)")
+
+    if len(dd_events) >= 3:
+        signals -= 1; reasons_bear.append(f"급락 빈발({len(dd_events)}회)")
+
+    if signals <= -3:
+        verdict = "손절 권장"
+    elif signals <= -1:
+        verdict = "손절 검토"
+    elif signals == 0:
+        verdict = "관망"
+    elif signals <= 2:
+        verdict = "존버 (보유)"
+    else:
+        verdict = "존버 (유망)"
+
+    print()
+    print(f"  >>> 종합 판단: {verdict} (신호 점수: {signals:+d})")
+    if reasons_bull:
+        print(f"      긍정: {' / '.join(reasons_bull)}")
+    if reasons_bear:
+        print(f"      부정: {' / '.join(reasons_bear)}")
+    print()
+
+    summary_rows.append({
+        "ticker": tk, "name": nm, "pnl_pct": pnl_pct,
+        "verdict": verdict, "signals": signals,
+        "bull": ", ".join(reasons_bull), "bear": ", ".join(reasons_bear),
+    })
+
+# 총 요약
+print()
+print("=" * 95)
+print("  전체 보유 종목 요약")
+print("=" * 95)
+print()
+
+total_cost = sum(h["cost_krw"] for h in holdings)
+total_val = 0
+for h in holdings:
+    tk = h["ticker"]
+    if tk in prices_5y.columns:
+        c = prices_5y[tk].dropna()
+        if len(c) > 0:
+            total_val += c.iloc[-1] * fx_rate * h["shares"]
+total_pnl = total_val - total_cost
+total_pct = (total_pnl / total_cost * 100) if total_cost > 0 else 0
+
+print(f"  총 투자원금: ₩{int(total_cost):,}")
+print(f"  현재 평가액: ₩{int(total_val):,}")
+print(f"  총 손익:     ₩{int(total_pnl):,} ({total_pct:+.1f}%)")
+print()
+
+print(f"  {'종목':<8s} {'기업명':<20s} {'수익률':>8s}  {'판단':<14s} {'점수':>4s}")
+print("  " + "-" * 70)
+for r in sorted(summary_rows, key=lambda x: x["signals"]):
+    print(f"  {r['ticker']:<8s} {r['name']:<20s} {r['pnl_pct']:>+7.1f}%  {r['verdict']:<14s} {r['signals']:>+3d}")
+
+print()
+print("  [ 조치 제안 ]")
+for r in summary_rows:
+    if "손절" in r["verdict"]:
+        print(f"    {r['ticker']} ({r['name']}): {r['verdict']} - {r['bear']}")
+    elif "유망" in r["verdict"]:
+        print(f"    {r['ticker']} ({r['name']}): {r['verdict']} - {r['bull']}")
+print()

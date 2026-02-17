@@ -1,0 +1,316 @@
+"""텔레그램 봇을 통한 스크리닝 결과 알림 모듈.
+
+사용법:
+  1. .env 파일에 TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID 설정
+  2. send_screening_alert() 호출 → TOP 30 + 배당 ETF 요약 전송
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import urllib.request
+import urllib.parse
+from pathlib import Path
+
+import pandas as pd
+from dotenv import load_dotenv
+
+logger = logging.getLogger(__name__)
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+load_dotenv(PROJECT_ROOT / ".env")
+
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
+
+MAX_MSG_LEN = 4096  # 텔레그램 메시지 최대 길이
+
+
+def _send_message(text: str, parse_mode: str = "HTML") -> bool:
+    """텔레그램 메시지를 전송한다."""
+    if not BOT_TOKEN or not CHAT_ID:
+        logger.warning("텔레그램 설정 없음 (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)")
+        return False
+
+    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+    data = urllib.parse.urlencode({
+        "chat_id": CHAT_ID,
+        "text": text,
+        "parse_mode": parse_mode,
+    }).encode("utf-8")
+
+    try:
+        req = urllib.request.Request(url, data=data)
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            result = json.loads(resp.read())
+            if result.get("ok"):
+                return True
+            logger.error("텔레그램 API 오류: %s", result)
+            return False
+    except Exception as e:
+        logger.error("텔레그램 전송 실패: %s", e)
+        return False
+
+
+def _split_and_send(text: str) -> bool:
+    """긴 메시지를 나눠서 전송한다."""
+    if len(text) <= MAX_MSG_LEN:
+        return _send_message(text)
+
+    chunks = []
+    lines = text.split("\n")
+    current = ""
+    for line in lines:
+        if len(current) + len(line) + 1 > MAX_MSG_LEN:
+            chunks.append(current)
+            current = line
+        else:
+            current = current + "\n" + line if current else line
+    if current:
+        chunks.append(current)
+
+    success = True
+    for chunk in chunks:
+        if not _send_message(chunk):
+            success = False
+    return success
+
+
+def _upside_label(score: float) -> str:
+    """종합점수 → 상승 가능성 등급."""
+    if score >= 65:
+        return "매우 높음"
+    elif score >= 60:
+        return "높음"
+    elif score >= 55:
+        return "보통"
+    elif score >= 50:
+        return "낮음"
+    return "매우 낮음"
+
+
+def _buy_timing_label(ts) -> str:
+    """가격 시계열 → 매수 타이밍 라벨."""
+    if len(ts) < 20:
+        return "판단 불가"
+
+    current = float(ts.iloc[-1])
+
+    # RSI(14)
+    delta = ts.diff()
+    gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+    loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+    rs = gain.iloc[-1] / loss.iloc[-1] if loss.iloc[-1] != 0 else 100
+    rsi = 100 - (100 / (1 + rs))
+
+    # 20일 이동평균
+    ma20 = float(ts.rolling(20).mean().iloc[-1])
+    pct_ma20 = (current / ma20 - 1) * 100
+
+    # 최근 5일 추세
+    recent = (current / float(ts.iloc[-min(5, len(ts))]) - 1) * 100
+
+    # 1주 평균 대비
+    avg_1w = float(ts.iloc[-5:].mean()) if len(ts) >= 5 else current
+    pct_1w = (current / avg_1w - 1) * 100
+
+    score = 0
+    if rsi <= 30:
+        score += 2
+    elif rsi <= 45:
+        score += 1
+    elif rsi >= 70:
+        score -= 2
+    elif rsi >= 60:
+        score -= 1
+
+    if pct_ma20 < -3:
+        score += 1
+    elif pct_ma20 > 5:
+        score -= 1
+
+    if -5 < recent < -1:
+        score += 1
+    elif recent < -5:
+        score -= 1
+
+    if pct_1w < -2:
+        score += 1
+
+    if score >= 2:
+        return "지금 매수"
+    elif score >= 1:
+        return "매수 괜찮음"
+    elif score == 0:
+        return "중립"
+    elif score >= -1:
+        return "조금 대기"
+    return "대기 권장"
+
+
+def _fetch_etf_timings() -> list[tuple[str, str, str]]:
+    """배당 ETF 목록의 매수 타이밍을 계산하여 (기업명, 티커, 타이밍) 리스트를 반환."""
+    import yfinance as yf
+
+    etf_list = {
+        "SCHD": "슈왑 미국 배당",
+        "VYM": "뱅가드 고배당",
+        "HDV": "iShares 고배당",
+        "DVY": "iShares 셀렉트 배당",
+        "SPYD": "SPDR 고배당",
+        "VIG": "뱅가드 배당 성장",
+        "DGRO": "iShares 배당 성장",
+        "NOBL": "ProShares 배당 귀족",
+        "SDY": "SPDR 배당 귀족",
+        "DIVO": "Amplify 배당 인컴",
+        "JEPI": "JP모건 프리미엄 인컴",
+        "JEPQ": "JP모건 나스닥 인컴",
+        "QYLD": "Global X 나스닥 커버드콜",
+        "XYLD": "Global X S&P500 커버드콜",
+        "DGRW": "WisdomTree 배당 성장",
+        "FDL": "First Trust 고배당",
+        "SPHD": "Invesco 고배당 저변동",
+        "LVHD": "Legg Mason 저변동 고배당",
+        "CDC": "VictoryShares 배당 가속",
+        "RDVY": "First Trust 배당 상승",
+    }
+
+    tickers = list(etf_list.keys())
+    try:
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+    except Exception:
+        return []
+
+    results = []
+    for tk in tickers:
+        if tk not in prices.columns:
+            continue
+        ts = prices[tk].dropna()
+        if len(ts) < 20:
+            continue
+
+        # 배당수익률 + 변동성 기반 간이 점수로 정렬
+        try:
+            info = yf.Ticker(tk).info
+        except Exception:
+            continue
+
+        div_yield = info.get("yield") or info.get("dividendYield") or 0
+        beta = info.get("beta3Year") or info.get("beta") or 0
+        daily_ret = ts.pct_change().dropna()
+        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
+        ret_3m = (float(ts.iloc[-1]) / float(ts.iloc[0]) - 1) * 100
+
+        etf_score = 0
+        etf_score += min(div_yield * 100 * 5, 30)
+        etf_score += max(0, 30 - vol * 100)
+        etf_score += min(max(ret_3m, 0) * 2, 20)
+        if beta and beta < 1.0:
+            etf_score += 10
+        if beta and beta > 1.3:
+            etf_score -= 10
+
+        timing = _buy_timing_label(ts)
+        results.append((etf_list[tk], tk, timing, etf_score))
+
+    results.sort(key=lambda x: x[3], reverse=True)
+    return [(name, tk, timing) for name, tk, timing, _ in results]
+
+
+def send_screening_alert() -> bool:
+    """파이프라인 완료 후 TOP 30 + 배당 ETF 요약을 텔레그램으로 전송한다."""
+    import yfinance as yf
+    import yaml
+
+    output_dir = PROJECT_ROOT / "output"
+    meta_path = output_dir / "meta.json"
+
+    if not meta_path.exists():
+        logger.warning("meta.json 없음 — 알림 건너뜀")
+        return False
+
+    with open(meta_path, encoding="utf-8") as f:
+        meta = json.load(f)
+
+    # 최신 스크리닝 파일
+    csvs = sorted(output_dir.glob("screening_*.csv"))
+    if not csvs:
+        logger.warning("스크리닝 결과 없음")
+        return False
+
+    screening = pd.read_csv(csvs[-1], index_col=0)
+
+    # 한글 기업명
+    names_path = PROJECT_ROOT / "config" / "korean_names.yaml"
+    kr_names = {}
+    if names_path.exists():
+        with open(names_path, encoding="utf-8") as f:
+            kr_names = yaml.safe_load(f) or {}
+
+    # 전체 분석 결과에서 상승 가능성 '매우 높음' (composite_score >= 65) 필터
+    very_high = screening[screening["composite_score"] >= 65]
+    logger.info("상승 가능성 '매우 높음': %d종목 → 매수 타이밍 분석 중...", len(very_high))
+
+    # 해당 종목들의 가격 데이터로 매수 타이밍 계산
+    candidates = very_high.index.tolist()
+    try:
+        prices = yf.download(candidates, period="3mo", auto_adjust=True, progress=False)["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(name=candidates[0])
+    except Exception:
+        prices = pd.DataFrame()
+
+    # '매우 높음' + '지금 매수' 필터 → 점수 높은 순 최대 10개
+    top_filtered = []
+    for ticker, row in very_high.iterrows():
+        if not prices.empty and ticker in prices.columns:
+            ts = prices[ticker].dropna()
+            timing = _buy_timing_label(ts)
+            if timing == "지금 매수":
+                name = kr_names.get(ticker, ticker)
+                top_filtered.append(name)
+        if len(top_filtered) >= 10:
+            break
+
+    # ── 메시지 구성 ──
+    updated = meta.get("last_updated", "알 수 없음")
+
+    # 배당 ETF 중 매수 타이밍 '지금 매수'만 필터
+    logger.info("배당 ETF 데이터 수집 중...")
+    etf_results = _fetch_etf_timings()
+    etf_filtered = [
+        f"{name}({tk})" for name, tk, timing in etf_results
+        if timing == "지금 매수"
+    ]
+
+    lines = [
+        f"📊 <b>Quant Screener</b>  ({updated})",
+        "",
+        f"<b>1. TOP 30</b> (상승 가능성 매우 높음 + 지금 매수)",
+    ]
+
+    if top_filtered:
+        for i, name in enumerate(top_filtered[:10], 1):
+            lines.append(f"{i}. {name}")
+    else:
+        lines.append("해당 종목 없음")
+
+    lines.append("")
+    lines.append(f"<b>2. 배당 ETF</b> (지금 매수)")
+
+    if etf_filtered:
+        for j, name in enumerate(etf_filtered[:10], 1):
+            lines.append(f"{j}. {name}")
+    else:
+        lines.append("해당 종목 없음")
+
+    msg = "\n".join(lines)
+    logger.info("텔레그램 알림 전송 중... (%d자)", len(msg))
+    return _split_and_send(msg)
+
+
+def send_test_message() -> bool:
+    """연결 테스트 메시지를 전송한다."""
+    return _send_message("✅ Quant Screener 텔레그램 연동 성공!\n봇이 정상적으로 작동합니다.")

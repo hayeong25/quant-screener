@@ -1,0 +1,666 @@
+"""Streamlit 대시보드 — 스크리닝 결과를 시각적으로 분석한다.
+
+실행: streamlit run src/reporting/dashboard.py
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import json
+import pandas as pd
+import streamlit as st
+import yaml
+
+# 프로젝트 루트
+ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT))
+
+
+@st.cache_data
+def load_korean_names() -> dict[str, str]:
+    """config/korean_names.yaml에서 한글 기업명 매핑을 로드한다."""
+    path = ROOT / "config" / "korean_names.yaml"
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    return {}
+
+
+def get_korean_name(ticker: str, english_name: str = "") -> str:
+    """티커에 대한 한글 기업명을 반환한다. 매핑이 없으면 영문명을 반환."""
+    return _korean_names.get(ticker, english_name)
+
+# =========================================================================
+# 데이터 로딩
+# =========================================================================
+@st.cache_data(ttl=300)  # 5분마다 자동 리로드 (자동 갱신 대응)
+def load_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    output = ROOT / "output"
+    csvs = sorted(output.glob("screening_*.csv"))
+    if not csvs:
+        st.error("output/ 디렉토리에 스크리닝 결과가 없습니다. run_screener.py를 먼저 실행하세요.")
+        st.stop()
+
+    latest = csvs[-1].stem.split("_")[1]  # 날짜 추출
+
+    screening = pd.read_csv(output / f"screening_{latest}.csv", index_col=0)
+    factors = pd.read_csv(output / f"factors_{latest}.csv", index_col=0)
+    portfolio = pd.read_csv(output / f"portfolio_{latest}.csv", index_col=0)
+
+    return screening, factors, portfolio
+
+
+@st.cache_data(ttl=300)
+def load_meta() -> dict:
+    """output/meta.json에서 파이프라인 메타 정보를 로드한다."""
+    meta_path = ROOT / "output" / "meta.json"
+    if meta_path.exists():
+        with open(meta_path, encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+@st.cache_data(ttl=300)
+def load_my_holdings() -> list[dict]:
+    """config/my_holdings.yaml에서 보유 종목을 로드한다."""
+    path = ROOT / "config" / "my_holdings.yaml"
+    if path.exists():
+        with open(path, encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        return data.get("holdings", [])
+    return []
+
+
+@st.cache_data(ttl=600)
+def load_prices_and_fx(tickers: list[str]) -> tuple[pd.DataFrame, float]:
+    """TOP 종목들의 최근 3개월 가격과 USD/KRW 환율을 가져온다."""
+    import yfinance as yf
+
+    # USD/KRW 환율
+    fx_rate = 1450.0  # 기본값
+    try:
+        fx_data = yf.download("KRW=X", period="5d", progress=False)["Close"]
+        if len(fx_data) > 0:
+            fx_rate = float(fx_data.iloc[-1])
+    except Exception:
+        pass
+
+    # 주가 데이터 (3개월)
+    prices = pd.DataFrame()
+    try:
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+    except Exception:
+        pass
+
+    return prices, fx_rate
+
+
+@st.cache_data(ttl=600)
+def load_dividend_etfs() -> pd.DataFrame:
+    """배당 ETF 데이터를 수집하여 안정성 + 배당 수익률 기준으로 순위를 매긴다."""
+    import yfinance as yf
+
+    # 주요 배당 ETF 목록
+    etf_list = {
+        "SCHD": "슈왑 미국 배당 ETF",
+        "VYM": "뱅가드 고배당 ETF",
+        "HDV": "iShares 고배당 ETF",
+        "DVY": "iShares 셀렉트 배당 ETF",
+        "SPYD": "SPDR 고배당 ETF",
+        "VIG": "뱅가드 배당 성장 ETF",
+        "DGRO": "iShares 배당 성장 ETF",
+        "NOBL": "ProShares 배당 귀족 ETF",
+        "SDY": "SPDR 배당 귀족 ETF",
+        "DIVO": "Amplify CWP 배당 인컴 ETF",
+        "JEPI": "JP모건 프리미엄 인컴 ETF",
+        "JEPQ": "JP모건 나스닥 프리미엄 인컴 ETF",
+        "QYLD": "Global X 나스닥 커버드콜 ETF",
+        "XYLD": "Global X S&P500 커버드콜 ETF",
+        "DGRW": "WisdomTree 배당 성장 ETF",
+        "FDL": "First Trust 고배당 ETF",
+        "SPHD": "Invesco 고배당 저변동 ETF",
+        "LVHD": "Legg Mason 저변동 고배당 ETF",
+        "CDC": "VictoryShares 배당 가속 ETF",
+        "RDVY": "First Trust 배당 상승 ETF",
+    }
+
+    tickers = list(etf_list.keys())
+
+    # 3개월 가격 데이터
+    try:
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+    except Exception:
+        return pd.DataFrame()
+
+    # 환율
+    fx_rate = 1450.0
+    try:
+        fx_data = yf.download("KRW=X", period="5d", progress=False)["Close"]
+        if len(fx_data) > 0:
+            fx_rate = float(fx_data.iloc[-1])
+    except Exception:
+        pass
+
+    rows = []
+    for tk in tickers:
+        if tk not in prices.columns:
+            continue
+        ts = prices[tk].dropna()
+        if len(ts) < 20:
+            continue
+
+        try:
+            info = yf.Ticker(tk).info
+        except Exception:
+            continue
+
+        div_yield = info.get("yield") or info.get("dividendYield") or 0
+        beta = info.get("beta3Year") or info.get("beta") or 0
+
+        current = float(ts.iloc[-1])
+        current_krw = int(round(current * fx_rate))
+
+        # 변동성 (3개월 일간 수익률 기준 연율화)
+        daily_ret = ts.pct_change().dropna()
+        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
+
+        # 3개월 수익률
+        ret_3m = (current / float(ts.iloc[0]) - 1) * 100
+
+        # RSI (14일)
+        delta = ts.diff()
+        gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+        loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+        rs = gain.iloc[-1] / loss_s.iloc[-1] if loss_s.iloc[-1] != 0 else 100
+        rsi = 100 - (100 / (1 + rs))
+
+        # 20일 이평선
+        ma20 = float(ts.rolling(20).mean().iloc[-1])
+
+        # 매수 타이밍
+        timing_score = 0
+        if rsi <= 35:
+            timing_score += 2
+        elif rsi <= 45:
+            timing_score += 1
+        elif rsi >= 70:
+            timing_score -= 2
+        elif rsi >= 60:
+            timing_score -= 1
+        if current < ma20 * 0.97:
+            timing_score += 1
+        elif current > ma20 * 1.05:
+            timing_score -= 1
+
+        # 매수 목표가 계산
+        target_price = None
+        if timing_score >= 2:
+            timing = "지금 매수"
+        elif timing_score >= 1:
+            timing = "매수 괜찮음"
+        elif timing_score == 0:
+            timing = "중립"
+            target_price = int(round(ma20 * fx_rate))
+        elif timing_score >= -1:
+            timing = "조금 대기"
+            target_price = int(round(ma20 * 0.98 * fx_rate))
+        else:
+            timing = "대기 권장"
+            target_price = int(round(ma20 * 0.95 * fx_rate))
+
+        # 종합 점수: 배당 높고 + 변동성 낮고 + 수익률 양호
+        score = 0
+        score += min(div_yield * 100 * 5, 30)  # 배당 수익률 (최대 30점)
+        score += max(0, 30 - vol * 100)         # 저변동성 (최대 30점)
+        score += min(max(ret_3m, 0) * 2, 20)    # 3개월 수익률 (최대 20점)
+        if beta and beta < 1.0:
+            score += 10                          # 저베타 가산
+        if beta and beta > 1.3:
+            score -= 10                          # 고베타 감점
+
+        # 1주/1개월 평균
+        avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate)) if len(ts) >= 5 else None
+        avg_1m = int(round(ts.iloc[-21:].mean() * fx_rate)) if len(ts) >= 21 else None
+        avg_3m_val = int(round(ts.mean() * fx_rate))
+
+        rows.append({
+            "ticker": tk,
+            "기업명": etf_list[tk],
+            "배당수익률": f"{div_yield * 100:.1f}%",
+            "매수 타이밍": timing,
+            "매수 목표가(원)": f"₩{target_price:,}" if target_price else "-",
+            "현재가(원)": f"₩{current_krw:,}",
+            "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
+            "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
+            "3개월 평균(원)": f"₩{avg_3m_val:,}",
+            "3개월 수익률": f"{ret_3m:+.1f}%",
+            "변동성": f"{vol * 100:.1f}%",
+            "_score": score,
+            "_fx": fx_rate,
+        })
+
+    if not rows:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(rows).sort_values("_score", ascending=False)
+    fx_val = df["_fx"].iloc[0]
+    df["순위"] = range(1, len(df) + 1)
+    result = df.set_index("ticker").drop(columns=["_score", "_fx"])
+    result.attrs["fx_rate"] = fx_val
+    return result
+
+
+# =========================================================================
+# 페이지 설정
+# =========================================================================
+st.set_page_config(
+    page_title="Quant Screener Dashboard",
+    page_icon="📊",
+    layout="wide",
+    initial_sidebar_state="collapsed",
+)
+
+screening, factors, portfolio = load_data()
+_korean_names = load_korean_names()
+_meta = load_meta()
+
+# 섹터, 기업명 매핑 (한글명 우선, 없으면 영문명)
+sector_map = factors["sector"]
+_eng_name_map = factors["company_name"] if "company_name" in factors.columns else pd.Series("", index=factors.index)
+name_map = pd.Series(
+    {t: get_korean_name(t, _eng_name_map.get(t, "")) for t in factors.index},
+    index=factors.index,
+)
+
+# =========================================================================
+# Overview (단일 페이지)
+# =========================================================================
+st.title("Quant Screener — Overview")
+st.markdown("미국 주식 1,500+ 종목 — 팩터 분석 + 추세 품질 + 시장 전망 종합")
+
+# ── TOP 30 종목 테이블 ──
+updated_at = _meta.get("last_updated", "")
+if updated_at:
+    st.subheader("TOP 30 종목 순위")
+    st.caption(f"분석 시각: {updated_at}  |  다음 자동 갱신까지 대시보드에 실시간 반영")
+else:
+    st.subheader("TOP 30 종목 순위")
+
+top30 = screening.head(30).copy()
+top30_tickers = top30.index.tolist()
+
+# 가격/환율 데이터 로드
+prices_3m, fx_rate = load_prices_and_fx(top30_tickers)
+
+
+# 상승 가능성 계산 (종합점수 기반: 0~100 → 등급)
+def _upside_label(score):
+    if score >= 65:
+        return "매우 높음"
+    elif score >= 60:
+        return "높음"
+    elif score >= 55:
+        return "보통"
+    elif score >= 50:
+        return "낮음"
+    else:
+        return "매우 낮음"
+
+
+def _buy_timing(ts, ticker, fx):
+    """현재 매수 타이밍 판단 + 매수 목표가 계산.
+
+    Returns: (타이밍 문자열, 매수 목표가 원화 or None)
+    """
+    if len(ts) < 20:
+        return "판단 불가", None
+
+    current = float(ts.iloc[-1])
+
+    # 1) RSI 계산 (14일)
+    delta = ts.diff()
+    gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+    loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+    rs = gain.iloc[-1] / loss.iloc[-1] if loss.iloc[-1] != 0 else 100
+    rsi = 100 - (100 / (1 + rs))
+
+    # 2) 20일 이동평균 대비
+    ma20 = float(ts.rolling(20).mean().iloc[-1])
+    pct_from_ma20 = (current / ma20 - 1) * 100
+
+    # 3) 최근 5일 추세
+    recent_trend = (current / float(ts.iloc[-min(5, len(ts))]) - 1) * 100
+
+    # 4) 1주 평균 대비 현재가
+    avg_1w = float(ts.iloc[-5:].mean()) if len(ts) >= 5 else current
+    pct_from_1w = (current / avg_1w - 1) * 100
+
+    # 종합 점수
+    score = 0
+
+    if rsi <= 30:
+        score += 2
+    elif rsi <= 45:
+        score += 1
+    elif rsi >= 70:
+        score -= 2
+    elif rsi >= 60:
+        score -= 1
+
+    if pct_from_ma20 < -3:
+        score += 1
+    elif pct_from_ma20 > 5:
+        score -= 1
+
+    if -5 < recent_trend < -1:
+        score += 1
+    elif recent_trend < -5:
+        score -= 1
+
+    if pct_from_1w < -2:
+        score += 1
+
+    # 매수 목표가 계산
+    # 지지선: 20일 이평선, 최근 저점, 볼린저 밴드 하단 등 참고
+    target_price = None
+    if score >= 2:
+        timing = "지금 매수"
+        # 이미 매수 적기 → 목표가 = 현재가
+    elif score >= 1:
+        timing = "매수 괜찮음"
+    elif score == 0:
+        timing = "중립"
+        # 20일 이평선 부근까지 기다리기
+        target_price = int(round(ma20 * fx))
+    elif score >= -1:
+        timing = "조금 대기"
+        # 20일 이평선의 98% (약간의 눌림목)
+        target_price = int(round(ma20 * 0.98 * fx))
+    else:
+        timing = "대기 권장"
+        # 20일 이평선의 95% (더 큰 조정 기다리기)
+        target_price = int(round(ma20 * 0.95 * fx))
+
+    return timing, target_price
+
+
+rows = []
+for ticker in top30_tickers:
+    row_s = top30.loc[ticker]
+    name_kr = name_map.get(ticker, "")
+    sector_kr = sector_map.get(ticker, "")
+    upside = _upside_label(row_s["composite_score"])
+    rank_val = int(row_s["rank"]) if "rank" in row_s else 0
+
+    # 가격 계산 (원화 환산)
+    current_krw = avg_1w = avg_1m = avg_3m = None
+    buy_timing = "판단 불가"
+    target_krw = None
+    if not prices_3m.empty and ticker in prices_3m.columns:
+        ts = prices_3m[ticker].dropna()
+        if len(ts) > 0:
+            current_krw = int(round(ts.iloc[-1] * fx_rate))
+        if len(ts) >= 5:
+            avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate))
+        if len(ts) >= 21:
+            avg_1m = int(round(ts.iloc[-21:].mean() * fx_rate))
+        if len(ts) >= 1:
+            avg_3m = int(round(ts.mean() * fx_rate))
+        buy_timing, target_krw = _buy_timing(ts, ticker, fx_rate)
+
+    rows.append({
+        "분야": sector_kr,
+        "기업명": name_kr,
+        "상승 가능성": upside,
+        "매수 타이밍": buy_timing,
+        "매수 목표가(원)": f"₩{target_krw:,}" if target_krw else "-",
+        "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
+        "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
+        "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
+        "3개월 평균(원)": f"₩{avg_3m:,}" if avg_3m else "-",
+        "순위": rank_val,
+    })
+
+display_df = pd.DataFrame(rows, index=top30_tickers)
+st.caption(f"환율 기준: $1 = ₩{fx_rate:,.0f}")
+st.dataframe(display_df, use_container_width=True, height=700)
+st.markdown(
+    """<small>
+<b>상승 가능성</b> — 장기 전망 (팩터 점수 + 추세 품질 + 시장 전망 종합). 향후 수개월~1년 관점의 상승 여력.<br>
+<b>매수 타이밍</b> — 단기 기술적 진입 시점 (RSI·이동평균·최근 추세 기반). '대기'는 단기 과열이니 며칠~몇 주 눌림목을 기다리라는 의미.
+<br><b>매수 목표가(원)</b> — 타이밍이 '중립/대기'인 경우, 20일 이동평균선 기반 추천 매수가 (중립: 20MA, 조금 대기: 20MA×0.98, 대기 권장: 20MA×0.95).
+<br>예) 상승 가능성 '높음' + 매수 타이밍 '조금 대기' = <i>"좋은 주식이지만 단기 과열이니 살짝 빠질 때 사면 더 유리"</i>
+</small>""",
+    unsafe_allow_html=True,
+)
+
+st.markdown("---")
+
+# ── 배당 ETF 순위 ──
+st.subheader("배당 ETF 순위")
+st.caption("고배당 + 저변동 + 안정적 상승 기준 | 배당수익률·변동성·3개월 수익률·베타 종합")
+
+div_etf_df = load_dividend_etfs()
+if not div_etf_df.empty:
+    etf_fx = div_etf_df.attrs.get("fx_rate", fx_rate)
+    st.caption(f"환율 기준: $1 = ₩{etf_fx:,.0f}")
+    st.dataframe(div_etf_df, use_container_width=True, height=550)
+    st.markdown(
+        """<small>
+<b>배당수익률</b> — 최근 12개월 기준 연간 배당금 / 현재가. 높을수록 배당 수입이 큼.<br>
+<b>매수 타이밍</b> — RSI·이동평균 기반 단기 진입 시점. 개별 주식과 동일한 기준.<br>
+<b>순위 기준</b> — 배당수익률 높고, 변동성 낮고, 3개월 수익률 양호하며, 베타가 낮은 ETF가 상위.
+</small>""",
+        unsafe_allow_html=True,
+    )
+else:
+    st.warning("배당 ETF 데이터를 불러오지 못했습니다.")
+
+st.markdown("---")
+
+# ── 현재 보유 종목 ──
+my_holdings = load_my_holdings()
+if my_holdings:
+    st.subheader("현재 보유 종목")
+
+    holding_tickers = [h["ticker"] for h in my_holdings]
+    hold_prices, hold_fx = load_prices_and_fx(holding_tickers)
+
+    # 추가 매수 여부: 장기 전망 + 단기 타이밍 + 손익 상태 종합
+    def _additional_buy(ts, ticker, pnl_pct):
+        """추가 매수 여부 판단.
+
+        장기 상승 전망(팩터 점수) + 단기 매수 타이밍(RSI·이평선)
+        + 현재 손익 상태를 종합하여 추가 매수 적합성을 판단.
+        """
+        score = 0
+
+        # 1) 장기 전망 (팩터 종합점수)
+        if ticker in screening.index:
+            comp = screening.loc[ticker, "composite_score"]
+            if comp >= 60:
+                score += 2
+            elif comp >= 55:
+                score += 1
+            elif comp < 45:
+                score -= 2
+            elif comp < 50:
+                score -= 1
+
+        # 2) 단기 기술적 타이밍
+        if len(ts) >= 20:
+            current = float(ts.iloc[-1])
+
+            # RSI
+            delta = ts.diff()
+            gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+            loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+            rs = gain.iloc[-1] / loss.iloc[-1] if loss.iloc[-1] != 0 else 100
+            rsi = 100 - (100 / (1 + rs))
+
+            if rsi <= 35:
+                score += 1  # 과매도 구간 → 추가 매수 기회
+            elif rsi >= 70:
+                score -= 1  # 과매수 → 추가 매수 보류
+
+            # 20일 이평선 대비
+            ma20 = float(ts.rolling(20).mean().iloc[-1])
+            if current < ma20 * 0.97:
+                score += 1  # 눌림목
+            elif current > ma20 * 1.05:
+                score -= 1  # 과열
+
+        # 3) 현재 손익 상태
+        if pnl_pct < -20:
+            score -= 1  # 큰 손실 → 물타기 위험
+        elif -10 < pnl_pct < 0:
+            score += 1  # 소폭 손실 → 평단가 낮출 기회
+
+        if score >= 3:
+            return "적극 추가 매수"
+        elif score >= 1:
+            return "추가 매수 괜찮음"
+        elif score == 0:
+            return "중립"
+        elif score >= -1:
+            return "추가 매수 보류"
+        else:
+            return "추가 매수 비추"
+
+    def _stop_loss_signal(ts, pnl_pct):
+        """기술적 지표 + 손익률 종합하여 손절/존버 판단."""
+        if len(ts) < 10:
+            return "판단 불가"
+
+        current = ts.iloc[-1]
+
+        # 이동평균
+        ma20 = ts.rolling(min(20, len(ts))).mean().iloc[-1]
+        ma60 = ts.rolling(min(60, len(ts))).mean().iloc[-1] if len(ts) >= 30 else ma20
+
+        # 최근 5일 추세 (상승/하락)
+        recent_trend = (ts.iloc[-1] / ts.iloc[-min(5, len(ts))] - 1) * 100
+
+        # 3개월 고점 대비
+        high_3m = ts.max()
+        from_high = (current / high_3m - 1) * 100
+
+        # 종합 판단
+        signals = 0  # 양수=존버, 음수=손절
+
+        if current > ma20:
+            signals += 1
+        else:
+            signals -= 1
+
+        if ma20 > ma60:
+            signals += 1
+        else:
+            signals -= 1
+
+        if recent_trend > 1:
+            signals += 1
+        elif recent_trend < -3:
+            signals -= 1
+
+        if from_high < -20:
+            signals -= 2
+        elif from_high < -10:
+            signals -= 1
+
+        if pnl_pct < -15:
+            signals -= 1
+        elif pnl_pct > 5:
+            signals += 1
+
+        if signals <= -3:
+            return "손절 권장"
+        elif signals <= -1:
+            return "손절 검토"
+        elif signals == 0:
+            return "관망"
+        elif signals <= 2:
+            return "존버 (보유)"
+        else:
+            return "존버 (유망)"
+
+    hold_rows = []
+    total_cost = 0
+    total_value = 0
+
+    for h in my_holdings:
+        tk = h["ticker"]
+        nm = h["name"]
+        shares = h["shares"]
+        cost = h["cost_krw"]
+        total_cost += cost
+
+        sector_val = sector_map.get(tk, "-") if tk in sector_map.index else "-"
+
+        current_krw = avg_1w = avg_1m = avg_3m = None
+        current_val = 0
+        stop_loss = "판단 불가"
+        add_buy = "판단 불가"
+        if not hold_prices.empty and tk in hold_prices.columns:
+            ts = hold_prices[tk].dropna()
+            if len(ts) > 0:
+                current_krw = int(round(ts.iloc[-1] * hold_fx))
+                current_val = int(round(ts.iloc[-1] * hold_fx * shares))
+            if len(ts) >= 5:
+                avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
+            if len(ts) >= 21:
+                avg_1m = int(round(ts.iloc[-21:].mean() * hold_fx))
+            if len(ts) >= 1:
+                avg_3m = int(round(ts.mean() * hold_fx))
+
+            pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
+            stop_loss = _stop_loss_signal(ts, pnl_pct_raw)
+            add_buy = _additional_buy(ts, tk, pnl_pct_raw)
+
+            # 손절 판단과 추가 매수 판단의 일관성 보장
+            if "손절 권장" in stop_loss:
+                add_buy = "추가 매수 비추"
+            elif "손절 검토" in stop_loss:
+                add_buy = "추가 매수 보류"
+
+        total_value += current_val
+        pnl = current_val - cost
+        pnl_pct = (pnl / cost * 100) if cost > 0 else 0
+
+        hold_rows.append({
+            "분야": sector_val,
+            "기업명": nm,
+            "추가 매수 여부": add_buy,
+            "손절 판단": stop_loss,
+            "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
+            "투자원금(원)": f"₩{cost:,}",
+            "현재가치(원)": f"₩{current_val:,}" if current_val else "-",
+            "수익률": f"{pnl_pct:+.1f}%",
+            "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
+            "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
+            "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
+            "3개월 평균(원)": f"₩{avg_3m:,}" if avg_3m else "-",
+        })
+
+    hold_df = pd.DataFrame(hold_rows, index=holding_tickers)
+
+    # 요약 메트릭
+    total_pnl = total_value - total_cost
+    total_pnl_pct = (total_pnl / total_cost * 100) if total_cost > 0 else 0
+
+    col_h1, col_h2, col_h3, col_h4 = st.columns(4)
+    with col_h1:
+        st.metric("총 투자원금", f"₩{total_cost:,}")
+    with col_h2:
+        st.metric("현재 평가금액", f"₩{total_value:,}")
+    with col_h3:
+        st.metric("총 수익/손실", f"₩{total_pnl:,}", f"{total_pnl_pct:+.1f}%")
+    with col_h4:
+        st.metric("보유 종목 수", f"{len(my_holdings)}종목")
+
+    st.dataframe(hold_df, use_container_width=True, height=500)
+    st.caption(f"환율 기준: $1 = ₩{hold_fx:,.0f}")
+
+st.caption(f"데이터는 5분마다 자동 리로드됩니다 | 분석 종목: {len(factors)}개")

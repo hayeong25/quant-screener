@@ -1,0 +1,43 @@
+# =============================================================================
+# Quant Screener 전역 설정
+# =============================================================================
+
+database:
+  path: "data/quant_screener.duckdb"
+
+api:
+  # 기본 데이터 소스 (yfinance는 API 키 불필요)
+  primary_source: "yfinance"
+
+  # 요청 간 대기 시간 (초) — rate limit 방지
+  request_delay: 0.5
+
+  # 최대 재시도 횟수
+  max_retries: 3
+
+schedule:
+  # 데이터 갱신 주기
+  data_refresh: "daily"        # daily | weekly
+
+  # 스크리닝 실행 주기
+  screening: "weekly"          # daily | weekly | monthly
+
+  # 리밸런싱 주기
+  rebalancing: "monthly"       # weekly | monthly | quarterly
+
+logging:
+  level: "INFO"                # DEBUG | INFO | WARNING | ERROR
+  file: "logs/screener.log"
+
+backtest:
+  # 백테스트 기간 (년)
+  lookback_years: 10
+
+  # 거래 비용 (편도, %)
+  transaction_cost: 0.1
+
+  # 슬리피지 (%)
+  slippage: 0.05
+
+  # 벤치마크
+  benchmark: "SPY"
