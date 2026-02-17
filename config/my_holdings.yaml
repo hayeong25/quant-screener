@@ -10,15 +10,10 @@ holdings:
     shares: 1.0
     cost_krw: 134900
 
-  - ticker: "MSFT"
-    name: "마이크로소프트"
-    shares: 0.227411
-    cost_krw: 157974
-
   - ticker: "MRK"
     name: "머크"
-    shares: 0.895053
-    cost_krw: 143291
+    shares: 0.951593
+    cost_krw: 153192
 
   - ticker: "BRK-B"
     name: "버크셔 해서웨이 B"
@@ -30,25 +25,15 @@ holdings:
     shares: 1.0
     cost_krw: 35218
 
-  - ticker: "AMZN"
-    name: "아마존"
-    shares: 0.943793
-    cost_krw: 302077
-
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.401167
-    cost_krw: 3034698
+    shares: 8.427666
+    cost_krw: 3044585
 
   - ticker: "LLY"
     name: "일라이 릴리"
     shares: 1.0
     cost_krw: 1620363
-
-  - ticker: "PLTR"
-    name: "팔란티어"
-    shares: 0.026818
-    cost_krw: 6711
 
   - ticker: "AMD"
     name: "AMD"
@@ -57,13 +42,8 @@ holdings:
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 0.836855
-    cost_krw: 753765
-
-  - ticker: "TQQQ"
-    name: "프로셰어즈 QQQ 3배 ETF"
-    shares: 0.597718
-    cost_krw: 46945
+    shares: 0.848296
+    cost_krw: 763651
 
   - ticker: "GD"
     name: "제너럴 다이내믹스"
@@ -97,10 +77,25 @@ holdings:
 
   - ticker: "QYLD"
     name: "글로벌엑스 나스닥100 커버드콜 ETF"
-    shares: 1.0
+    shares: 3.0
     cost_krw: 75908
 
   - ticker: "INCY"
     name: "인사이트"
     shares: 1.0
     cost_krw: 144773
+
+  - ticker: "MLI"
+    name: "뮬러 인더스트리스"
+    shares: 1.0
+    cost_krw: 171634
+
+  - ticker: "GOOGL"
+    name: "알파벳 A"
+    shares: 0.022794
+    cost_krw: 9887
+
+  - ticker: "GOOG"
+    name: "알파벳 C"
+    shares: 0.022743
+    cost_krw: 9886
