@@ -643,6 +643,18 @@ if my_holdings:
 
     hold_df = pd.DataFrame(hold_rows, index=holding_tickers)
 
+    # 추가 매수 여부 기준 정렬
+    _buy_order = {
+        "적극 추가 매수": 0,
+        "추가 매수 괜찮음": 1,
+        "중립": 2,
+        "추가 매수 보류": 3,
+        "추가 매수 비추": 4,
+        "판단 불가": 5,
+    }
+    hold_df["_sort"] = hold_df["추가 매수 여부"].map(_buy_order).fillna(9)
+    hold_df = hold_df.sort_values("_sort").drop(columns=["_sort"])
+
     # 요약 메트릭
     total_pnl = total_value - total_cost
     total_pnl_pct = (total_pnl / total_cost * 100) if total_cost > 0 else 0

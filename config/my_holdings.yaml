@@ -99,3 +99,8 @@ holdings:
     name: "글로벌엑스 나스닥100 커버드콜 ETF"
     shares: 1.0
     cost_krw: 75908
+
+  - ticker: "INCY"
+    name: "인사이트"
+    shares: 1.0
+    cost_krw: 144773
