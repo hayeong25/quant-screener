@@ -468,123 +468,106 @@ if my_holdings:
     holding_tickers = [h["ticker"] for h in my_holdings]
     hold_prices, hold_fx = load_prices_and_fx(holding_tickers)
 
-    # 추가 매수 여부: 장기 전망 + 단기 타이밍 + 손익 상태 종합
-    def _additional_buy(ts, ticker, pnl_pct):
-        """추가 매수 여부 판단.
+    def _holding_assess(ts, ticker, pnl_pct):
+        """통합 종목 평가 — 하나의 점수에서 추가 매수/손절 판단을 모두 도출.
 
-        장기 상승 전망(팩터 점수) + 단기 매수 타이밍(RSI·이평선)
-        + 현재 손익 상태를 종합하여 추가 매수 적합성을 판단.
+        펀더멘탈(composite_score) + 기술적 타이밍(_buy_timing과 동일)
+        + 수익률 + 고점 대비를 하나의 점수로 통합하여
+        추가 매수 추천과 손절 판단이 절대 모순되지 않도록 한다.
+
+        Returns: (추가 매수 추천, 손절 판단)
         """
         score = 0
 
-        # 1) 장기 전망 (팩터 종합점수)
+        # 1) 펀더멘탈 — 상승 가능성 (TOP 30과 동일 composite_score 기준)
         if ticker in screening.index:
             comp = screening.loc[ticker, "composite_score"]
-            if comp >= 60:
-                score += 2
+            if comp >= 65:
+                score += 4
+            elif comp >= 60:
+                score += 3
             elif comp >= 55:
+                score += 2
+            elif comp >= 50:
                 score += 1
-            elif comp < 45:
+            elif comp < 40:
                 score -= 2
-            elif comp < 50:
+            elif comp < 45:
                 score -= 1
 
-        # 2) 단기 기술적 타이밍
+        # 2) 기술적 타이밍 — _buy_timing()과 동일한 로직 재사용
         if len(ts) >= 20:
             current = float(ts.iloc[-1])
 
-            # RSI
             delta = ts.diff()
             gain = delta.where(delta > 0, 0.0).rolling(14).mean()
-            loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-            rs = gain.iloc[-1] / loss.iloc[-1] if loss.iloc[-1] != 0 else 100
+            loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+            rs = float(gain.iloc[-1]) / float(loss_s.iloc[-1]) if float(loss_s.iloc[-1]) != 0 else 100
             rsi = 100 - (100 / (1 + rs))
 
-            if rsi <= 35:
-                score += 1  # 과매도 구간 → 추가 매수 기회
-            elif rsi >= 70:
-                score -= 1  # 과매수 → 추가 매수 보류
-
-            # 20일 이평선 대비
             ma20 = float(ts.rolling(20).mean().iloc[-1])
-            if current < ma20 * 0.97:
-                score += 1  # 눌림목
-            elif current > ma20 * 1.05:
-                score -= 1  # 과열
+            pct_from_ma20 = (current / ma20 - 1) * 100
+            recent_trend = (current / float(ts.iloc[-5]) - 1) * 100
+            avg_1w = float(ts.iloc[-5:].mean())
+            pct_from_1w = (current / avg_1w - 1) * 100
 
-        # 3) 현재 손익 상태
-        if pnl_pct < -20:
-            score -= 1  # 큰 손실 → 물타기 위험
-        elif -10 < pnl_pct < 0:
-            score += 1  # 소폭 손실 → 평단가 낮출 기회
+            # RSI
+            if rsi <= 30:
+                score += 2
+            elif rsi <= 45:
+                score += 1
+            elif rsi >= 70:
+                score -= 2
+            elif rsi >= 60:
+                score -= 1
 
-        if score >= 3:
-            return "적극 추가 매수"
+            # MA20 대비
+            if pct_from_ma20 < -3:
+                score += 1
+            elif pct_from_ma20 > 5:
+                score -= 1
+
+            # 최근 추세
+            if -5 < recent_trend < -1:
+                score += 1
+            elif recent_trend < -5:
+                score -= 1
+
+            # 1주 평균 대비
+            if pct_from_1w < -2:
+                score += 1
+
+            # 3개월 고점 대비
+            high_3m = float(ts.max())
+            from_high = (current / high_3m - 1) * 100
+            if from_high < -25:
+                score -= 2
+            elif from_high < -15:
+                score -= 1
+
+        # 3) 수익률 보정
+        if -5 <= pnl_pct < 0:
+            score += 1    # 소폭 손실 → 평단가 낮출 기회
+        elif pnl_pct < -25:
+            score -= 2    # 대폭 손실
+        elif pnl_pct < -15:
+            score -= 1    # 큰 손실
+        elif pnl_pct > 10:
+            score += 1    # 수익 중 → 보유 근거 강화
+
+        # 통합 점수 → 추가 매수 추천 + 손절 판단 동시 도출
+        if score >= 5:
+            return "적극 추가 매수", "존버 (유망)"
+        elif score >= 3:
+            return "추가 매수 괜찮음", "존버 (보유)"
         elif score >= 1:
-            return "추가 매수 괜찮음"
-        elif score == 0:
-            return "중립"
+            return "중립", "관망"
         elif score >= -1:
-            return "추가 매수 보류"
+            return "추가 매수 보류", "관망"
+        elif score >= -3:
+            return "추가 매수 비추", "손절 검토"
         else:
-            return "추가 매수 비추"
-
-    def _stop_loss_signal(ts, pnl_pct):
-        """기술적 지표 + 손익률 종합하여 손절/존버 판단."""
-        if len(ts) < 10:
-            return "판단 불가"
-
-        current = ts.iloc[-1]
-
-        # 이동평균
-        ma20 = ts.rolling(min(20, len(ts))).mean().iloc[-1]
-        ma60 = ts.rolling(min(60, len(ts))).mean().iloc[-1] if len(ts) >= 30 else ma20
-
-        # 최근 5일 추세 (상승/하락)
-        recent_trend = (ts.iloc[-1] / ts.iloc[-min(5, len(ts))] - 1) * 100
-
-        # 3개월 고점 대비
-        high_3m = ts.max()
-        from_high = (current / high_3m - 1) * 100
-
-        # 종합 판단
-        signals = 0  # 양수=존버, 음수=손절
-
-        if current > ma20:
-            signals += 1
-        else:
-            signals -= 1
-
-        if ma20 > ma60:
-            signals += 1
-        else:
-            signals -= 1
-
-        if recent_trend > 1:
-            signals += 1
-        elif recent_trend < -3:
-            signals -= 1
-
-        if from_high < -20:
-            signals -= 2
-        elif from_high < -10:
-            signals -= 1
-
-        if pnl_pct < -15:
-            signals -= 1
-        elif pnl_pct > 5:
-            signals += 1
-
-        if signals <= -3:
-            return "손절 권장"
-        elif signals <= -1:
-            return "손절 검토"
-        elif signals == 0:
-            return "관망"
-        elif signals <= 2:
-            return "존버 (보유)"
-        else:
-            return "존버 (유망)"
+            return "추가 매수 비추", "손절 권장"
 
     hold_rows = []
     total_cost = 0
@@ -597,12 +580,17 @@ if my_holdings:
         cost = h["cost_krw"]
         total_cost += cost
 
-        sector_val = sector_map.get(tk, "-") if tk in sector_map.index else "-"
-
-        current_krw = avg_1w = avg_1m = avg_3m = None
+        current_krw = avg_1w = None
         current_val = 0
+        upside = "-"
+        buy_timing_label = "-"
         stop_loss = "판단 불가"
         add_buy = "판단 불가"
+
+        # 상승 가능성 (TOP 30과 동일 기준)
+        if tk in screening.index:
+            upside = _upside_label(screening.loc[tk, "composite_score"])
+
         if not hold_prices.empty and tk in hold_prices.columns:
             ts = hold_prices[tk].dropna()
             if len(ts) > 0:
@@ -610,20 +598,12 @@ if my_holdings:
                 current_val = int(round(ts.iloc[-1] * hold_fx * shares))
             if len(ts) >= 5:
                 avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
-            if len(ts) >= 21:
-                avg_1m = int(round(ts.iloc[-21:].mean() * hold_fx))
-            if len(ts) >= 1:
-                avg_3m = int(round(ts.mean() * hold_fx))
+
+            # 매수 타이밍 (TOP 30과 동일 기준)
+            buy_timing_label, _ = _buy_timing(ts, tk, hold_fx)
 
             pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
-            stop_loss = _stop_loss_signal(ts, pnl_pct_raw)
-            add_buy = _additional_buy(ts, tk, pnl_pct_raw)
-
-            # 손절 판단과 추가 매수 판단의 일관성 보장
-            if "손절 권장" in stop_loss:
-                add_buy = "추가 매수 비추"
-            elif "손절 검토" in stop_loss:
-                add_buy = "추가 매수 보류"
+            add_buy, stop_loss = _holding_assess(ts, tk, pnl_pct_raw)
 
         total_value += current_val
         pnl = current_val - cost
@@ -631,7 +611,9 @@ if my_holdings:
 
         hold_rows.append({
             "기업명": nm,
-            "추가 매수 여부": add_buy,
+            "상승 가능성": upside,
+            "매수 타이밍": buy_timing_label,
+            "추가 매수 추천": add_buy,
             "손절 판단": stop_loss,
             "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
             "투자원금(원)": f"₩{cost:,}",
@@ -643,7 +625,7 @@ if my_holdings:
 
     hold_df = pd.DataFrame(hold_rows, index=holding_tickers)
 
-    # 추가 매수 여부 기준 정렬
+    # 추가 매수 추천 기준 정렬
     _buy_order = {
         "적극 추가 매수": 0,
         "추가 매수 괜찮음": 1,
@@ -652,7 +634,7 @@ if my_holdings:
         "추가 매수 비추": 4,
         "판단 불가": 5,
     }
-    hold_df["_sort"] = hold_df["추가 매수 여부"].map(_buy_order).fillna(9)
+    hold_df["_sort"] = hold_df["추가 매수 추천"].map(_buy_order).fillna(9)
     hold_df = hold_df.sort_values("_sort").drop(columns=["_sort"])
 
     # 요약 메트릭
