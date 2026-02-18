@@ -43,7 +43,11 @@ def load_data(market: str = "US") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFr
     # 새 형식(시장 접미사) 먼저 시도, 없으면 기존 형식 fallback (US만)
     csvs = sorted(output.glob(f"screening_{market}_*.csv"))
     if not csvs and market == "US":
-        csvs = sorted(output.glob("screening_*.csv"))
+        # 기존 형식 fallback — screening_KR_*.csv 등 다른 시장 파일 제외
+        csvs = sorted(
+            p for p in output.glob("screening_*.csv")
+            if not any(f"_{m}_" in p.stem for m in ("KR", "JP", "CN", "EU"))
+        )
     if not csvs:
         st.error(f"output/ 디렉토리에 {market} 스크리닝 결과가 없습니다. 파이프라인을 먼저 실행하세요.")
         st.stop()
