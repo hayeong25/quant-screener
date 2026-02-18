@@ -112,11 +112,12 @@ def save_recommendations(
     spy: pd.Series,
     output_dir: Path,
     date: str,
+    market: str = "US",
 ) -> None:
     """TOP 30 + 보유 종목의 추천 결과를 이력 CSV에 append한다."""
     feedback_dir = output_dir / "feedback"
     feedback_dir.mkdir(exist_ok=True)
-    history_path = feedback_dir / "recommendation_history.csv"
+    history_path = feedback_dir / f"recommendation_history_{market}.csv"
 
     run_time = datetime.now().strftime("%H:%M")
     rows: list[dict] = []
@@ -176,7 +177,18 @@ def save_recommendations(
             "score_growth": round(float(row.get("score_growth", 0)), 2),
         })
 
-    # --- 보유 종목 ---
+    # --- 보유 종목 (US 시장만) ---
+    if market != "US":
+        if not rows:
+            return
+        new_df = pd.DataFrame(rows, columns=HISTORY_COLS)
+        if history_path.exists():
+            new_df.to_csv(history_path, mode="a", header=False, index=False)
+        else:
+            new_df.to_csv(history_path, index=False)
+        logger.info("추천 이력 저장: %d건 (%s)", len(rows), date)
+        return
+
     holdings_path = output_dir.parent / "config" / "my_holdings.yaml"
     if holdings_path.exists():
         with open(holdings_path, encoding="utf-8") as f:

@@ -26,11 +26,12 @@ def evaluate_accuracy(
     prices: pd.DataFrame,
     spy_prices: pd.Series,
     output_dir: Path,
+    market: str = "US",
 ) -> None:
     """이미 다운로드된 가격 데이터로 과거 추천의 적중률을 평가한다."""
     feedback_dir = output_dir / "feedback"
-    history_path = feedback_dir / "recommendation_history.csv"
-    accuracy_path = feedback_dir / "accuracy_report.csv"
+    history_path = feedback_dir / f"recommendation_history_{market}.csv"
+    accuracy_path = feedback_dir / f"accuracy_report_{market}.csv"
 
     if not history_path.exists():
         logger.info("추천 이력 없음 — 적중률 평가 건너뜀")

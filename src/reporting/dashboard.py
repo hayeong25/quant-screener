@@ -38,26 +38,41 @@ def get_korean_name(ticker: str, english_name: str = "") -> str:
 # 데이터 로딩
 # =========================================================================
 @st.cache_data(ttl=300)  # 5분마다 자동 리로드 (자동 갱신 대응)
-def load_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def load_data(market: str = "US") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     output = ROOT / "output"
-    csvs = sorted(output.glob("screening_*.csv"))
+    # 새 형식(시장 접미사) 먼저 시도, 없으면 기존 형식 fallback (US만)
+    csvs = sorted(output.glob(f"screening_{market}_*.csv"))
+    if not csvs and market == "US":
+        csvs = sorted(output.glob("screening_*.csv"))
     if not csvs:
-        st.error("output/ 디렉토리에 스크리닝 결과가 없습니다. run_screener.py를 먼저 실행하세요.")
+        st.error(f"output/ 디렉토리에 {market} 스크리닝 결과가 없습니다. 파이프라인을 먼저 실행하세요.")
         st.stop()
 
-    latest = csvs[-1].stem.split("_")[1]  # 날짜 추출
+    # 파일명에서 날짜 추출: screening_US_20260219.csv → 20260219
+    stem = csvs[-1].stem
+    parts = stem.split("_")
+    latest = parts[-1]  # 항상 마지막이 날짜
+    prefix = "_".join(parts[1:-1])  # 시장 코드 (있으면)
 
-    screening = pd.read_csv(output / f"screening_{latest}.csv", index_col=0)
-    factors = pd.read_csv(output / f"factors_{latest}.csv", index_col=0)
-    portfolio = pd.read_csv(output / f"portfolio_{latest}.csv", index_col=0)
+    if prefix:
+        tag = f"{prefix}_{latest}"
+    else:
+        tag = latest
+
+    screening = pd.read_csv(output / f"screening_{tag}.csv", index_col=0)
+    factors = pd.read_csv(output / f"factors_{tag}.csv", index_col=0)
+    portfolio = pd.read_csv(output / f"portfolio_{tag}.csv", index_col=0)
 
     return screening, factors, portfolio
 
 
 @st.cache_data(ttl=300)
-def load_meta() -> dict:
-    """output/meta.json에서 파이프라인 메타 정보를 로드한다."""
-    meta_path = ROOT / "output" / "meta.json"
+def load_meta(market: str = "US") -> dict:
+    """파이프라인 메타 정보를 로드한다."""
+    output = ROOT / "output"
+    meta_path = output / f"meta_{market}.json"
+    if not meta_path.exists() and market == "US":
+        meta_path = output / "meta.json"  # 기존 형식 fallback
     if meta_path.exists():
         with open(meta_path, encoding="utf-8") as f:
             return json.load(f)
@@ -76,18 +91,21 @@ def load_my_holdings() -> list[dict]:
 
 
 @st.cache_data(ttl=60)  # 1분마다 가격 갱신
-def load_prices_and_fx(tickers: list[str]) -> tuple[pd.DataFrame, float]:
-    """TOP 종목들의 최근 3개월 가격과 USD/KRW 환율을 가져온다."""
+def load_prices_and_fx(tickers: list[str], market: str = "US") -> tuple[pd.DataFrame, float]:
+    """종목들의 최근 3개월 가격과 환율을 가져온다."""
     import yfinance as yf
 
-    # USD/KRW 환율
-    fx_rate = 1450.0  # 기본값
-    try:
-        fx_data = yf.download("KRW=X", period="5d", progress=False)["Close"]
-        if len(fx_data) > 0:
-            fx_rate = float(fx_data.iloc[-1])
-    except Exception:
-        pass
+    # 한국 시장: 환율 불필요 (원화 직접 표시)
+    if market == "KR":
+        fx_rate = 1.0
+    else:
+        fx_rate = 1450.0  # USD/KRW 기본값
+        try:
+            fx_data = yf.download("KRW=X", period="5d", progress=False)["Close"]
+            if len(fx_data) > 0:
+                fx_rate = float(fx_data.iloc[-1])
+        except Exception:
+            pass
 
     # 주가 데이터 (3개월)
     prices = pd.DataFrame()
@@ -277,6 +295,143 @@ def load_dividend_etfs() -> pd.DataFrame:
     return result
 
 
+@st.cache_data(ttl=60)
+def load_korean_dividend_etfs() -> pd.DataFrame:
+    """한국 배당 ETF 데이터를 수집하여 순위를 매긴다."""
+    import yfinance as yf
+
+    etf_path = ROOT / "config" / "korean_etfs.yaml"
+    if not etf_path.exists():
+        return pd.DataFrame()
+
+    with open(etf_path, encoding="utf-8") as f:
+        etf_cfg = yaml.safe_load(f)
+
+    etf_list = {e["ticker"]: e["name"] for e in etf_cfg.get("etfs", [])}
+    tickers = list(etf_list.keys())
+
+    try:
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+    except Exception:
+        return pd.DataFrame()
+
+    rows = []
+    for tk in tickers:
+        if tk not in prices.columns:
+            continue
+        ts = prices[tk].dropna()
+        if len(ts) < 20:
+            continue
+
+        try:
+            info = yf.Ticker(tk).info
+        except Exception:
+            continue
+
+        div_yield = info.get("yield") or info.get("dividendYield") or 0
+        beta = info.get("beta3Year") or info.get("beta") or 0
+
+        current = float(ts.iloc[-1])
+        current_krw = int(round(current))  # 원화 직접
+
+        daily_ret = ts.pct_change().dropna()
+        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
+        ret_3m = (current / float(ts.iloc[0]) - 1) * 100
+
+        delta = ts.diff()
+        gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+        loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+        rs = gain.iloc[-1] / loss_s.iloc[-1] if loss_s.iloc[-1] != 0 else 100
+        rsi = 100 - (100 / (1 + rs))
+        ma20 = float(ts.rolling(20).mean().iloc[-1])
+
+        timing_score = 0
+        if rsi <= 35:
+            timing_score += 2
+        elif rsi <= 45:
+            timing_score += 1
+        elif rsi >= 70:
+            timing_score -= 2
+        elif rsi >= 60:
+            timing_score -= 1
+        if current < ma20 * 0.97:
+            timing_score += 1
+        elif current > ma20 * 1.05:
+            timing_score -= 1
+
+        target_price = None
+        if timing_score >= 2:
+            timing = "지금 매수"
+        elif timing_score >= 1:
+            timing = "매수 괜찮음"
+        elif timing_score == 0:
+            timing = "중립"
+            target_price = int(round(ma20))
+        elif timing_score >= -1:
+            timing = "조금 대기"
+            target_price = int(round(ma20 * 0.98))
+        else:
+            timing = "대기 권장"
+            target_price = int(round(ma20 * 0.95))
+
+        score = 0
+        score += min(div_yield * 100 * 5, 30)
+        score += max(0, 30 - vol * 100)
+        score += min(max(ret_3m, 0) * 2, 20)
+        if beta and beta < 1.0:
+            score += 10
+        if beta and beta > 1.3:
+            score -= 10
+
+        avg_1w = int(round(ts.iloc[-5:].mean())) if len(ts) >= 5 else None
+        avg_1m = int(round(ts.iloc[-21:].mean())) if len(ts) >= 21 else None
+        avg_3m_val = int(round(ts.mean()))
+
+        qty_score = 0
+        if score >= 50:
+            qty_score += 3
+        elif score >= 40:
+            qty_score += 2
+        elif score >= 30:
+            qty_score += 1
+        qty_score += timing_score
+        if qty_score >= 5:
+            rec_qty = "5주"
+        elif qty_score >= 4:
+            rec_qty = "3주"
+        elif qty_score >= 3:
+            rec_qty = "2주"
+        elif qty_score >= 2:
+            rec_qty = "1주"
+        else:
+            rec_qty = "-"
+
+        rows.append({
+            "ticker": tk,
+            "기업명": etf_list[tk],
+            "배당수익률": f"{div_yield * 100:.1f}%",
+            "매수 타이밍": timing,
+            "추천 수량": rec_qty,
+            "매수 목표가(원)": f"₩{target_price:,}" if target_price else "-",
+            "현재가(원)": f"₩{current_krw:,}",
+            "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
+            "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
+            "3개월 평균(원)": f"₩{avg_3m_val:,}",
+            "_score": score,
+            "_timing_order": {2: 0, 1: 1, 0: 2, -1: 3}.get(timing_score, 4),
+            "_div_yield_raw": div_yield,
+        })
+
+    if not rows:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(rows).sort_values(
+        ["_timing_order", "_div_yield_raw"], ascending=[True, False]
+    )
+    result = df.set_index("ticker").drop(columns=["_score", "_timing_order", "_div_yield_raw"])
+    return result
+
+
 # =========================================================================
 # 페이지 설정
 # =========================================================================
@@ -295,37 +450,52 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# 미국 장 운영 시간에만 60초마다 자동 새로고침 (NYSE 휴장일 반영)
-def _is_us_market_open():
+# 시장별 자동 새로고침 (해당 거래소 운영 시간에만)
+def _is_market_open(calendar_name: str) -> bool:
     import exchange_calendars as ecals
-    nyse = ecals.get_calendar("XNYS")
+    cal = ecals.get_calendar(calendar_name)
     now_utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-    return nyse.is_open_on_minute(now_utc)
-
-if _is_us_market_open():
-    st_autorefresh(interval=60_000, key="market_refresh")
-
-screening, factors, portfolio = load_data()
-_korean_names = load_korean_names()
-_meta = load_meta()
-
-# 섹터, 기업명 매핑 (한글명 우선, 없으면 영문명)
-sector_map = factors["sector"]
-_eng_name_map = factors["company_name"] if "company_name" in factors.columns else pd.Series("", index=factors.index)
-name_map = pd.Series(
-    {t: get_korean_name(t, _eng_name_map.get(t, "")) for t in factors.index},
-    index=factors.index,
-)
+    return cal.is_open_on_minute(now_utc)
 
 # =========================================================================
 # Overview (단일 페이지)
 # =========================================================================
 st.title("Quant Screener")
 
+# 시장 선택 버튼
+_market_selection = st.radio(
+    "", ["미국", "한국"],
+    horizontal=True, label_visibility="collapsed",
+)
+_market_code = "US" if _market_selection == "미국" else "KR"
+_calendar = "XNYS" if _market_code == "US" else "XKRX"
+
+if _is_market_open(_calendar):
+    st_autorefresh(interval=60_000, key=f"{_market_code}_refresh")
+
+screening, factors, portfolio = load_data(_market_code)
+_korean_names = load_korean_names()
+_meta = load_meta(_market_code)
+
+# 섹터, 기업명 매핑
+sector_map = factors["sector"] if "sector" in factors.columns else pd.Series("", index=factors.index)
+_eng_name_map = factors["company_name"] if "company_name" in factors.columns else pd.Series("", index=factors.index)
+if _market_code == "KR":
+    # 한국 시장: company_name이 이미 한글명
+    name_map = _eng_name_map
+else:
+    name_map = pd.Series(
+        {t: get_korean_name(t, _eng_name_map.get(t, "")) for t in factors.index},
+        index=factors.index,
+    )
+
 # ── TOP 30 종목 테이블 ──
 updated_at = _meta.get("last_updated", "")
-_market_open = _is_us_market_open()
-_market_status = "미국 장 운영 중 (실시간 반영)" if _market_open else "미국 장 마감"
+_market_open = _is_market_open(_calendar)
+if _market_code == "US":
+    _market_status = "미국 장 운영 중 (실시간 반영)" if _market_open else "미국 장 마감"
+else:
+    _market_status = "한국 장 운영 중 (실시간 반영)" if _market_open else "한국 장 마감"
 st.subheader("TOP 30")
 if updated_at:
     st.caption(f"{updated_at} 기준 | {_market_status}")
@@ -336,7 +506,7 @@ top30 = screening.head(30).copy()
 top30_tickers = top30.index.tolist()
 
 # 가격/환율 데이터 로드
-prices_3m, fx_rate = load_prices_and_fx(top30_tickers)
+prices_3m, fx_rate = load_prices_and_fx(top30_tickers, _market_code)
 
 
 # 상승 가능성 계산 (종합점수 기반: 0~100 → 등급)
@@ -559,9 +729,8 @@ st.markdown("---")
 # ── 배당 ETF ──
 st.subheader("배당 ETF")
 
-div_etf_df = load_dividend_etfs()
+div_etf_df = load_korean_dividend_etfs() if _market_code == "KR" else load_dividend_etfs()
 if not div_etf_df.empty:
-    etf_fx = div_etf_df.attrs.get("fx_rate", fx_rate)
     st.dataframe(div_etf_df, use_container_width=True, height=550)
     st.markdown(
         """<small>
@@ -577,7 +746,13 @@ else:
 st.markdown("---")
 
 # ── 현재 보유 종목 ──
-my_holdings = load_my_holdings()
+if _market_code == "KR":
+    st.subheader("현재 보유 종목")
+    st.info("한국 주식 보유 종목 관리 기능은 추후 지원 예정입니다.")
+    my_holdings = []
+else:
+    my_holdings = load_my_holdings()
+
 if my_holdings:
     st.subheader("현재 보유 종목")
 
@@ -777,9 +952,23 @@ st.markdown("---")
 # ── 추천 정확도 ──
 st.subheader("추천 정확도")
 
-_accuracy_path = ROOT / "output" / "feedback" / "accuracy_report.csv"
-_weights_path = ROOT / "output" / "feedback" / "weight_adjustments.json"
-_history_path = ROOT / "output" / "feedback" / "recommendation_history.csv"
+_accuracy_path = ROOT / "output" / "feedback" / f"accuracy_report_{_market_code}.csv"
+_weights_path = ROOT / "output" / "feedback" / f"weight_adjustments_{_market_code}.json"
+_history_path = ROOT / "output" / "feedback" / f"recommendation_history_{_market_code}.csv"
+# 기존 파일(접미사 없는) fallback (US만)
+if _market_code == "US":
+    if not _accuracy_path.exists():
+        _alt = ROOT / "output" / "feedback" / "accuracy_report.csv"
+        if _alt.exists():
+            _accuracy_path = _alt
+    if not _weights_path.exists():
+        _alt = ROOT / "output" / "feedback" / "weight_adjustments.json"
+        if _alt.exists():
+            _weights_path = _alt
+    if not _history_path.exists():
+        _alt = ROOT / "output" / "feedback" / "recommendation_history.csv"
+        if _alt.exists():
+            _history_path = _alt
 
 if _accuracy_path.exists():
     _acc_df = pd.read_csv(_accuracy_path)

@@ -71,13 +71,13 @@ def _clamp_weights(
     return clamped
 
 
-def maybe_optimize_weights(output_dir: Path, config_dir: str) -> None:
+def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US") -> None:
     """조건 충족 시 가중치 최적화를 실행한다."""
     from scipy.optimize import minimize
 
     feedback_dir = output_dir / "feedback"
-    accuracy_path = feedback_dir / "accuracy_report.csv"
-    weights_path = feedback_dir / "weight_adjustments.json"
+    accuracy_path = feedback_dir / f"accuracy_report_{market}.csv"
+    weights_path = feedback_dir / f"weight_adjustments_{market}.json"
 
     if not accuracy_path.exists():
         logger.info("적중률 데이터 없음 — 최적화 건너뜀")

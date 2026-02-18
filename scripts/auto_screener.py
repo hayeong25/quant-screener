@@ -240,6 +240,7 @@ def comprehensive_scoring(
     sector_outlook: dict[str, float],
     config_dir: str,
     top_n: int = 30,
+    **kwargs,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """팩터, 추세, 섹터 전망을 종합하여 최종 TOP N을 선별한다."""
     logger.info("종합 스코어링 시작...")
@@ -248,7 +249,8 @@ def comprehensive_scoring(
     registry = FactorRegistry(f"{config_dir}/factors_conservative.yaml")
 
     # 자가개선 시스템: 최적화된 가중치가 있으면 override
-    adj_path = Path(config_dir).parent / "output" / "feedback" / "weight_adjustments.json"
+    _mkt = kwargs.get("market", "US")
+    adj_path = Path(config_dir).parent / "output" / "feedback" / f"weight_adjustments_{_mkt}.json"
     factor_w, trend_w = 0.40, 0.40
     if adj_path.exists():
         try:
@@ -271,7 +273,9 @@ def comprehensive_scoring(
     scorer = CompositeScorer(registry)
     scoring_names = registry.all_factor_names()
     scoring_input = factors[[c for c in scoring_names if c in factors.columns]].copy()
-    scoring_input = scoring_input.dropna(thresh=int(len(scoring_input.columns) * 0.5))
+    # 한국 시장은 yfinance 재무 데이터 누락이 많으므로 임계값 완화
+    _thresh_ratio = 0.35 if _mkt == "KR" else 0.5
+    scoring_input = scoring_input.dropna(thresh=int(len(scoring_input.columns) * _thresh_ratio))
     scored = scorer.score(scoring_input)
 
     # 공통 인덱스
@@ -366,24 +370,35 @@ def comprehensive_scoring(
 # =========================================================================
 # 5. 전체 파이프라인 1회 실행
 # =========================================================================
-def run_pipeline(config_dir: str, top_n: int = 30) -> None:
+def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     """전체 파이프라인을 1회 실행한다."""
     start = time.time()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    logger.info("=== 파이프라인 시작: %s ===", timestamp)
+    logger.info("=== 파이프라인 시작: %s [%s] ===", timestamp, market)
 
     # 1) 섹터 전망 분석
-    sector_outlook = analyze_market_sentiment()
+    if market == "KR":
+        # 한국 시장: 섹터 ETF 분석 없음 (MVP)
+        sector_outlook = {}
+        logger.info("한국 시장 — 섹터 가중치 기본값(1.0) 사용")
+    else:
+        sector_outlook = analyze_market_sentiment()
 
     # 2) 유니버스
-    tickers, name_map = fetch_universe()
+    if market == "KR":
+        from src.data.fetcher_kr import fetch_korean_universe
+        tickers, name_map = fetch_korean_universe()
+    else:
+        tickers, name_map = fetch_universe()
 
     # 3) 가격 데이터
     logger.info("가격 데이터 다운로드...")
     close = yf.download(tickers, period="2y", auto_adjust=True, progress=False)["Close"]
     logger.info("가격 데이터: %d일 × %d종목", *close.shape)
 
-    spy = yf.download("SPY", period="2y", auto_adjust=True, progress=False)["Close"]
+    # 벤치마크: US → SPY, KR → ^KS11 (KOSPI)
+    benchmark_ticker = "^KS11" if market == "KR" else "SPY"
+    spy = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False)["Close"]
 
     # 4) 재무 데이터
     from scripts.run_screener import fetch_fundamentals, calculate_factors, apply_universe_filter
@@ -399,7 +414,7 @@ def run_pipeline(config_dir: str, top_n: int = 30) -> None:
 
     # 7) 종합 스코어링
     screening, portfolio = comprehensive_scoring(
-        factor_df, trend, sector_outlook, config_dir, top_n=top_n,
+        factor_df, trend, sector_outlook, config_dir, top_n=top_n, market=market,
     )
 
     # 8) 저장
@@ -407,20 +422,22 @@ def run_pipeline(config_dir: str, top_n: int = 30) -> None:
     output_dir.mkdir(exist_ok=True)
     today = pd.Timestamp.now().strftime("%Y%m%d")
 
-    screening.to_csv(output_dir / f"screening_{today}.csv")
-    portfolio.to_csv(output_dir / f"portfolio_{today}.csv")
-    factor_df.to_csv(output_dir / f"factors_{today}.csv")
-    trend.to_csv(output_dir / f"trend_analysis_{today}.csv")
+    suffix = f"{market}_{today}"
+    screening.to_csv(output_dir / f"screening_{suffix}.csv")
+    portfolio.to_csv(output_dir / f"portfolio_{suffix}.csv")
+    factor_df.to_csv(output_dir / f"factors_{suffix}.csv")
+    trend.to_csv(output_dir / f"trend_analysis_{suffix}.csv")
 
     # 메타 정보 저장 (대시보드에서 표시용)
     meta = {
         "last_updated": timestamp,
+        "market": market,
         "universe_size": len(factor_df),
         "top_n": top_n,
         "sector_outlook": sector_outlook,
         "pipeline_duration_sec": round(time.time() - start, 1),
     }
-    with open(output_dir / "meta.json", "w", encoding="utf-8") as f:
+    with open(output_dir / f"meta_{market}.json", "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 
     # 9) 추천 이력 저장
@@ -429,7 +446,7 @@ def run_pipeline(config_dir: str, top_n: int = 30) -> None:
         save_recommendations(
             screening=screening, factors=factor_df, trend=trend,
             sector_outlook=sector_outlook, prices=close, spy=spy,
-            output_dir=output_dir, date=today,
+            output_dir=output_dir, date=today, market=market,
         )
     except Exception as e:
         logger.warning("추천 이력 저장 오류 (무시): %s", e)
@@ -437,20 +454,20 @@ def run_pipeline(config_dir: str, top_n: int = 30) -> None:
     # 10) 적중률 평가
     try:
         from src.feedback.accuracy import evaluate_accuracy
-        evaluate_accuracy(prices=close, spy_prices=spy, output_dir=output_dir)
+        evaluate_accuracy(prices=close, spy_prices=spy, output_dir=output_dir, market=market)
     except Exception as e:
         logger.warning("적중률 평가 오류 (무시): %s", e)
 
     # 11) 가중치 자동 조정
     try:
         from src.feedback.optimizer import maybe_optimize_weights
-        maybe_optimize_weights(output_dir=output_dir, config_dir=config_dir)
+        maybe_optimize_weights(output_dir=output_dir, config_dir=config_dir, market=market)
     except Exception as e:
         logger.warning("가중치 자동 조정 오류 (무시): %s", e)
 
     elapsed = time.time() - start
-    logger.info("=== 파이프라인 완료: %.1f분 소요 ===", elapsed / 60)
-    logger.info("TOP %d 저장 완료: output/", top_n)
+    logger.info("=== 파이프라인 완료 [%s]: %.1f분 소요 ===", market, elapsed / 60)
+    logger.info("TOP %d 저장 완료: output/ [%s]", top_n, market)
 
     # 텔레그램 알림 전송
     try:
@@ -466,13 +483,13 @@ def run_pipeline(config_dir: str, top_n: int = 30) -> None:
 # =========================================================================
 # 6. 스케줄러
 # =========================================================================
-def run_scheduler(config_dir: str, interval_hours: float, top_n: int) -> None:
+def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: str = "US") -> None:
     """지정 간격으로 파이프라인을 반복 실행한다."""
-    logger.info("자동 스크리너 스케줄러 시작 (간격: %.1f시간)", interval_hours)
+    logger.info("자동 스크리너 스케줄러 시작 (간격: %.1f시간, 시장: %s)", interval_hours, market)
 
     while True:
         try:
-            run_pipeline(config_dir, top_n=top_n)
+            run_pipeline(config_dir, top_n=top_n, market=market)
         except Exception as e:
             logger.error("파이프라인 실행 중 오류: %s", e, exc_info=True)
 
@@ -487,6 +504,7 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int) -> None:
 def main():
     parser = argparse.ArgumentParser(description="자동 스크리닝 스케줄러")
     parser.add_argument("--once", action="store_true", help="1회만 실행 후 종료")
+    parser.add_argument("--market", choices=["US", "KR"], default="US", help="시장 선택 (US/KR)")
     parser.add_argument("--interval", type=float, default=24.0, help="실행 간격 (시간, 기본 24)")
     parser.add_argument("--top-n", type=int, default=30, help="TOP N 종목 수 (기본 30)")
     parser.add_argument("--config-dir", default=str(PROJECT_ROOT / "config"))
@@ -504,9 +522,9 @@ def main():
     )
 
     if args.once:
-        run_pipeline(args.config_dir, top_n=args.top_n)
+        run_pipeline(args.config_dir, top_n=args.top_n, market=args.market)
     else:
-        run_scheduler(args.config_dir, args.interval, args.top_n)
+        run_scheduler(args.config_dir, args.interval, args.top_n, args.market)
 
 
 if __name__ == "__main__":
