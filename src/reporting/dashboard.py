@@ -8,9 +8,11 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import datetime
 import json
 import pandas as pd
 import streamlit as st
+from streamlit_autorefresh import st_autorefresh
 import yaml
 
 # 프로젝트 루트
@@ -225,11 +227,32 @@ def load_dividend_etfs() -> pd.DataFrame:
         avg_1m = int(round(ts.iloc[-21:].mean() * fx_rate)) if len(ts) >= 21 else None
         avg_3m_val = int(round(ts.mean() * fx_rate))
 
+        # 추천 수량: ETF 종합 점수 + 기술적 타이밍
+        qty_score = 0
+        if score >= 50:
+            qty_score += 3
+        elif score >= 40:
+            qty_score += 2
+        elif score >= 30:
+            qty_score += 1
+        qty_score += timing_score  # -2 ~ +2
+        if qty_score >= 5:
+            rec_qty = "5주"
+        elif qty_score >= 4:
+            rec_qty = "3주"
+        elif qty_score >= 3:
+            rec_qty = "2주"
+        elif qty_score >= 2:
+            rec_qty = "1주"
+        else:
+            rec_qty = "-"
+
         rows.append({
             "ticker": tk,
             "기업명": etf_list[tk],
             "배당수익률": f"{div_yield * 100:.1f}%",
             "매수 타이밍": timing,
+            "추천 수량": rec_qty,
             "매수 목표가(원)": f"₩{target_price:,}" if target_price else "-",
             "현재가(원)": f"₩{current_krw:,}",
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
@@ -274,6 +297,16 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# 미국 장 운영 시간에만 60초마다 자동 새로고침 (NYSE 휴장일 반영)
+def _is_us_market_open():
+    import exchange_calendars as ecals
+    nyse = ecals.get_calendar("XNYS")
+    now_utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    return nyse.is_open_on_minute(now_utc)
+
+if _is_us_market_open():
+    st_autorefresh(interval=60_000, key="market_refresh")
+
 screening, factors, portfolio = load_data()
 _korean_names = load_korean_names()
 _meta = load_meta()
@@ -293,11 +326,13 @@ st.title("Quant Screener")
 
 # ── TOP 30 종목 테이블 ──
 updated_at = _meta.get("last_updated", "")
+_market_open = _is_us_market_open()
+_market_status = "미국 장 운영 중 (실시간 반영)" if _market_open else "미국 장 마감"
+st.subheader("TOP 30")
 if updated_at:
-    st.subheader("TOP 30")
-    st.caption(f"{updated_at} 기준")
+    st.caption(f"{updated_at} 기준 | {_market_status}")
 else:
-    st.subheader("TOP 30")
+    st.caption(_market_status)
 
 top30 = screening.head(30).copy()
 top30_tickers = top30.index.tolist()
@@ -397,6 +432,71 @@ def _buy_timing(ts, ticker, fx):
     return timing, target_price
 
 
+def _recommend_qty(ts, ticker):
+    """데이터 분석 기반 매수 추천 수량.
+
+    펀더멘탈(composite_score) + 기술적 타이밍을 종합하여 추천 수량 산출.
+    """
+    score = 0
+
+    # 1) 펀더멘탈 — composite_score
+    if ticker in screening.index:
+        comp = screening.loc[ticker, "composite_score"]
+        if comp >= 65:
+            score += 3
+        elif comp >= 60:
+            score += 2
+        elif comp >= 55:
+            score += 1
+
+    # 2) 기술적 타이밍 — _buy_timing()과 동일한 지표
+    if len(ts) >= 20:
+        current = float(ts.iloc[-1])
+        delta = ts.diff()
+        gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+        loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+        rs = float(gain.iloc[-1]) / float(loss_s.iloc[-1]) if float(loss_s.iloc[-1]) != 0 else 100
+        rsi = 100 - (100 / (1 + rs))
+        ma20 = float(ts.rolling(20).mean().iloc[-1])
+        pct_from_ma20 = (current / ma20 - 1) * 100
+        recent_trend = (current / float(ts.iloc[-5]) - 1) * 100
+        avg_1w = float(ts.iloc[-5:].mean())
+        pct_from_1w = (current / avg_1w - 1) * 100
+
+        if rsi <= 30:
+            score += 2
+        elif rsi <= 45:
+            score += 1
+        elif rsi >= 70:
+            score -= 2
+        elif rsi >= 60:
+            score -= 1
+
+        if pct_from_ma20 < -3:
+            score += 1
+        elif pct_from_ma20 > 5:
+            score -= 1
+
+        if -5 < recent_trend < -1:
+            score += 1
+        elif recent_trend < -5:
+            score -= 1
+
+        if pct_from_1w < -2:
+            score += 1
+
+    if score >= 5:
+        return "5주"
+    elif score >= 4:
+        return "3주"
+    elif score >= 3:
+        return "2주"
+    elif score >= 2:
+        return "1주"
+    else:
+        return "-"
+
+
 rows = []
 for ticker in top30_tickers:
     row_s = top30.loc[ticker]
@@ -409,6 +509,7 @@ for ticker in top30_tickers:
     current_krw = avg_1w = avg_1m = avg_3m = None
     buy_timing = "판단 불가"
     target_krw = None
+    rec_qty = "-"
     if not prices_3m.empty and ticker in prices_3m.columns:
         ts = prices_3m[ticker].dropna()
         if len(ts) > 0:
@@ -420,12 +521,14 @@ for ticker in top30_tickers:
         if len(ts) >= 1:
             avg_3m = int(round(ts.mean() * fx_rate))
         buy_timing, target_krw = _buy_timing(ts, ticker, fx_rate)
+        rec_qty = _recommend_qty(ts, ticker)
 
     rows.append({
         "분야": sector_kr,
         "기업명": name_kr,
         "상승 가능성": upside,
         "매수 타이밍": buy_timing,
+        "추천 수량": rec_qty,
         "매수 목표가(원)": f"₩{target_krw:,}" if target_krw else "-",
         "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
         "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
@@ -490,7 +593,7 @@ if my_holdings:
         + 수익률 + 고점 대비를 하나의 점수로 통합하여
         추가 매수 추천과 손절 판단이 절대 모순되지 않도록 한다.
 
-        Returns: (추가 매수 추천, 손절 판단)
+        Returns: (추가 매수 추천, 손절 판단, 추천 수량)
         """
         score = 0
 
@@ -570,19 +673,31 @@ if my_holdings:
         elif pnl_pct > 10:
             score += 1    # 수익 중 → 보유 근거 강화
 
+        # 추천 수량 (통합 점수 기반)
+        if score >= 7:
+            qty = "5주"
+        elif score >= 5:
+            qty = "3주"
+        elif score >= 3:
+            qty = "2주"
+        elif score >= 1:
+            qty = "1주"
+        else:
+            qty = "-"
+
         # 통합 점수 → 추가 매수 추천 + 손절 판단 동시 도출
         if score >= 5:
-            return "적극 추가 매수", "존버 (유망)"
+            return "적극 추가 매수", "존버 (유망)", qty
         elif score >= 3:
-            return "추가 매수 괜찮음", "존버 (보유)"
+            return "추가 매수 괜찮음", "존버 (보유)", qty
         elif score >= 1:
-            return "중립", "관망"
+            return "중립", "관망", qty
         elif score >= -1:
-            return "추가 매수 보류", "관망"
+            return "추가 매수 보류", "관망", qty
         elif score >= -3:
-            return "추가 매수 비추", "손절 검토"
+            return "추가 매수 비추", "손절 검토", qty
         else:
-            return "추가 매수 비추", "손절 권장"
+            return "추가 매수 비추", "손절 권장", qty
 
     hold_rows = []
     total_cost = 0
@@ -597,14 +712,9 @@ if my_holdings:
 
         current_krw = avg_1w = None
         current_val = 0
-        upside = "-"
-        buy_timing_label = "-"
         stop_loss = "판단 불가"
         add_buy = "판단 불가"
-
-        # 상승 가능성 (TOP 30과 동일 기준)
-        if tk in screening.index:
-            upside = _upside_label(screening.loc[tk, "composite_score"])
+        rec_qty = "-"
 
         if not hold_prices.empty and tk in hold_prices.columns:
             ts = hold_prices[tk].dropna()
@@ -614,11 +724,8 @@ if my_holdings:
             if len(ts) >= 5:
                 avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
 
-            # 매수 타이밍 (TOP 30과 동일 기준)
-            buy_timing_label, _ = _buy_timing(ts, tk, hold_fx)
-
             pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
-            add_buy, stop_loss = _holding_assess(ts, tk, pnl_pct_raw)
+            add_buy, stop_loss, rec_qty = _holding_assess(ts, tk, pnl_pct_raw)
 
         total_value += current_val
         pnl = current_val - cost
@@ -627,6 +734,7 @@ if my_holdings:
         hold_rows.append({
             "기업명": nm,
             "추가 매수 추천": add_buy,
+            "추천 수량": rec_qty,
             "손절 판단": stop_loss,
             "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
             "투자원금(원)": f"₩{cost:,}",
