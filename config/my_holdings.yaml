@@ -47,8 +47,8 @@ holdings:
 
   - ticker: "GD"
     name: "제너럴 다이내믹스"
-    shares: 1.0
-    cost_krw: 504107
+    shares: 2.0
+    cost_krw: 999380
 
   - ticker: "COLL"
     name: "콜레지움 파마슈티컬"
