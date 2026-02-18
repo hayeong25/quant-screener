@@ -258,8 +258,6 @@ def load_dividend_etfs() -> pd.DataFrame:
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
             "3개월 평균(원)": f"₩{avg_3m_val:,}",
-            "3개월 수익률": f"{ret_3m:+.1f}%",
-            "변동성": f"{vol * 100:.1f}%",
             "_score": score,
             "_fx": fx_rate,
             "_timing_order": {2: 0, 1: 1, 0: 2, -1: 3}.get(timing_score, 4),
