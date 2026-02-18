@@ -1,0 +1,277 @@
+"""가중치 자동 조정 — 적중률 데이터를 기반으로 팩터 가중치를 최적화한다."""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import yaml
+
+logger = logging.getLogger(__name__)
+
+# 최적화 상수
+MIN_HISTORY_DAYS = 30       # 최소 이력 일수
+MIN_UNIQUE_DATES = 20       # 최소 고유 추천 날짜 수
+OPTIMIZE_INTERVAL_DAYS = 7  # 최적화 간격
+ROLLING_WINDOW_DAYS = 60    # 롤링 윈도우
+LAMBDA_REG = 0.5            # 정규화 강도
+MAX_WEIGHT_CHANGE = 0.05    # 단일 가중치 최대 변동
+TRAIN_RATIO = 0.7           # train/validate 분할
+MIN_IMPROVEMENT = 0.1       # 최소 개선 (%)
+TOP_N = 30                  # TOP N 선택
+
+CATEGORY_NAMES = ["risk", "quality", "value", "momentum", "growth"]
+
+
+def _load_baseline_weights(config_dir: str) -> dict:
+    """factors_conservative.yaml에서 baseline 가중치를 로드한다."""
+    path = Path(config_dir) / "factors_conservative.yaml"
+    with open(path, encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+
+    cat_weights = {}
+    for cat_name, cat_cfg in raw.get("categories", {}).items():
+        cat_weights[cat_name] = cat_cfg["weight"]
+
+    return {
+        "category_weights": cat_weights,
+        "scoring_blend": {"factor_weight": 0.40, "trend_weight": 0.40},
+    }
+
+
+def _softmax(x: np.ndarray) -> np.ndarray:
+    """softmax로 합계 1.0 제약 보장."""
+    e = np.exp(x - np.max(x))
+    return e / (e.sum() + 1e-10)
+
+
+def _clamp_weights(
+    new_weights: dict[str, float],
+    baseline: dict[str, float],
+    max_change: float,
+) -> dict[str, float]:
+    """각 가중치의 변동을 max_change 이내로 제한하고 합계 1.0으로 정규화한다."""
+    clamped = {}
+    for k in new_weights:
+        base = baseline.get(k, new_weights[k])
+        lo = max(base - max_change, 0.01)
+        hi = base + max_change
+        clamped[k] = max(lo, min(hi, new_weights[k]))
+    # 합계 1.0으로 정규화
+    total = sum(clamped.values())
+    if total > 0:
+        clamped = {k: v / total for k, v in clamped.items()}
+    else:
+        # fallback: baseline 반환
+        clamped = dict(baseline)
+    return clamped
+
+
+def maybe_optimize_weights(output_dir: Path, config_dir: str) -> None:
+    """조건 충족 시 가중치 최적화를 실행한다."""
+    from scipy.optimize import minimize
+
+    feedback_dir = output_dir / "feedback"
+    accuracy_path = feedback_dir / "accuracy_report.csv"
+    weights_path = feedback_dir / "weight_adjustments.json"
+
+    if not accuracy_path.exists():
+        logger.info("적중률 데이터 없음 — 최적화 건너뜀")
+        return
+
+    accuracy = pd.read_csv(accuracy_path)
+    if accuracy.empty:
+        return
+
+    # 14일 horizon 데이터만 사용
+    acc_14 = accuracy[accuracy["horizon_days"] == 14].copy()
+    if acc_14.empty:
+        logger.info("14일 horizon 데이터 없음 — 최적화 건너뜀")
+        return
+
+    # 고유 추천 날짜 수 확인
+    unique_dates = acc_14["rec_date"].nunique()
+    if unique_dates < MIN_UNIQUE_DATES:
+        logger.info("고유 추천 날짜 %d/%d — 최적화 건너뜀", unique_dates, MIN_UNIQUE_DATES)
+        return
+
+    # 최근 실행일 기준 최소 이력 확인
+    acc_14["rec_date_dt"] = pd.to_datetime(acc_14["rec_date"].astype(str), format="mixed")
+    date_range = (acc_14["rec_date_dt"].max() - acc_14["rec_date_dt"].min()).days
+    if date_range < MIN_HISTORY_DAYS:
+        logger.info("이력 기간 %d/%d일 — 최적화 건너뜀", date_range, MIN_HISTORY_DAYS)
+        return
+
+    # 마지막 최적화로부터 간격 확인
+    if weights_path.exists():
+        with open(weights_path, encoding="utf-8") as f:
+            existing = json.load(f)
+        last_opt = existing.get("current_weights", {}).get("effective_date", "")
+        if last_opt:
+            try:
+                days_since = (datetime.now() - datetime.strptime(last_opt, "%Y-%m-%d")).days
+                if days_since < OPTIMIZE_INTERVAL_DAYS:
+                    logger.info("마지막 최적화 %d일 전 — 건너뜀", days_since)
+                    return
+            except ValueError:
+                pass
+
+    # 롤링 윈도우 적용
+    cutoff = acc_14["rec_date_dt"].max() - pd.Timedelta(days=ROLLING_WINDOW_DAYS)
+    window_data = acc_14[acc_14["rec_date_dt"] >= cutoff].copy()
+
+    if len(window_data) < TOP_N:
+        logger.info("윈도우 내 데이터 부족 (%d건) — 건너뜀", len(window_data))
+        return
+
+    # baseline 가중치 로드
+    baseline = _load_baseline_weights(config_dir)
+    baseline_cat = baseline["category_weights"]
+
+    # Train/Validate 분할 (시간 순)
+    window_data = window_data.sort_values("rec_date_dt")
+    split_idx = int(len(window_data) * TRAIN_RATIO)
+    train = window_data.iloc[:split_idx]
+    validate = window_data.iloc[split_idx:]
+
+    if len(train) < 20 or len(validate) < 10:
+        logger.info("학습/검증 데이터 부족 (train=%d, validate=%d) — 건너뜀",
+                     len(train), len(validate))
+        return
+
+    # 카테고리 점수 컬럼
+    score_cols = [f"score_{c}" for c in CATEGORY_NAMES]
+    for col in score_cols:
+        if col not in train.columns:
+            logger.warning("컬럼 %s 없음 — 최적화 건너뜀", col)
+            return
+
+    def _evaluate_weights(raw_params: np.ndarray, data: pd.DataFrame) -> float:
+        """주어진 가중치로 재구성한 점수의 초과수익률을 계산한다."""
+        cat_w = _softmax(raw_params[:5])
+
+        # 점수 재구성
+        reconstructed = np.zeros(len(data))
+        for i, col in enumerate(score_cols):
+            reconstructed += data[col].values * cat_w[i]
+
+        data = data.copy()
+        data["_recon"] = reconstructed
+
+        # 날짜별 TOP N 선택 → 평균 초과수익률
+        total_excess = 0.0
+        n_dates = 0
+        for _, grp in data.groupby("rec_date"):
+            top = grp.nlargest(min(TOP_N, len(grp)), "_recon")
+            total_excess += top["excess_return_pct"].mean()
+            n_dates += 1
+
+        avg_excess = total_excess / max(n_dates, 1)
+
+        # 정규화 페널티 (baseline과의 거리)
+        baseline_arr = np.array([baseline_cat.get(c, 0.2) for c in CATEGORY_NAMES])
+        penalty = LAMBDA_REG * np.sum((cat_w - baseline_arr) ** 2)
+
+        return -(avg_excess - penalty)  # 최소화 → 부호 반전
+
+    # 초기값: 현재 baseline
+    x0 = np.zeros(5)
+    for i, c in enumerate(CATEGORY_NAMES):
+        x0[i] = np.log(max(baseline_cat.get(c, 0.2), 0.01))
+
+    # 최적화 실행
+    result = minimize(_evaluate_weights, x0, args=(train,), method="Nelder-Mead",
+                      options={"maxiter": 500, "xatol": 1e-4, "fatol": 1e-4})
+
+    opt_cat_w = _softmax(result.x[:5])
+    new_cat_weights = {c: float(round(opt_cat_w[i], 4)) for i, c in enumerate(CATEGORY_NAMES)}
+
+    # 변동 제한
+    new_cat_weights = _clamp_weights(new_cat_weights, baseline_cat, MAX_WEIGHT_CHANGE)
+
+    # 검증: validate에서 개선되었는지 확인
+    old_val_score = -_evaluate_weights(x0, validate)
+    new_x = np.array([np.log(max(new_cat_weights[c], 0.01)) for c in CATEGORY_NAMES])
+    new_val_score = -_evaluate_weights(new_x, validate)
+
+    improvement = new_val_score - old_val_score
+    logger.info("최적화 결과: baseline %.4f → optimized %.4f (개선 %.4f%%)",
+                old_val_score, new_val_score, improvement)
+
+    if improvement < MIN_IMPROVEMENT:
+        logger.info("개선 %.4f%% < %.1f%% — 기존 가중치 유지", improvement, MIN_IMPROVEMENT)
+        # 로그만 기록
+        _save_log(weights_path, baseline, new_cat_weights, improvement, len(window_data), accepted=False)
+        return
+
+    # 가중치 저장
+    today = datetime.now().strftime("%Y-%m-%d")
+    result_data = {
+        "current_weights": {
+            "category_weights": new_cat_weights,
+            "scoring_blend": baseline["scoring_blend"],
+            "effective_date": today,
+            "data_window": f"{window_data['rec_date_dt'].min().strftime('%Y-%m-%d')} ~ "
+                           f"{window_data['rec_date_dt'].max().strftime('%Y-%m-%d')}",
+        },
+        "baseline_weights": baseline,
+        "history": [],
+    }
+
+    # 기존 이력 유지
+    if weights_path.exists():
+        with open(weights_path, encoding="utf-8") as f:
+            old_data = json.load(f)
+        result_data["history"] = old_data.get("history", [])
+
+    result_data["history"].append({
+        "date": today,
+        "old_weights": baseline_cat,
+        "new_weights": new_cat_weights,
+        "improvement_pct": round(improvement, 4),
+        "n_samples": len(window_data),
+        "accepted": True,
+    })
+
+    with open(weights_path, "w", encoding="utf-8") as f:
+        json.dump(result_data, f, ensure_ascii=False, indent=2)
+
+    logger.info("가중치 자동 조정 완료: %s", new_cat_weights)
+
+
+def _save_log(
+    weights_path: Path,
+    baseline: dict,
+    attempted_weights: dict,
+    improvement: float,
+    n_samples: int,
+    accepted: bool,
+) -> None:
+    """최적화 시도 로그를 기록한다 (거부된 경우 포함)."""
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    if weights_path.exists():
+        with open(weights_path, encoding="utf-8") as f:
+            data = json.load(f)
+    else:
+        data = {
+            "current_weights": {},
+            "baseline_weights": baseline,
+            "history": [],
+        }
+
+    data["history"].append({
+        "date": today,
+        "old_weights": baseline.get("category_weights", {}),
+        "new_weights": attempted_weights,
+        "improvement_pct": round(improvement, 4),
+        "n_samples": n_samples,
+        "accepted": accepted,
+    })
+
+    with open(weights_path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)

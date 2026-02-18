@@ -1,0 +1,153 @@
+"""적중률 평가 — 과거 추천 vs 실제 주가를 비교하여 정확도를 측정한다."""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+
+import pandas as pd
+
+logger = logging.getLogger(__name__)
+
+HORIZONS = [7, 14, 30]
+
+ACCURACY_COLS = [
+    "rec_date", "eval_date", "ticker", "source", "horizon_days",
+    "price_at_rec", "price_at_eval",
+    "return_pct", "spy_return_pct", "excess_return_pct",
+    "was_positive", "beat_benchmark",
+    "composite_score", "timing_score", "recommended_qty",
+    "score_risk", "score_quality", "score_value",
+    "score_momentum", "score_growth",
+]
+
+
+def evaluate_accuracy(
+    prices: pd.DataFrame,
+    spy_prices: pd.Series,
+    output_dir: Path,
+) -> None:
+    """이미 다운로드된 가격 데이터로 과거 추천의 적중률을 평가한다."""
+    feedback_dir = output_dir / "feedback"
+    history_path = feedback_dir / "recommendation_history.csv"
+    accuracy_path = feedback_dir / "accuracy_report.csv"
+
+    if not history_path.exists():
+        logger.info("추천 이력 없음 — 적중률 평가 건너뜀")
+        return
+
+    history = pd.read_csv(history_path)
+    if history.empty:
+        return
+
+    # 기존 평가 결과 로드 (중복 방지)
+    evaluated = set()
+    if accuracy_path.exists():
+        existing = pd.read_csv(accuracy_path)
+        if not existing.empty:
+            evaluated = set(
+                zip(existing["rec_date"], existing["ticker"], existing["horizon_days"])
+            )
+
+    new_rows: list[dict] = []
+
+    for _, rec in history.iterrows():
+        rec_date_str = str(rec["date"])
+        ticker = rec["ticker"]
+
+        # 가격 데이터에서 추천일 가격 확인
+        if ticker not in prices.columns:
+            continue
+
+        ticker_prices = prices[ticker].dropna()
+        if ticker_prices.empty:
+            continue
+
+        # 추천일 가격 — YYYYMMDD → datetime 변환
+        try:
+            if len(rec_date_str) == 8:
+                rec_dt = pd.Timestamp(f"{rec_date_str[:4]}-{rec_date_str[4:6]}-{rec_date_str[6:8]}")
+            else:
+                rec_dt = pd.Timestamp(rec_date_str)
+        except Exception:
+            continue
+
+        # 추천일에 가장 가까운 거래일 찾기
+        valid_dates = ticker_prices.index[ticker_prices.index <= rec_dt]
+        if valid_dates.empty:
+            continue
+        rec_trade_date = valid_dates[-1]
+        price_at_rec = float(ticker_prices.loc[rec_trade_date])
+
+        if price_at_rec <= 0:
+            continue
+
+        # SPY 추천일 가격
+        spy_series = spy_prices if isinstance(spy_prices, pd.Series) else spy_prices.squeeze()
+        spy_valid = spy_series.dropna()
+        spy_rec_dates = spy_valid.index[spy_valid.index <= rec_dt]
+        if spy_rec_dates.empty:
+            continue
+        spy_at_rec = float(spy_valid.loc[spy_rec_dates[-1]])
+
+        for horizon in HORIZONS:
+            key = (rec_date_str, ticker, horizon)
+            if key in evaluated:
+                continue
+
+            # 평가일 계산
+            eval_dt = rec_dt + pd.Timedelta(days=horizon)
+
+            # 평가일에 가장 가까운 거래일 찾기
+            eval_valid = ticker_prices.index[ticker_prices.index >= eval_dt]
+            if eval_valid.empty:
+                continue  # 아직 해당 horizon에 도달하지 않음
+            eval_trade_date = eval_valid[0]
+
+            price_at_eval = float(ticker_prices.loc[eval_trade_date])
+
+            # SPY 평가일 가격
+            spy_eval_dates = spy_valid.index[spy_valid.index >= eval_dt]
+            if spy_eval_dates.empty:
+                continue
+            spy_at_eval = float(spy_valid.loc[spy_eval_dates[0]])
+
+            return_pct = (price_at_eval - price_at_rec) / price_at_rec * 100
+            spy_return_pct = (spy_at_eval - spy_at_rec) / spy_at_rec * 100
+            excess_return_pct = return_pct - spy_return_pct
+
+            new_rows.append({
+                "rec_date": rec_date_str,
+                "eval_date": eval_trade_date.strftime("%Y-%m-%d"),
+                "ticker": ticker,
+                "source": rec.get("source", "top30"),
+                "horizon_days": horizon,
+                "price_at_rec": round(price_at_rec, 4),
+                "price_at_eval": round(price_at_eval, 4),
+                "return_pct": round(return_pct, 4),
+                "spy_return_pct": round(spy_return_pct, 4),
+                "excess_return_pct": round(excess_return_pct, 4),
+                "was_positive": return_pct > 0,
+                "beat_benchmark": excess_return_pct > 0,
+                "composite_score": rec.get("composite_score", 0),
+                "timing_score": rec.get("timing_score", 0),
+                "recommended_qty": rec.get("recommended_qty", "-"),
+                "score_risk": rec.get("score_risk", 0),
+                "score_quality": rec.get("score_quality", 0),
+                "score_value": rec.get("score_value", 0),
+                "score_momentum": rec.get("score_momentum", 0),
+                "score_growth": rec.get("score_growth", 0),
+            })
+
+    if not new_rows:
+        logger.info("새로 평가할 추천 없음")
+        return
+
+    new_df = pd.DataFrame(new_rows, columns=ACCURACY_COLS)
+
+    if accuracy_path.exists():
+        new_df.to_csv(accuracy_path, mode="a", header=False, index=False)
+    else:
+        new_df.to_csv(accuracy_path, index=False)
+
+    logger.info("적중률 평가 완료: %d건 추가", len(new_rows))
