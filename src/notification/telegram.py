@@ -15,6 +15,7 @@ import urllib.parse
 from pathlib import Path
 
 import pandas as pd
+import yaml
 from dotenv import load_dotenv
 
 logger = logging.getLogger(__name__)
@@ -219,35 +220,106 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
     return [(name, tk, timing) for name, tk, timing, _ in results]
 
 
-def send_screening_alert() -> bool:
+def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
+    """한국 배당 ETF 목록의 매수 타이밍을 계산하여 (기업명, 티커, 타이밍) 리스트를 반환."""
+    import yfinance as yf
+
+    etf_path = PROJECT_ROOT / "config" / "korean_etfs.yaml"
+    if not etf_path.exists():
+        return []
+
+    with open(etf_path, encoding="utf-8") as f:
+        etf_cfg = yaml.safe_load(f)
+
+    etf_list = {e["ticker"]: e["name"] for e in etf_cfg.get("etfs", [])}
+    tickers = list(etf_list.keys())
+
+    try:
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+    except Exception:
+        return []
+
+    results = []
+    for tk in tickers:
+        if tk not in prices.columns:
+            continue
+        ts = prices[tk].dropna()
+        if len(ts) < 20:
+            continue
+
+        try:
+            info = yf.Ticker(tk).info
+        except Exception:
+            continue
+
+        div_yield = info.get("yield") or info.get("dividendYield") or 0
+        beta = info.get("beta3Year") or info.get("beta") or 0
+        daily_ret = ts.pct_change().dropna()
+        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
+        ret_3m = (float(ts.iloc[-1]) / float(ts.iloc[0]) - 1) * 100
+
+        etf_score = 0
+        etf_score += min(div_yield * 100 * 5, 30)
+        etf_score += max(0, 30 - vol * 100)
+        etf_score += min(max(ret_3m, 0) * 2, 20)
+        if beta and beta < 1.0:
+            etf_score += 10
+        if beta and beta > 1.3:
+            etf_score -= 10
+
+        timing = _buy_timing_label(ts)
+        results.append((etf_list[tk], tk, timing, etf_score))
+
+    results.sort(key=lambda x: x[3], reverse=True)
+    return [(name, tk, timing) for name, tk, timing, _ in results]
+
+
+def send_screening_alert(market: str = "US") -> bool:
     """파이프라인 완료 후 TOP 30 + 배당 ETF 요약을 텔레그램으로 전송한다."""
     import yfinance as yf
-    import yaml
 
     output_dir = PROJECT_ROOT / "output"
-    meta_path = output_dir / "meta.json"
 
+    # 메타 로드 (시장별 파일, US fallback)
+    meta_path = output_dir / f"meta_{market}.json"
+    if not meta_path.exists() and market == "US":
+        meta_path = output_dir / "meta.json"
     if not meta_path.exists():
-        logger.warning("meta.json 없음 — 알림 건너뜀")
+        logger.warning("meta_%s.json 없음 — 알림 건너뜀", market)
         return False
 
     with open(meta_path, encoding="utf-8") as f:
         meta = json.load(f)
 
-    # 최신 스크리닝 파일
-    csvs = sorted(output_dir.glob("screening_*.csv"))
+    # 최신 스크리닝 파일 (시장별)
+    csvs = sorted(output_dir.glob(f"screening_{market}_*.csv"))
+    if not csvs and market == "US":
+        csvs = sorted(
+            p for p in output_dir.glob("screening_*.csv")
+            if not any(f"_{m}_" in p.stem for m in ("KR", "JP", "CN", "EU"))
+        )
     if not csvs:
-        logger.warning("스크리닝 결과 없음")
+        logger.warning("%s 스크리닝 결과 없음", market)
         return False
 
     screening = pd.read_csv(csvs[-1], index_col=0)
 
-    # 한글 기업명
-    names_path = PROJECT_ROOT / "config" / "korean_names.yaml"
-    kr_names = {}
-    if names_path.exists():
-        with open(names_path, encoding="utf-8") as f:
-            kr_names = yaml.safe_load(f) or {}
+    # 기업명 매핑
+    if market == "KR":
+        # KR: factors 파일의 company_name 사용 (한글명)
+        factor_csvs = sorted(output_dir.glob(f"factors_{market}_*.csv"))
+        kr_names = {}
+        if factor_csvs:
+            factors = pd.read_csv(factor_csvs[-1], index_col=0)
+            if "company_name" in factors.columns:
+                kr_names = factors["company_name"].to_dict()
+    else:
+        # US: korean_names.yaml 사용
+        names_path = PROJECT_ROOT / "config" / "korean_names.yaml"
+        kr_names = {}
+        if names_path.exists():
+            with open(names_path, encoding="utf-8") as f:
+                kr_names = yaml.safe_load(f) or {}
 
     # 전체 분석 결과에서 상승 가능성 '매우 높음' (composite_score >= 65) 필터
     very_high = screening[screening["composite_score"] >= 65]
@@ -279,14 +351,15 @@ def send_screening_alert() -> bool:
 
     # 배당 ETF 중 매수 타이밍 '지금 매수'만 필터
     logger.info("배당 ETF 데이터 수집 중...")
-    etf_results = _fetch_etf_timings()
+    etf_results = _fetch_kr_etf_timings() if market == "KR" else _fetch_etf_timings()
     etf_filtered = [
         f"{name}({tk})" for name, tk, timing in etf_results
         if timing == "지금 매수"
     ]
 
+    market_label = "KR" if market == "KR" else ""
     lines = [
-        f"📊 <b>Quant Screener</b>  ({updated})",
+        f"📊 <b>Quant Screener {market_label}</b>  ({updated})",
         "",
         f"<b>1. TOP 30</b> (상승 가능성 매우 높음 + 지금 매수)",
     ]
@@ -308,6 +381,91 @@ def send_screening_alert() -> bool:
 
     msg = "\n".join(lines)
     logger.info("텔레그램 알림 전송 중... (%d자)", len(msg))
+    return _split_and_send(msg)
+
+
+def send_kr_hourly_alert() -> bool:
+    """KR 장중 1시간마다 실시간 가격으로 알림을 전송한다.
+
+    파이프라인 재실행 없이 기존 스크리닝 결과 + 실시간 가격으로 타이밍 재계산.
+    """
+    import yfinance as yf
+    from datetime import datetime
+
+    output_dir = PROJECT_ROOT / "output"
+
+    # 기존 KR 스크리닝 결과 로드
+    csvs = sorted(output_dir.glob("screening_KR_*.csv"))
+    if not csvs:
+        logger.warning("KR 스크리닝 결과 없음 — 장중 알림 건너뜀")
+        return False
+
+    screening = pd.read_csv(csvs[-1], index_col=0)
+
+    # 기업명 매핑 (factors 파일에서)
+    factor_csvs = sorted(output_dir.glob("factors_KR_*.csv"))
+    kr_names = {}
+    if factor_csvs:
+        factors = pd.read_csv(factor_csvs[-1], index_col=0)
+        if "company_name" in factors.columns:
+            kr_names = factors["company_name"].to_dict()
+
+    # 상승 가능성 '매우 높음' 필터
+    very_high = screening[screening["composite_score"] >= 65]
+    logger.info("[KR 장중] 상승 가능성 '매우 높음': %d종목 → 실시간 타이밍 분석...", len(very_high))
+
+    # 실시간 가격으로 매수 타이밍 재계산
+    candidates = very_high.index.tolist()
+    try:
+        prices = yf.download(candidates, period="3mo", auto_adjust=True, progress=False)["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(name=candidates[0])
+    except Exception:
+        prices = pd.DataFrame()
+
+    top_filtered = []
+    for ticker in candidates:
+        if not prices.empty and ticker in prices.columns:
+            ts = prices[ticker].dropna()
+            timing = _buy_timing_label(ts)
+            if timing == "지금 매수":
+                name = kr_names.get(ticker, ticker)
+                top_filtered.append(name)
+        if len(top_filtered) >= 10:
+            break
+
+    # 배당 ETF 실시간 타이밍
+    logger.info("[KR 장중] 배당 ETF 타이밍 분석...")
+    etf_results = _fetch_kr_etf_timings()
+    etf_filtered = [
+        f"{name}({tk})" for name, tk, timing in etf_results
+        if timing == "지금 매수"
+    ]
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    lines = [
+        f"📊 <b>Quant Screener KR</b>  ({now_str})",
+        "",
+        f"<b>1. TOP 30</b> (상승 가능성 매우 높음 + 지금 매수)",
+    ]
+
+    if top_filtered:
+        for i, name in enumerate(top_filtered[:10], 1):
+            lines.append(f"{i}. {name}")
+    else:
+        lines.append("해당 종목 없음")
+
+    lines.append("")
+    lines.append(f"<b>2. 배당 ETF</b> (지금 매수)")
+
+    if etf_filtered:
+        for j, name in enumerate(etf_filtered[:10], 1):
+            lines.append(f"{j}. {name}")
+    else:
+        lines.append("해당 종목 없음")
+
+    msg = "\n".join(lines)
+    logger.info("[KR 장중] 텔레그램 전송 중... (%d자)", len(msg))
     return _split_and_send(msg)
 
 

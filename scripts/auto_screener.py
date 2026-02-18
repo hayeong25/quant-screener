@@ -18,7 +18,7 @@ import logging
 import os
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 if sys.platform == "win32":
@@ -472,8 +472,8 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     # 텔레그램 알림 전송
     try:
         from src.notification.telegram import send_screening_alert
-        if send_screening_alert():
-            logger.info("텔레그램 알림 전송 완료")
+        if send_screening_alert(market=market):
+            logger.info("텔레그램 알림 전송 완료 [%s]", market)
         else:
             logger.warning("텔레그램 알림 전송 실패 또는 미설정")
     except Exception as e:
@@ -499,12 +499,42 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
 
 
 # =========================================================================
+# 7. 한국 장중 1시간마다 텔레그램 알림
+# =========================================================================
+def run_kr_hourly() -> None:
+    """KRX 장 운영 시간 동안 1시간마다 텔레그램 알림을 전송한다."""
+    import exchange_calendars as ecals
+    from src.notification.telegram import send_kr_hourly_alert
+
+    cal = ecals.get_calendar("XKRX")
+    logger.info("KR 장중 알림 스케줄러 시작 (KRX 09:00~15:30 KST, 1시간 간격)")
+
+    while True:
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        if cal.is_open_on_minute(now_utc):
+            try:
+                if send_kr_hourly_alert():
+                    logger.info("KR 장중 알림 전송 완료")
+                else:
+                    logger.warning("KR 장중 알림 전송 실패")
+            except Exception as e:
+                logger.error("KR 장중 알림 오류: %s", e)
+            # 1시간 대기
+            logger.info("다음 알림: 1시간 후")
+            time.sleep(3600)
+        else:
+            # 장 마감 — 60초마다 체크
+            time.sleep(60)
+
+
+# =========================================================================
 # 메인
 # =========================================================================
 def main():
     parser = argparse.ArgumentParser(description="자동 스크리닝 스케줄러")
     parser.add_argument("--once", action="store_true", help="1회만 실행 후 종료")
     parser.add_argument("--market", choices=["US", "KR"], default="US", help="시장 선택 (US/KR)")
+    parser.add_argument("--kr-hourly", action="store_true", help="KRX 장중 1시간마다 텔레그램 알림")
     parser.add_argument("--interval", type=float, default=24.0, help="실행 간격 (시간, 기본 24)")
     parser.add_argument("--top-n", type=int, default=30, help="TOP N 종목 수 (기본 30)")
     parser.add_argument("--config-dir", default=str(PROJECT_ROOT / "config"))
@@ -521,7 +551,9 @@ def main():
         ],
     )
 
-    if args.once:
+    if args.kr_hourly:
+        run_kr_hourly()
+    elif args.once:
         run_pipeline(args.config_dir, top_n=args.top_n, market=args.market)
     else:
         run_scheduler(args.config_dir, args.interval, args.top_n, args.market)
