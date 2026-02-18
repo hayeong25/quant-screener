@@ -244,8 +244,30 @@ def comprehensive_scoring(
     """팩터, 추세, 섹터 전망을 종합하여 최종 TOP N을 선별한다."""
     logger.info("종합 스코어링 시작...")
 
-    # 안정형 팩터 스코어
+    # 안정형 팩터 스코어 (최적화 가중치 override 포함)
     registry = FactorRegistry(f"{config_dir}/factors_conservative.yaml")
+
+    # 자가개선 시스템: 최적화된 가중치가 있으면 override
+    adj_path = Path(config_dir).parent / "output" / "feedback" / "weight_adjustments.json"
+    factor_w, trend_w = 0.40, 0.40
+    if adj_path.exists():
+        try:
+            with open(adj_path, encoding="utf-8") as f:
+                adj = json.load(f)
+            current = adj.get("current_weights", {})
+            cat_w = current.get("category_weights", {})
+            if cat_w:
+                for cat in registry.categories:
+                    if cat.name in cat_w:
+                        cat.weight = cat_w[cat.name]
+                logger.info("최적화 가중치 적용: %s", cat_w)
+            blend = current.get("scoring_blend", {})
+            if blend:
+                factor_w = blend.get("factor_weight", 0.40)
+                trend_w = blend.get("trend_weight", 0.40)
+        except Exception as e:
+            logger.warning("최적화 가중치 로드 실패 (기본값 사용): %s", e)
+
     scorer = CompositeScorer(registry)
     scoring_names = registry.all_factor_names()
     scoring_input = factors[[c for c in scoring_names if c in factors.columns]].copy()
@@ -275,7 +297,7 @@ def comprehensive_scoring(
 
     # 최종 종합 점수 — 추세 상태에 따라 보너스/감점 (하드 필터 X)
     combined["final_score"] = (
-        combined["factor_score"] * 0.40 + combined["trend_score"] * 0.40
+        combined["factor_score"] * factor_w + combined["trend_score"] * trend_w
     ) * combined["sector_mult"]
 
     # 상승 추세 보너스 / 하락 추세 감점 (제거가 아닌 점수 조정)
@@ -400,6 +422,31 @@ def run_pipeline(config_dir: str, top_n: int = 30) -> None:
     }
     with open(output_dir / "meta.json", "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
+
+    # 9) 추천 이력 저장
+    try:
+        from src.feedback.history import save_recommendations
+        save_recommendations(
+            screening=screening, factors=factor_df, trend=trend,
+            sector_outlook=sector_outlook, prices=close, spy=spy,
+            output_dir=output_dir, date=today,
+        )
+    except Exception as e:
+        logger.warning("추천 이력 저장 오류 (무시): %s", e)
+
+    # 10) 적중률 평가
+    try:
+        from src.feedback.accuracy import evaluate_accuracy
+        evaluate_accuracy(prices=close, spy_prices=spy, output_dir=output_dir)
+    except Exception as e:
+        logger.warning("적중률 평가 오류 (무시): %s", e)
+
+    # 11) 가중치 자동 조정
+    try:
+        from src.feedback.optimizer import maybe_optimize_weights
+        maybe_optimize_weights(output_dir=output_dir, config_dir=config_dir)
+    except Exception as e:
+        logger.warning("가중치 자동 조정 오류 (무시): %s", e)
 
     elapsed = time.time() - start
     logger.info("=== 파이프라인 완료: %.1f분 소요 ===", elapsed / 60)

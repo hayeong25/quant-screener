@@ -774,3 +774,97 @@ if my_holdings:
 
     st.dataframe(hold_df, use_container_width=True, height=500)
 
+st.markdown("---")
+
+# ── 추천 정확도 ──
+st.subheader("추천 정확도")
+
+_accuracy_path = ROOT / "output" / "feedback" / "accuracy_report.csv"
+_weights_path = ROOT / "output" / "feedback" / "weight_adjustments.json"
+_history_path = ROOT / "output" / "feedback" / "recommendation_history.csv"
+
+if _accuracy_path.exists():
+    _acc_df = pd.read_csv(_accuracy_path)
+    if not _acc_df.empty:
+        # 적중률 요약
+        _acc_top30 = _acc_df[_acc_df["source"] == "top30"]
+
+        _horizon_metrics = []
+        for h in [7, 14, 30]:
+            hdata = _acc_top30[_acc_top30["horizon_days"] == h]
+            if hdata.empty:
+                continue
+            _horizon_metrics.append({
+                "기간": f"{h}일",
+                "평가 건수": len(hdata),
+                "양수 수익률": f"{hdata['was_positive'].mean() * 100:.1f}%",
+                "벤치마크(SPY) 초과": f"{hdata['beat_benchmark'].mean() * 100:.1f}%",
+                "평균 수익률": f"{hdata['return_pct'].mean():+.2f}%",
+                "평균 초과수익률": f"{hdata['excess_return_pct'].mean():+.2f}%",
+            })
+
+        if _horizon_metrics:
+            st.dataframe(
+                pd.DataFrame(_horizon_metrics).set_index("기간"),
+                use_container_width=True,
+            )
+
+            # 카테고리별 기여도 (14일 기준)
+            _acc_14 = _acc_top30[_acc_top30["horizon_days"] == 14]
+            if len(_acc_14) >= 10:
+                _cat_cols = ["score_risk", "score_quality", "score_value",
+                             "score_momentum", "score_growth"]
+                _cat_names_kr = {
+                    "score_risk": "리스크", "score_quality": "퀄리티",
+                    "score_value": "밸류", "score_momentum": "모멘텀",
+                    "score_growth": "성장",
+                }
+                _corr_data = []
+                for col in _cat_cols:
+                    if col in _acc_14.columns:
+                        corr = _acc_14[col].corr(_acc_14["excess_return_pct"])
+                        _corr_data.append({
+                            "카테고리": _cat_names_kr.get(col, col),
+                            "초과수익률 상관계수": f"{corr:+.3f}" if pd.notna(corr) else "-",
+                        })
+                if _corr_data:
+                    st.caption("카테고리별 초과수익률 기여도 (14일, 상관계수)")
+                    st.dataframe(
+                        pd.DataFrame(_corr_data).set_index("카테고리"),
+                        use_container_width=True,
+                    )
+        else:
+            st.info("적중률 데이터 축적 중...")
+    else:
+        st.info("적중률 데이터 축적 중...")
+elif _history_path.exists():
+    _hist_df = pd.read_csv(_history_path)
+    _days = _hist_df["date"].nunique() if not _hist_df.empty else 0
+    st.info(f"데이터 축적 중 ({_days}일 / 최소 7일 후 첫 적중률 표시)")
+else:
+    st.info("다음 스크리너 실행부터 추천 이력이 기록됩니다.")
+
+# 가중치 조정 이력
+if _weights_path.exists():
+    with open(_weights_path, encoding="utf-8") as _wf:
+        _w_data = json.load(_wf)
+    _current = _w_data.get("current_weights", {})
+    _baseline = _w_data.get("baseline_weights", {})
+    if _current.get("category_weights"):
+        st.caption(f"현재 최적화 가중치 (적용일: {_current.get('effective_date', '-')})")
+        _w_rows = []
+        _cat_kr = {"risk": "리스크", "quality": "퀄리티", "value": "밸류",
+                    "momentum": "모멘텀", "growth": "성장"}
+        _base_cat = _baseline.get("category_weights", {})
+        for k, v in _current["category_weights"].items():
+            _w_rows.append({
+                "카테고리": _cat_kr.get(k, k),
+                "Baseline": f"{_base_cat.get(k, 0):.0%}",
+                "현재": f"{v:.0%}",
+                "변동": f"{(v - _base_cat.get(k, 0)) * 100:+.1f}%p",
+            })
+        st.dataframe(
+            pd.DataFrame(_w_rows).set_index("카테고리"),
+            use_container_width=True,
+        )
+
