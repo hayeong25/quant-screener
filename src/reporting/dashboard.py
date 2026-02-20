@@ -295,9 +295,9 @@ def load_dividend_etfs() -> pd.DataFrame:
     if not rows:
         return pd.DataFrame()
 
-    # 종합 점수 높은 순 → 매수 타이밍 좋은 순
+    # 매수 타이밍 좋은 순 → 배당수익률 높은 순
     df = pd.DataFrame(rows).sort_values(
-        ["_score", "_timing_order"], ascending=[False, True]
+        ["_timing_order", "_div_yield_raw"], ascending=[True, False]
     )
     fx_val = df["_fx"].iloc[0]
     result = df.set_index("ticker").drop(columns=["_score", "_fx", "_timing_order", "_div_yield_raw"])
