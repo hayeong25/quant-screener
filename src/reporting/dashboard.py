@@ -95,8 +95,11 @@ def load_my_holdings() -> list[dict]:
 
 
 @st.cache_data(ttl=60)  # 1분마다 가격 갱신
-def load_prices_and_fx(tickers: list[str], market: str = "US") -> tuple[pd.DataFrame, float]:
-    """종목들의 최근 3개월 가격과 환율을 가져온다."""
+def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd.DataFrame, float]:
+    """종목들의 최근 3개월 가격과 환율을 가져온다.
+
+    Note: tickers는 tuple로 받아야 st.cache_data가 정상 작동한다.
+    """
     import yfinance as yf
 
     # 한국 시장: 환율 불필요 (원화 직접 표시)
@@ -105,16 +108,19 @@ def load_prices_and_fx(tickers: list[str], market: str = "US") -> tuple[pd.DataF
     else:
         fx_rate = 1450.0  # USD/KRW 기본값
         try:
-            fx_data = yf.download("KRW=X", period="5d", progress=False)["Close"]
+            fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
             if len(fx_data) > 0:
                 fx_rate = float(fx_data.iloc[-1])
         except Exception:
             pass
 
-    # 주가 데이터 (3개월)
+    # 주가 데이터 (3개월) — timeout 설정
     prices = pd.DataFrame()
     try:
-        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+        prices = yf.download(
+            list(tickers), period="3mo", auto_adjust=True,
+            progress=False, timeout=15, threads=True,
+        )["Close"]
     except Exception:
         pass
 
@@ -511,7 +517,7 @@ top30 = screening.head(30).copy()
 top30_tickers = top30.index.tolist()
 
 # 가격/환율 데이터 로드
-prices_3m, fx_rate = load_prices_and_fx(top30_tickers, _market_code)
+prices_3m, fx_rate = load_prices_and_fx(tuple(top30_tickers), _market_code)
 
 
 # 상승 가능성 계산 (종합점수 기반: 0~100 → 등급)
@@ -766,7 +772,7 @@ if my_holdings:
     st.subheader("현재 보유 종목")
 
     holding_tickers = [h["ticker"] for h in my_holdings]
-    hold_prices, hold_fx = load_prices_and_fx(holding_tickers)
+    hold_prices, hold_fx = load_prices_and_fx(tuple(holding_tickers))
 
     def _holding_assess(ts, ticker, pnl_pct):
         """통합 종목 평가 — 하나의 점수에서 추가 매수/손절 판단을 모두 도출.
