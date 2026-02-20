@@ -718,7 +718,9 @@ display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
 display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
 display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
 
-st.dataframe(display_df, use_container_width=True, height=700)
+_show_df = display_df.reset_index(drop=True) if _market_code == "KR" else display_df
+_show_df.index = _show_df.index + 1 if _market_code == "KR" else _show_df.index
+st.dataframe(_show_df, use_container_width=True, height=700)
 st.markdown(
     """<small>
 <b>상승 가능성</b> — 장기 전망 (팩터 점수 + 추세 품질 + 시장 전망 종합). 향후 수개월~1년 관점의 상승 여력.<br>
@@ -736,7 +738,9 @@ st.subheader("배당 ETF")
 
 div_etf_df = load_korean_dividend_etfs() if _market_code == "KR" else load_dividend_etfs()
 if not div_etf_df.empty:
-    st.dataframe(div_etf_df, use_container_width=True, height=550)
+    _etf_show = div_etf_df.reset_index(drop=True) if _market_code == "KR" else div_etf_df
+    _etf_show.index = _etf_show.index + 1 if _market_code == "KR" else _etf_show.index
+    st.dataframe(_etf_show, use_container_width=True, height=550)
     st.markdown(
         """<small>
 <b>배당수익률</b> — 최근 12개월 기준 연간 배당금 / 현재가. 높을수록 배당 수입이 큼.<br>
