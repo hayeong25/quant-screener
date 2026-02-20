@@ -711,8 +711,7 @@ for ticker in top30_tickers:
         buy_timing, target_krw = _buy_timing(ts, ticker, fx_rate)
         rec_qty = _recommend_qty(ts, ticker)
 
-    rows.append({
-        "분야": sector_kr,
+    row_dict = {
         "기업명": name_kr,
         "상승 가능성": upside,
         "매수 타이밍": buy_timing,
@@ -722,7 +721,12 @@ for ticker in top30_tickers:
         "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
         "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
         "3개월 평균(원)": f"₩{avg_3m:,}" if avg_3m else "-",
-    })
+    }
+    if _market_code != "KR":
+        row_dict["분야"] = sector_kr
+        # US: 분야를 맨 앞에 배치
+        row_dict = {"분야": row_dict.pop("분야"), **row_dict}
+    rows.append(row_dict)
 
 display_df = pd.DataFrame(rows, index=top30_tickers)
 
