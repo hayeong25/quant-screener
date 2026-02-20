@@ -353,7 +353,8 @@ def send_screening_alert(market: str = "US") -> bool:
     logger.info("배당 ETF 데이터 수집 중...")
     etf_results = _fetch_kr_etf_timings() if market == "KR" else _fetch_etf_timings()
     etf_filtered = [
-        f"{name}({tk})" for name, tk, timing in etf_results
+        name if market == "KR" else f"{name}({tk})"
+        for name, tk, timing in etf_results
         if timing == "지금 매수"
     ]
 
@@ -438,7 +439,7 @@ def send_kr_hourly_alert() -> bool:
     logger.info("[KR 장중] 배당 ETF 타이밍 분석...")
     etf_results = _fetch_kr_etf_timings()
     etf_filtered = [
-        f"{name}({tk})" for name, tk, timing in etf_results
+        name for name, tk, timing in etf_results
         if timing == "지금 매수"
     ]
 
