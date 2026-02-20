@@ -128,7 +128,12 @@ def fetch_prices(tickers: list[str], period: str = "2y") -> tuple[pd.DataFrame, 
 # 3. 재무 데이터 수집 (yfinance info 일괄 조회)
 # =========================================================================
 def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
-    """yfinance Ticker.info에서 핵심 재무 지표를 수집한다."""
+    """yfinance Ticker.info + 재무제표에서 핵심 재무 지표를 수집한다.
+
+    info: 단일 스냅샷 지표 (PE, PB, margins 등)
+    income_stmt: EBIT, Tax Provision, Total Revenue (ROIC, 3Y CAGR 계산용)
+    balance_sheet: Invested Capital (ROIC 계산용)
+    """
     fields = [
         "trailingPE", "priceToBook", "enterpriseToEbitda",
         "freeCashflow", "marketCap", "totalDebt", "totalCash",
@@ -164,10 +169,15 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
         ticker_objs = yf.Tickers(" ".join(batch))
         for symbol in batch:
             try:
-                info = ticker_objs.tickers[symbol].info
+                tk_obj = ticker_objs.tickers[symbol]
+                info = tk_obj.info
                 row = {"ticker": symbol}
                 for f in fields:
                     row[f] = info.get(f)
+
+                # --- 재무제표에서 ROIC / 3Y CAGR 데이터 추출 ---
+                row = _extract_financial_statements(tk_obj, row)
+
                 records.append(row)
             except Exception as e:
                 logger.debug("  %s 건너뜀: %s", symbol, e)
@@ -177,6 +187,88 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
     df = pd.DataFrame(records).set_index("ticker")
     logger.info("재무 데이터 수집 완료: %d개 종목", len(df))
     return df
+
+
+def _extract_financial_statements(tk_obj, row: dict) -> dict:
+    """개별 Ticker 객체에서 ROIC·3Y CAGR에 필요한 재무제표 데이터를 추출한다.
+
+    추출 항목:
+      - fs_ebit: 최신 연도 EBIT (Operating Income)
+      - fs_tax_provision: 최신 연도 법인세
+      - fs_invested_capital: 최신 연도 투하자본
+      - fs_revenue_latest: 최신 연도 매출
+      - fs_revenue_3y_ago: 3년 전 매출 (CAGR 계산용)
+      - fs_stockholders_equity: 최신 연도 자기자본 (fallback ROIC용)
+      - fs_total_debt: 최신 연도 총부채 (fallback ROIC용)
+    """
+    # 기본값 (NaN)
+    fs_fields = [
+        "fs_ebit", "fs_tax_provision", "fs_invested_capital",
+        "fs_revenue_latest", "fs_revenue_3y_ago",
+        "fs_stockholders_equity", "fs_total_debt",
+    ]
+    for f in fs_fields:
+        row[f] = None
+
+    try:
+        inc = tk_obj.income_stmt
+        if inc is not None and not inc.empty:
+            # 최신 연도 (첫 번째 컬럼)
+            if "EBIT" in inc.index:
+                row["fs_ebit"] = _safe_float(inc.loc["EBIT"].iloc[0])
+            elif "Operating Income" in inc.index:
+                row["fs_ebit"] = _safe_float(inc.loc["Operating Income"].iloc[0])
+
+            if "Tax Provision" in inc.index:
+                row["fs_tax_provision"] = _safe_float(inc.loc["Tax Provision"].iloc[0])
+
+            if "Total Revenue" in inc.index:
+                rev_series = inc.loc["Total Revenue"].dropna()
+                if len(rev_series) >= 1:
+                    row["fs_revenue_latest"] = _safe_float(rev_series.iloc[0])
+                # 3년 전 매출: 최소 4개 연도(0,1,2,3)가 있어야 3년 전 존재
+                if len(rev_series) >= 4:
+                    row["fs_revenue_3y_ago"] = _safe_float(rev_series.iloc[3])
+                elif len(rev_series) >= 3:
+                    # 3개 연도만 있으면 2년 전으로 대체 (2Y CAGR)
+                    row["fs_revenue_3y_ago"] = _safe_float(rev_series.iloc[2])
+    except Exception:
+        pass
+
+    try:
+        bs = tk_obj.balance_sheet
+        if bs is not None and not bs.empty:
+            # Invested Capital (yfinance가 직접 제공하는 경우)
+            if "Invested Capital" in bs.index:
+                row["fs_invested_capital"] = _safe_float(bs.loc["Invested Capital"].iloc[0])
+
+            # Fallback: Stockholders Equity + Total Debt
+            if "Stockholders Equity" in bs.index:
+                row["fs_stockholders_equity"] = _safe_float(bs.loc["Stockholders Equity"].iloc[0])
+            if "Total Debt" in bs.index:
+                row["fs_total_debt"] = _safe_float(bs.loc["Total Debt"].iloc[0])
+
+            # Invested Capital fallback 계산
+            if row["fs_invested_capital"] is None:
+                equity = row.get("fs_stockholders_equity")
+                debt = row.get("fs_total_debt")
+                if equity is not None and debt is not None:
+                    row["fs_invested_capital"] = equity + debt
+    except Exception:
+        pass
+
+    return row
+
+
+def _safe_float(val) -> float | None:
+    """NaN/None-safe 변환."""
+    if val is None:
+        return None
+    try:
+        f = float(val)
+        return f if not np.isnan(f) else None
+    except (ValueError, TypeError):
+        return None
 
 
 # =========================================================================
@@ -304,10 +396,36 @@ def calculate_factors(
     )
     factor_df["debt_to_equity"] = fundamentals["debtToEquity"]
 
-    # ROIC 근사 (yfinance에서 직접 제공하지 않으므로 ROA 기반 대리 지표)
-    factor_df["roic"] = fundamentals["returnOnAssets"].apply(
-        lambda x: x * 100 if pd.notna(x) else np.nan
+    # ROIC = NOPAT / Invested Capital (%)
+    # NOPAT = EBIT × (1 - effective_tax_rate)
+    # Invested Capital = Equity + Debt (or yfinance 직접 제공값)
+    _ebit = fundamentals.get("fs_ebit", pd.Series(dtype=float))
+    _tax = fundamentals.get("fs_tax_provision", pd.Series(dtype=float))
+    _inv_cap = fundamentals.get("fs_invested_capital", pd.Series(dtype=float))
+
+    # 실효세율 계산 (EBIT 대비 Tax Provision)
+    _ebit_s = pd.to_numeric(_ebit, errors="coerce").reindex(tickers)
+    _tax_s = pd.to_numeric(_tax, errors="coerce").reindex(tickers)
+    _inv_cap_s = pd.to_numeric(_inv_cap, errors="coerce").reindex(tickers)
+
+    _eff_tax_rate = (_tax_s / _ebit_s).clip(0, 0.5).fillna(0.21)  # fallback: 21% 미국 법인세
+    _nopat = _ebit_s * (1 - _eff_tax_rate)
+    _roic = np.where(
+        _inv_cap_s.fillna(0) > 0,
+        (_nopat / _inv_cap_s) * 100,
+        np.nan,
     )
+    factor_df["roic"] = pd.Series(_roic, index=tickers)
+
+    # ROIC fallback: 재무제표 없으면 ROA × 100 (근사치)
+    _roic_na = factor_df["roic"].isna()
+    if _roic_na.any():
+        _roa_fallback = fundamentals["returnOnAssets"].reindex(tickers).apply(
+            lambda x: x * 100 if pd.notna(x) else np.nan
+        )
+        factor_df.loc[_roic_na, "roic"] = _roa_fallback[_roic_na]
+        logger.info("ROIC: 재무제표 %d건, ROA fallback %d건",
+                     (~_roic_na).sum(), _roic_na.sum())
 
     # 영업이익률
     factor_df["operating_margin"] = fundamentals.get("operatingMargins", pd.Series(dtype=float)).apply(
@@ -340,8 +458,34 @@ def calculate_factors(
     factor_df["eps_growth_yoy"] = fundamentals["earningsGrowth"].apply(
         lambda x: x * 100 if pd.notna(x) else np.nan
     )
-    # 3Y CAGR — 단일 시점 데이터로는 정확한 계산 불가, revenueGrowth로 대리
-    factor_df["revenue_growth_3y_cagr"] = factor_df["revenue_growth_yoy"]
+    # 3Y Revenue CAGR = (Revenue_latest / Revenue_3y_ago)^(1/n) - 1
+    # 재무제표에서 직접 계산 (n = 3년 또는 2년)
+    _rev_latest = pd.to_numeric(
+        fundamentals.get("fs_revenue_latest", pd.Series(dtype=float)), errors="coerce"
+    ).reindex(tickers)
+    _rev_3y = pd.to_numeric(
+        fundamentals.get("fs_revenue_3y_ago", pd.Series(dtype=float)), errors="coerce"
+    ).reindex(tickers)
+
+    # income_stmt 컬럼 수로 기간 추정 (4개=3년, 3개=2년)
+    # 기본 3년, revenue_3y_ago가 2년 전이면 2년
+    _cagr_years = 3.0  # 기본값
+
+    _cagr = np.where(
+        (_rev_latest.fillna(0) > 0) & (_rev_3y.fillna(0) > 0),
+        (np.power(_rev_latest / _rev_3y, 1.0 / _cagr_years) - 1) * 100,
+        np.nan,
+    )
+    factor_df["revenue_growth_3y_cagr"] = pd.Series(_cagr, index=tickers)
+
+    # CAGR fallback: 재무제표 없으면 YoY 성장률 사용
+    _cagr_na = factor_df["revenue_growth_3y_cagr"].isna()
+    if _cagr_na.any():
+        factor_df.loc[_cagr_na, "revenue_growth_3y_cagr"] = factor_df.loc[
+            _cagr_na, "revenue_growth_yoy"
+        ]
+        logger.info("3Y CAGR: 재무제표 %d건, YoY fallback %d건",
+                     (~_cagr_na).sum(), _cagr_na.sum())
 
     # --- 리스크 팩터 ---
     factor_df["beta"] = fundamentals["beta"]

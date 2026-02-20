@@ -396,7 +396,9 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
 
     # 3) 가격 데이터
     logger.info("가격 데이터 다운로드...")
-    close = yf.download(tickers, period="2y", auto_adjust=True, progress=False)["Close"]
+    _raw = yf.download(tickers, period="2y", auto_adjust=True, progress=False)
+    close = _raw["Close"]
+    volume = _raw["Volume"]
     logger.info("가격 데이터: %d일 × %d종목", *close.shape)
 
     # 벤치마크: US → SPY, KR → ^KS11 (KOSPI)
@@ -408,7 +410,7 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     fundamentals = fetch_fundamentals(tickers)
 
     # 5) 팩터 계산
-    factor_df = calculate_factors(fundamentals, close, spy)
+    factor_df = calculate_factors(fundamentals, close, spy, volume)
     factor_df.insert(0, "company_name", factor_df.index.map(lambda t: name_map.get(t, "")))
     factor_df = apply_universe_filter(factor_df, fundamentals, close, f"{config_dir}/universe.yaml")
 
