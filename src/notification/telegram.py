@@ -2,7 +2,7 @@
 
 사용법:
   1. .env 파일에 TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID 설정
-  2. send_screening_alert() 호출 → TOP 30 + 배당 ETF 요약 전송
+  2. send_screening_alert() 호출 → TOP 30 + 배당 ETF + 보유 종목 알림 전송
 """
 
 from __future__ import annotations
@@ -279,8 +279,223 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
     return [(name, tk, timing) for name, tk, timing, _ in results]
 
 
+_INDUSTRY_BENCH = {
+    "Aerospace & Defense":              {"pe": 45, "roe": 0.12, "margin": 0.09, "de": 75, "rev_g": 0.05, "earn_g": 0.07},
+    "Semiconductors":                   {"pe": 38, "roe": 0.15, "margin": 0.18, "de": 30, "rev_g": 0.12, "earn_g": 0.15},
+    "Consumer Electronics":             {"pe": 30, "roe": 0.25, "margin": 0.20, "de": 60, "rev_g": 0.08, "earn_g": 0.10},
+    "Software - Application":           {"pe": 45, "roe": 0.15, "margin": 0.18, "de": 35, "rev_g": 0.15, "earn_g": 0.15},
+    "Software - Infrastructure":        {"pe": 50, "roe": 0.12, "margin": 0.15, "de": 40, "rev_g": 0.18, "earn_g": 0.18},
+    "Drug Manufacturers - General":     {"pe": 22, "roe": 0.18, "margin": 0.20, "de": 60, "rev_g": 0.07, "earn_g": 0.08},
+    "Biotechnology":                    {"pe": 30, "roe": 0.10, "margin": 0.10, "de": 50, "rev_g": 0.10, "earn_g": 0.12},
+    "Drug Manufacturers - Specialty & Generic": {"pe": 15, "roe": 0.12, "margin": 0.12, "de": 55, "rev_g": 0.05, "earn_g": 0.06},
+    "Insurance - Property & Casualty":  {"pe": 13, "roe": 0.12, "margin": 0.09, "de": 30, "rev_g": 0.06, "earn_g": 0.08},
+    "Insurance - Diversified":          {"pe": 14, "roe": 0.15, "margin": 0.12, "de": 50, "rev_g": 0.06, "earn_g": 0.08},
+    "Asset Management":                 {"pe": 16, "roe": 0.14, "margin": 0.22, "de": 40, "rev_g": 0.06, "earn_g": 0.08},
+    "Credit Services":                  {"pe": 14, "roe": 0.18, "margin": 0.20, "de": 60, "rev_g": 0.08, "earn_g": 0.10},
+    "Discount Stores":                  {"pe": 30, "roe": 0.25, "margin": 0.03, "de": 70, "rev_g": 0.07, "earn_g": 0.08},
+    "Entertainment":                    {"pe": 30, "roe": 0.15, "margin": 0.12, "de": 65, "rev_g": 0.08, "earn_g": 0.10},
+    "Specialty Retail":                 {"pe": 18, "roe": 0.20, "margin": 0.06, "de": 50, "rev_g": 0.05, "earn_g": 0.06},
+    "Furnishings, Fixtures & Appliances": {"pe": 15, "roe": 0.15, "margin": 0.07, "de": 50, "rev_g": 0.05, "earn_g": 0.06},
+}
+
+_SECTOR_BENCH = {
+    "Technology":             {"pe": 35, "roe": 0.18, "margin": 0.19, "de": 45,  "rev_g": 0.10, "earn_g": 0.12},
+    "Healthcare":             {"pe": 25, "roe": 0.14, "margin": 0.14, "de": 55,  "rev_g": 0.08, "earn_g": 0.10},
+    "Financial Services":     {"pe": 15, "roe": 0.11, "margin": 0.18, "de": 90,  "rev_g": 0.06, "earn_g": 0.08},
+    "Industrials":            {"pe": 25, "roe": 0.13, "margin": 0.08, "de": 80,  "rev_g": 0.06, "earn_g": 0.08},
+    "Consumer Cyclical":      {"pe": 25, "roe": 0.14, "margin": 0.08, "de": 75,  "rev_g": 0.07, "earn_g": 0.09},
+    "Consumer Defensive":     {"pe": 22, "roe": 0.16, "margin": 0.08, "de": 80,  "rev_g": 0.05, "earn_g": 0.06},
+    "Energy":                 {"pe": 12, "roe": 0.14, "margin": 0.09, "de": 45,  "rev_g": 0.04, "earn_g": 0.05},
+    "Utilities":              {"pe": 18, "roe": 0.09, "margin": 0.12, "de": 130, "rev_g": 0.04, "earn_g": 0.05},
+    "Real Estate":            {"pe": 35, "roe": 0.07, "margin": 0.18, "de": 85,  "rev_g": 0.05, "earn_g": 0.05},
+    "Communication Services": {"pe": 20, "roe": 0.13, "margin": 0.14, "de": 65,  "rev_g": 0.06, "earn_g": 0.08},
+    "Basic Materials":        {"pe": 16, "roe": 0.11, "margin": 0.08, "de": 50,  "rev_g": 0.05, "earn_g": 0.05},
+}
+_MARKET_BENCH = {"pe": 22, "roe": 0.14, "margin": 0.12, "de": 70, "rev_g": 0.07, "earn_g": 0.08}
+
+
+def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
+    """보유 종목 통합 점수 — 섹터 상대 펀더멘탈 + 기술적 + 수익률."""
+    score = 0
+
+    # 1) 섹터 상대 펀더멘탈
+    industry = fund_info.get("industry", "")
+    sector = fund_info.get("sector", "")
+    bench = _INDUSTRY_BENCH.get(industry) or _SECTOR_BENCH.get(sector) or _MARKET_BENCH
+
+    pe = fund_info.get("forwardPe") or fund_info.get("trailingPE")
+    if pe and pe > 0 and bench["pe"] > 0:
+        ratio = pe / bench["pe"]
+        if ratio < 0.65:
+            score += 2
+        elif ratio < 1.0:
+            score += 1
+        elif ratio > 1.5:
+            score -= 1
+
+    roe = fund_info.get("returnOnEquity")
+    if roe is not None and bench["roe"] > 0:
+        if roe < 0:
+            score -= 1
+        else:
+            ratio = roe / bench["roe"]
+            if ratio > 1.5:
+                score += 2
+            elif ratio > 1.0:
+                score += 1
+            elif ratio < 0.5:
+                score -= 1
+
+    margins = fund_info.get("profitMargins")
+    if margins is not None and bench["margin"] > 0:
+        if margins < 0:
+            score -= 1
+        else:
+            ratio = margins / bench["margin"]
+            if ratio > 1.5:
+                score += 1
+            elif ratio < 0.5:
+                score -= 1
+
+    dte = fund_info.get("debtToEquity")
+    if dte is not None and bench["de"] > 0:
+        ratio = dte / bench["de"]
+        if ratio < 0.6:
+            score += 1
+        elif ratio > 1.8:
+            score -= 1
+
+    rev_g = fund_info.get("revenueGrowth")
+    if rev_g is not None:
+        diff = rev_g - bench["rev_g"]
+        if diff > 0.10:
+            score += 1
+        elif diff < -0.10:
+            score -= 1
+
+    earn_g = fund_info.get("earningsGrowth")
+    if earn_g is not None:
+        diff = earn_g - bench["earn_g"]
+        if diff > 0.10:
+            score += 1
+        elif diff < -0.15:
+            score -= 1
+
+    # 2) 기술적 타이밍
+    if len(ts) >= 20:
+        current = float(ts.iloc[-1])
+        delta = ts.diff()
+        gain = delta.where(delta > 0, 0.0).rolling(14).mean()
+        loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
+        rs = float(gain.iloc[-1]) / float(loss_s.iloc[-1]) if float(loss_s.iloc[-1]) != 0 else 100
+        rsi = 100 - (100 / (1 + rs))
+        ma20 = float(ts.rolling(20).mean().iloc[-1])
+        pct_from_ma20 = (current / ma20 - 1) * 100
+        recent_trend = (current / float(ts.iloc[-5]) - 1) * 100
+        avg_1w = float(ts.iloc[-5:].mean())
+        pct_from_1w = (current / avg_1w - 1) * 100
+
+        if rsi <= 30:
+            score += 2
+        elif rsi <= 45:
+            score += 1
+        elif rsi >= 70:
+            score -= 2
+        elif rsi >= 60:
+            score -= 1
+        if pct_from_ma20 < -3:
+            score += 1
+        elif pct_from_ma20 > 5:
+            score -= 1
+        if -5 < recent_trend < -1:
+            score += 1
+        elif recent_trend < -5:
+            score -= 1
+        if pct_from_1w < -2:
+            score += 1
+        high_3m = float(ts.max())
+        from_high = (current / high_3m - 1) * 100
+        if from_high < -25:
+            score -= 2
+        elif from_high < -15:
+            score -= 1
+
+    # 3) 수익률 보정
+    if -5 <= pnl_pct < 0:
+        score += 1
+    elif pnl_pct < -25:
+        score -= 2
+    elif pnl_pct < -15:
+        score -= 1
+    elif pnl_pct > 10:
+        score += 1
+
+    return score
+
+
+def _fetch_holdings_alerts() -> tuple[list[str], list[str]]:
+    """보유 종목 평가 → (적극 추가 매수 목록, 손절 검토 목록)."""
+    import yfinance as yf
+
+    holdings_path = PROJECT_ROOT / "config" / "my_holdings.yaml"
+    if not holdings_path.exists():
+        return [], []
+
+    with open(holdings_path, encoding="utf-8") as f:
+        holdings = yaml.safe_load(f).get("holdings", [])
+    if not holdings:
+        return [], []
+
+    tickers = [h["ticker"] for h in holdings]
+    try:
+        prices = yf.download(tickers, period="6mo", auto_adjust=True, progress=False)["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(name=tickers[0])
+    except Exception:
+        return [], []
+
+    # 환율
+    try:
+        fx = float(yf.Ticker("USDKRW=X").history(period="1d")["Close"].iloc[-1])
+    except Exception:
+        fx = 1400.0
+
+    aggressive_buy = []  # score >= 5
+    stop_loss = []       # score <= -3
+
+    for h in holdings:
+        tk = h["ticker"]
+        nm = h["name"]
+        shares = h["shares"]
+        cost_krw = h["cost_krw"]
+
+        if tk not in prices.columns:
+            continue
+        ts = prices[tk].dropna()
+        if len(ts) < 5:
+            continue
+
+        current = float(ts.iloc[-1])
+        cost_per_share = cost_krw / shares / fx
+        pnl_pct = (current / cost_per_share - 1) * 100
+
+        try:
+            fund_info = yf.Ticker(tk).info
+        except Exception:
+            fund_info = {}
+
+        s = _holding_score(ts, pnl_pct, fund_info)
+
+        if s >= 5:
+            aggressive_buy.append(f"{nm}({tk}) {pnl_pct:+.1f}%")
+        elif s <= -3:
+            stop_loss.append(f"{nm}({tk}) {pnl_pct:+.1f}%")
+
+    return aggressive_buy, stop_loss
+
+
 def send_screening_alert(market: str = "US") -> bool:
-    """파이프라인 완료 후 TOP 30 + 배당 ETF 요약을 텔레그램으로 전송한다."""
+    """파이프라인 완료 후 TOP 30 + 배당 ETF + 보유 종목 알림을 텔레그램으로 전송한다."""
     import yfinance as yf
 
     output_dir = PROJECT_ROOT / "output"
@@ -384,6 +599,27 @@ def send_screening_alert(market: str = "US") -> bool:
             lines.append(f"{j}. {name}")
     else:
         lines.append("해당 종목 없음")
+
+    # 보유 종목 알림 (US 시장만)
+    if market == "US":
+        logger.info("보유 종목 평가 중...")
+        agg_buy, stop = _fetch_holdings_alerts()
+
+        lines.append("")
+        lines.append("<b>3. 보유 종목</b>")
+
+        if agg_buy:
+            lines.append("🟢 <b>적극 추가 매수</b>")
+            for k, item in enumerate(agg_buy, 1):
+                lines.append(f"{k}. {item}")
+
+        if stop:
+            lines.append("🔴 <b>손절 검토</b>")
+            for k, item in enumerate(stop, 1):
+                lines.append(f"{k}. {item}")
+
+        if not agg_buy and not stop:
+            lines.append("특이 사항 없음")
 
     msg = "\n".join(lines)
     logger.info("텔레그램 알림 전송 중... (%d자)", len(msg))
