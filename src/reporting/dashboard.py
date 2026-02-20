@@ -84,14 +84,25 @@ def load_meta(market: str = "US") -> dict:
 
 
 @st.cache_data(ttl=300)
-def load_my_holdings() -> list[dict]:
-    """config/my_holdings.yaml에서 보유 종목을 로드한다."""
+def load_my_holdings(_file_mtime: float = 0) -> list[dict]:
+    """config/my_holdings.yaml에서 보유 종목을 로드한다.
+
+    _file_mtime 파라미터로 파일 수정 시각을 전달받아,
+    파일이 변경되면 캐시가 자동으로 무효화된다.
+    """
     path = ROOT / "config" / "my_holdings.yaml"
     if path.exists():
         with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
         return data.get("holdings", [])
     return []
+
+
+def get_my_holdings() -> list[dict]:
+    """보유 종목 로드 (파일 변경 시 캐시 자동 갱신)."""
+    path = ROOT / "config" / "my_holdings.yaml"
+    mtime = path.stat().st_mtime if path.exists() else 0
+    return load_my_holdings(_file_mtime=mtime)
 
 
 @st.cache_data(ttl=60)  # 1분마다 가격 갱신
@@ -798,7 +809,7 @@ if _market_code == "KR":
     st.info("한국 주식 보유 종목 관리 기능은 추후 지원 예정입니다.")
     my_holdings = []
 else:
-    my_holdings = load_my_holdings()
+    my_holdings = get_my_holdings()
 
 if my_holdings:
     st.subheader("현재 보유 종목")
