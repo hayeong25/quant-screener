@@ -473,12 +473,16 @@ def _is_market_open(calendar_name: str) -> bool:
 # =========================================================================
 st.title("Quant Screener")
 
-# 시장 선택 버튼
+# 시장 선택 (URL 파라미터 연동: ?market=KR)
+_qp = st.query_params
+_default_market = "한국" if _qp.get("market", "US").upper() == "KR" else "미국"
 _market_selection = st.radio(
     "", ["미국", "한국"],
+    index=["미국", "한국"].index(_default_market),
     horizontal=True, label_visibility="collapsed",
 )
 _market_code = "US" if _market_selection == "미국" else "KR"
+st.query_params["market"] = _market_code
 _calendar = "XNYS" if _market_code == "US" else "XKRX"
 
 if _is_market_open(_calendar):
