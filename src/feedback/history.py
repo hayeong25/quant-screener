@@ -123,9 +123,17 @@ def save_recommendations(
     rows: list[dict] = []
 
     # --- TOP 30 ---
+    def _safe_float(val, default=0.0):
+        """NaN/NAType 안전 변환."""
+        try:
+            v = float(val)
+            return v if pd.notna(v) else default
+        except (TypeError, ValueError):
+            return default
+
     for ticker in screening.index:
         row = screening.loc[ticker]
-        comp = float(row.get("composite_score", 0))
+        comp = _safe_float(row.get("composite_score", 0))
 
         # 팩터/추세/섹터 점수
         factor_s = 0.0
@@ -134,15 +142,12 @@ def save_recommendations(
         if ticker in factors.index:
             sector = factors.loc[ticker, "sector"] if "sector" in factors.columns else ""
             sector_m = sector_outlook.get(sector, 1.0)
-            # factor_score = CompositeScorer의 composite_score (추세 반영 전)
-            # screening의 composite_score는 final_score (추세+섹터 반영 후)이므로 구분
             score_cats = ["score_risk", "score_quality", "score_value",
                           "score_momentum", "score_growth"]
-            factor_s = sum(float(row.get(c, 0)) * 1.0 for c in score_cats if c in row.index)
+            factor_s = sum(_safe_float(row.get(c, 0)) for c in score_cats if c in row.index)
         if ticker in trend.index:
             tr = trend.loc[ticker]
-            # 추세 점수 근사: r_squared + trend_return + smoothness + pos_months
-            trend_s = float(tr.get("r_squared", 0)) * 40 if "r_squared" in tr.index else 0.0
+            trend_s = _safe_float(tr.get("r_squared", 0)) * 40 if "r_squared" in tr.index else 0.0
 
         # 가격 기반 타이밍
         price_usd = 0.0
@@ -170,11 +175,11 @@ def save_recommendations(
             "price_usd": round(price_usd, 4),
             "rsi_14": round(rsi_val, 1),
             "ma20_distance_pct": round(ma20_dist, 2),
-            "score_risk": round(float(row.get("score_risk", 0)), 2),
-            "score_quality": round(float(row.get("score_quality", 0)), 2),
-            "score_value": round(float(row.get("score_value", 0)), 2),
-            "score_momentum": round(float(row.get("score_momentum", 0)), 2),
-            "score_growth": round(float(row.get("score_growth", 0)), 2),
+            "score_risk": round(_safe_float(row.get("score_risk", 0)), 2),
+            "score_quality": round(_safe_float(row.get("score_quality", 0)), 2),
+            "score_value": round(_safe_float(row.get("score_value", 0)), 2),
+            "score_momentum": round(_safe_float(row.get("score_momentum", 0)), 2),
+            "score_growth": round(_safe_float(row.get("score_growth", 0)), 2),
         })
 
     # --- 보유 종목 (US 시장만) ---

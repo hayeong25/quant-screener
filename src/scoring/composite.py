@@ -39,9 +39,13 @@ class CompositeScorer:
         result = pd.DataFrame(index=factor_df.index)
 
         composite = pd.Series(0.0, index=factor_df.index)
+        # 종목별로 유효한 카테고리 가중치 합계를 추적 (NaN 카테고리 재분배용)
+        cat_weight_sum = pd.Series(0.0, index=factor_df.index)
 
         for category in self._registry.categories:
             cat_score = pd.Series(0.0, index=factor_df.index)
+            # 종목별로 유효한 팩터 가중치 합계 추적 (NaN 팩터 재분배용)
+            valid_weight = pd.Series(0.0, index=factor_df.index)
 
             for factor in category.factors:
                 if factor.name not in factor_df.columns:
@@ -60,12 +64,26 @@ class CompositeScorer:
                 if factor.direction == "asc":
                     normalized = 100 - normalized if method == "percentile" else -normalized
 
-                cat_score += normalized * factor.weight
+                # NaN인 종목은 0으로 더하되 유효 가중치에서 제외
+                has_value = normalized.notna()
+                cat_score += normalized.fillna(0) * factor.weight
+                valid_weight += has_value.astype(float) * factor.weight
+
+            # NaN 팩터 가중치 재분배: 유효 팩터의 가중치 합으로 나눠서 1.0 기준으로 스케일링
+            # 예) pe(0.2)+pb(0.2) NaN, ev(0.3)+fcf(0.3) 유효 → 0.6 합 → /0.6 = 1.0 기준
+            scale = valid_weight.replace(0, pd.NA)  # 유효 팩터 없으면 NaN 유지
+            cat_score = cat_score / scale
 
             result[f"score_{category.name}"] = cat_score
-            composite += cat_score * category.weight
 
-        result["composite_score"] = composite
+            # 카테고리 점수가 유효한 종목만 composite에 반영
+            cat_valid = cat_score.notna()
+            composite = composite + cat_score.fillna(0).infer_objects(copy=False) * category.weight
+            cat_weight_sum += cat_valid.astype(float) * category.weight
+
+        # NaN 카테고리 가중치 재분배
+        cat_scale = cat_weight_sum.replace(0, pd.NA)
+        result["composite_score"] = composite / cat_scale
         result["rank"] = composite.rank(ascending=False, na_option="bottom").astype(int)
         result = result.sort_values("rank")
 
