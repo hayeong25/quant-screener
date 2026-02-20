@@ -96,30 +96,12 @@ def analyze_market_sentiment() -> dict[str, float]:
         multiplier = 1.0 + max(-0.10, min(0.10, raw_score))
         sector_scores[sector] = round(multiplier, 3)
 
-    # 2026년 2월 시장 분석 기반 섹터 전망 보정
-    # - 상승세: 헬스케어, 산업재, 원자재, 에너지, 필수소비재
-    # - 하락세: 빅테크(메가캡), 커뮤니케이션, 부동산
-    # - 대규모 섹터 로테이션: AI/빅테크 → 전통 산업
-    news_adjustment = {
-        "Healthcare": +0.03,          # 중간선거 연도 아웃퍼폼, 방어적
-        "Industrials": +0.03,         # 리쇼어링, 자금 유입
-        "Basic Materials": +0.03,     # YTD 최고 성과 +9%
-        "Energy": +0.02,              # AI 데이터센터 전력 수요
-        "Consumer Defensive": +0.03,  # 2026 최강 방어 섹터
-        "Utilities": +0.02,           # AI 인프라 + 배당
-        "Financial Services": +0.01,  # 은행 수익성 양호
-        "Technology": -0.02,          # 빅테크 일부 과열, 개별종목 판별 필요
-        "Communication Services": -0.02,  # 약세이나 우량주 존재
-        "Real Estate": -0.03,         # 2026 언더퍼폼 전망
-        "Consumer Cyclical": -0.01,   # 관세 영향 우려
-    }
-    for sector, adj in news_adjustment.items():
-        if sector in sector_scores:
-            sector_scores[sector] = round(
-                max(0.85, min(1.15, sector_scores[sector] + adj)), 3
-            )
+    # 수동 섹터 전망 보정은 사용하지 않음.
+    # 섹터 ETF 모멘텀(위 코드)이 데이터 기반으로 자동 산출하므로
+    # 하드코딩된 전망은 시간이 지나면 오래된 편향을 주입한다.
+    # 보정이 필요하면 config/sector_outlook.yaml에 만료일과 함께 정의할 것.
 
-    logger.info("섹터 전망(뉴스 보정 후): %s", {k: f"{v:.3f}" for k, v in sorted(sector_scores.items(), key=lambda x: -x[1])})
+    logger.info("섹터 전망(ETF 모멘텀 기반): %s", {k: f"{v:.3f}" for k, v in sorted(sector_scores.items(), key=lambda x: -x[1])})
     return sector_scores
 
 
@@ -273,12 +255,14 @@ def comprehensive_scoring(
     scorer = CompositeScorer(registry)
     scoring_names = registry.all_factor_names()
     scoring_cols = [c for c in scoring_names if c in factors.columns]
-    if "sector" in factors.columns and "sector" not in scoring_cols:
-        scoring_cols.append("sector")
     scoring_input = factors[scoring_cols].copy()
     # 한국 시장은 yfinance 재무 데이터 누락이 많으므로 임계값 완화
+    # sector 컬럼은 메타데이터이므로 임계값 계산에서 제외
     _thresh_ratio = 0.35 if _mkt == "KR" else 0.5
     scoring_input = scoring_input.dropna(thresh=int(len(scoring_input.columns) * _thresh_ratio))
+    # sector 컬럼은 dropna 후에 추가 (sector_neutral 정규화용)
+    if "sector" in factors.columns:
+        scoring_input["sector"] = factors["sector"].reindex(scoring_input.index)
     scored = scorer.score(scoring_input)
 
     # 공통 인덱스

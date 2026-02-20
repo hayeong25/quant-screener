@@ -10,8 +10,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-factors = pd.read_csv(ROOT / "output/factors_20260216.csv", index_col=0)
-screening = pd.read_csv(ROOT / "output/screening_20260216.csv", index_col=0)
+# 최신 factors/screening 파일 자동 탐색
+_factor_files = sorted(ROOT.glob("output/factors_*.csv"), reverse=True)
+_screening_files = sorted(ROOT.glob("output/screening_*.csv"), reverse=True)
+if not _factor_files or not _screening_files:
+    print("output/ 디렉토리에 factors_*.csv / screening_*.csv 파일이 없습니다.")
+    sys.exit(1)
+factors = pd.read_csv(_factor_files[0], index_col=0)
+screening = pd.read_csv(_screening_files[0], index_col=0)
+print(f"데이터: {_factor_files[0].name}, {_screening_files[0].name}")
 
 with open(ROOT / "config/my_holdings.yaml", encoding="utf-8") as f:
     holdings = yaml.safe_load(f)["holdings"]
@@ -44,18 +51,23 @@ for h in holdings:
         print("  [ 팩터 데이터 ]")
         items = [
             ("pe_ratio", "P/E"), ("pb_ratio", "P/B"), ("ev_to_ebitda", "EV/EBITDA"),
-            ("roe", "ROE(%)"), ("gross_margin", "매출총이익률(%)"),
+            ("price_to_sales", "P/S"), ("fcf_yield", "FCF Yield(%)"),
+            ("roe", "ROE(%)"), ("roic", "ROIC(%)"),
+            ("gross_margin", "매출총이익률(%)"), ("operating_margin", "영업이익률(%)"),
+            ("interest_coverage", "이자보상배율"),
             ("revenue_growth_yoy", "매출성장(%)"), ("eps_growth_yoy", "EPS성장(%)"),
+            ("revenue_growth_3y_cagr", "3Y CAGR(%)"),
             ("beta", "Beta"), ("volatility_annual", "변동성"),
-            ("max_drawdown", "MDD"), ("rsi_14", "RSI"),
-            ("price_momentum_12_1", "12M모멘텀(%)"),
+            ("max_drawdown", "MDD"), ("downside_volatility", "하방변동성"),
+            ("rsi_14", "RSI"), ("price_momentum_12_1", "12M모멘텀(%)"),
+            ("high_52w_proximity", "52주고가근접"), ("volume_momentum", "거래량모멘텀"),
         ]
         for col, label in items:
             val = fi.get(col)
             if pd.notna(val):
-                if col in ("volatility_annual", "max_drawdown"):
+                if col in ("volatility_annual", "max_drawdown", "downside_volatility"):
                     print(f"    {label:<16s}: {val:.1%}")
-                elif col == "beta":
+                elif col in ("beta", "high_52w_proximity", "volume_momentum"):
                     print(f"    {label:<16s}: {val:.2f}")
                 else:
                     print(f"    {label:<16s}: {val:.1f}")

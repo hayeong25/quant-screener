@@ -726,13 +726,16 @@ def main() -> None:
     # 스코어링에 사용할 팩터만 추출 + sector_neutral용 sector 컬럼 포함
     scoring_factors = registry.all_factor_names()
     scoring_cols = [c for c in scoring_factors if c in factor_df.columns]
-    if "sector" in factor_df.columns and "sector" not in scoring_cols:
-        scoring_cols.append("sector")
     scoring_input = factor_df[scoring_cols].copy()
 
     # NaN이 너무 많은 종목 제거 (팩터의 50% 이상 결측이면 제외)
+    # sector 컬럼은 메타데이터이므로 임계값 계산에서 제외
     min_factors = len(scoring_input.columns) * 0.5
     scoring_input = scoring_input.dropna(thresh=int(min_factors))
+
+    # sector 컬럼은 dropna 후에 추가 (sector_neutral 정규화용)
+    if "sector" in factor_df.columns:
+        scoring_input["sector"] = factor_df["sector"].reindex(scoring_input.index)
     logger.info("스코어링 대상: %d종목 (%d팩터)",
                 len(scoring_input), len(scoring_input.columns))
 

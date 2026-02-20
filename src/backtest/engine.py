@@ -379,10 +379,11 @@ def run_walkforward_backtest(
         # 스코어링
         scoring_names = registry.all_factor_names()
         scoring_cols = [c for c in scoring_names if c in factors.columns]
-        if "sector" in factors.columns and "sector" not in scoring_cols:
-            scoring_cols.append("sector")
         scoring_input = factors[scoring_cols].copy()
         scoring_input = scoring_input.dropna(thresh=int(len(scoring_cols) * 0.5))
+        # sector 컬럼은 dropna 후에 추가 (sector_neutral 정규화용)
+        if "sector" in factors.columns:
+            scoring_input["sector"] = factors["sector"].reindex(scoring_input.index)
 
         if scoring_input.empty:
             continue
