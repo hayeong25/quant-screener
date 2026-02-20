@@ -488,7 +488,7 @@ def _fetch_holdings_alerts() -> tuple[list[str], list[str]]:
 
         if s >= 5:
             aggressive_buy.append(f"{nm}({tk})")
-        elif s <= -3:
+        elif s <= -2:
             stop_loss.append(f"{nm}({tk})")
 
     return aggressive_buy, stop_loss
