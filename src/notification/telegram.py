@@ -487,9 +487,9 @@ def _fetch_holdings_alerts() -> tuple[list[str], list[str]]:
         s = _holding_score(ts, pnl_pct, fund_info)
 
         if s >= 5:
-            aggressive_buy.append(f"{nm}({tk}) {pnl_pct:+.1f}%")
+            aggressive_buy.append(f"{nm}({tk})")
         elif s <= -3:
-            stop_loss.append(f"{nm}({tk}) {pnl_pct:+.1f}%")
+            stop_loss.append(f"{nm}({tk})")
 
     return aggressive_buy, stop_loss
 
