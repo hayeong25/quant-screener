@@ -325,6 +325,21 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     except Exception:
         return pd.DataFrame()
 
+    # 배당금 이력을 한 번에 수집 (info에 yield/dividendYield 없음)
+    div_yield_map: dict[str, float] = {}
+    for tk in tickers:
+        try:
+            divs = yf.Ticker(tk).dividends
+            if len(divs) > 0:
+                one_year_ago = pd.Timestamp.now(tz="Asia/Seoul") - pd.Timedelta(days=365)
+                recent = divs[divs.index >= one_year_ago]
+                total_div = recent.sum()
+                price_now = prices[tk].dropna().iloc[-1] if tk in prices.columns else 0
+                if price_now > 0:
+                    div_yield_map[tk] = total_div / float(price_now)
+        except Exception:
+            pass
+
     rows = []
     for tk in tickers:
         if tk not in prices.columns:
@@ -333,13 +348,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         if len(ts) < 20:
             continue
 
-        try:
-            info = yf.Ticker(tk).info
-        except Exception:
-            continue
-
-        div_yield = info.get("yield") or info.get("dividendYield") or 0
-        beta = info.get("beta3Year") or info.get("beta") or 0
+        div_yield = div_yield_map.get(tk, 0)
 
         current = float(ts.iloc[-1])
         current_krw = int(round(current))  # 원화 직접
@@ -385,13 +394,9 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             target_price = int(round(ma20 * 0.95))
 
         score = 0
-        score += min(div_yield * 100 * 5, 30)
-        score += max(0, 30 - vol * 100)
-        score += min(max(ret_3m, 0) * 2, 20)
-        if beta and beta < 1.0:
-            score += 10
-        if beta and beta > 1.3:
-            score -= 10
+        score += min(div_yield * 100 * 5, 30)  # 배당수익률 (최대 30점)
+        score += max(0, 30 - vol * 100)         # 저변동성 (최대 30점)
+        score += min(max(ret_3m, 0) * 2, 20)    # 3개월 수익률 (최대 20점)
 
         avg_1w = int(round(ts.iloc[-5:].mean())) if len(ts) >= 5 else None
         avg_1m = int(round(ts.iloc[-21:].mean())) if len(ts) >= 21 else None
@@ -728,9 +733,10 @@ display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
 display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
 display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
 
-_show_df = display_df.reset_index(drop=True) if _market_code == "KR" else display_df
-_show_df.index = _show_df.index + 1 if _market_code == "KR" else _show_df.index
-st.dataframe(_show_df, use_container_width=True, height=700)
+if _market_code == "KR":
+    st.dataframe(display_df.reset_index(drop=True), use_container_width=True, height=700, hide_index=True)
+else:
+    st.dataframe(display_df, use_container_width=True, height=700)
 st.markdown(
     """<small>
 <b>상승 가능성</b> — 장기 전망 (팩터 점수 + 추세 품질 + 시장 전망 종합). 향후 수개월~1년 관점의 상승 여력.<br>
@@ -748,9 +754,10 @@ st.subheader("배당 ETF")
 
 div_etf_df = load_korean_dividend_etfs() if _market_code == "KR" else load_dividend_etfs()
 if not div_etf_df.empty:
-    _etf_show = div_etf_df.reset_index(drop=True) if _market_code == "KR" else div_etf_df
-    _etf_show.index = _etf_show.index + 1 if _market_code == "KR" else _etf_show.index
-    st.dataframe(_etf_show, use_container_width=True, height=550)
+    if _market_code == "KR":
+        st.dataframe(div_etf_df.reset_index(drop=True), use_container_width=True, height=550, hide_index=True)
+    else:
+        st.dataframe(div_etf_df, use_container_width=True, height=550)
     st.markdown(
         """<small>
 <b>배당수익률</b> — 최근 12개월 기준 연간 배당금 / 현재가. 높을수록 배당 수입이 큼.<br>

@@ -239,6 +239,21 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
     except Exception:
         return []
 
+    # 배당수익률 직접 계산 (info에 yield/dividendYield 없는 한국 ETF 대응)
+    div_yield_map: dict[str, float] = {}
+    for tk in tickers:
+        try:
+            divs = yf.Ticker(tk).dividends
+            if len(divs) > 0:
+                one_year_ago = pd.Timestamp.now(tz="Asia/Seoul") - pd.Timedelta(days=365)
+                recent = divs[divs.index >= one_year_ago]
+                total_div = recent.sum()
+                price_now = prices[tk].dropna().iloc[-1] if tk in prices.columns else 0
+                if price_now > 0:
+                    div_yield_map[tk] = total_div / float(price_now)
+        except Exception:
+            pass
+
     results = []
     for tk in tickers:
         if tk not in prices.columns:
@@ -247,13 +262,7 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
         if len(ts) < 20:
             continue
 
-        try:
-            info = yf.Ticker(tk).info
-        except Exception:
-            continue
-
-        div_yield = info.get("yield") or info.get("dividendYield") or 0
-        beta = info.get("beta3Year") or info.get("beta") or 0
+        div_yield = div_yield_map.get(tk, 0)
         daily_ret = ts.pct_change().dropna()
         vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
         ret_3m = (float(ts.iloc[-1]) / float(ts.iloc[0]) - 1) * 100
@@ -262,10 +271,6 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
         etf_score += min(div_yield * 100 * 5, 30)
         etf_score += max(0, 30 - vol * 100)
         etf_score += min(max(ret_3m, 0) * 2, 20)
-        if beta and beta < 1.0:
-            etf_score += 10
-        if beta and beta > 1.3:
-            etf_score -= 10
 
         timing = _buy_timing_label(ts)
         results.append((etf_list[tk], tk, timing, etf_score))
