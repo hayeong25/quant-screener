@@ -2,48 +2,52 @@
 # ticker: 티커 심볼 (yfinance 기준)
 # shares: 보유 수량
 # cost_krw: 투자 원금 (원화)
-# current_value_krw: 기록 시점 현재가치 (참고용, 실시간 가격으로 갱신됨)
 
 holdings:
   - ticker: "MCY"
     name: "머큐리 제너럴"
-    shares: 1.0
-    cost_krw: 134900
+    shares: 2.0
+    cost_krw: 258340
 
   - ticker: "MRK"
     name: "머크"
-    shares: 0.951593
-    cost_krw: 153192
+    shares: 1.121142
+    cost_krw: 182886
+
+  - ticker: "MLI"
+    name: "뮬러 인더스트리스"
+    shares: 4.0
+    cost_krw: 685340
 
   - ticker: "BRK-B"
     name: "버크셔 해서웨이 B"
     shares: 1.0
     cost_krw: 748803
 
-  - ticker: "EZPW"
-    name: "이즈코프"
-    shares: 1.0
-    cost_krw: 35218
+  - ticker: "GOOGL"
+    name: "알파벳 A"
+    shares: 0.090241
+    cost_krw: 39565
+
+  - ticker: "GOOG"
+    name: "알파벳 C"
+    shares: 0.090077
+    cost_krw: 39564
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.427666
-    cost_krw: 3044585
+    shares: 8.506002
+    cost_krw: 3074264
+
+  - ticker: "INCY"
+    name: "인사이트"
+    shares: 1.0
+    cost_krw: 144773
 
   - ticker: "LLY"
     name: "일라이 릴리"
     shares: 1.0
     cost_krw: 1620363
-
-  - ticker: "AMD"
-    name: "AMD"
-    shares: 2.286536
-    cost_krw: 753787
-
-  - ticker: "QQQ"
-    name: "인베스코 QQQ ETF"
-    shares: 0.848296
-    cost_krw: 763651
 
   - ticker: "GD"
     name: "제너럴 다이내믹스"
@@ -55,15 +59,15 @@ holdings:
     shares: 1.0
     cost_krw: 66093
 
-  - ticker: "FCFS"
-    name: "퍼스트캐시 홀딩스"
-    shares: 1.0
-    cost_krw: 265340
-
   - ticker: "FHI"
     name: "페더레이티드 헤르메스"
     shares: 1.0
     cost_krw: 80469
+
+  - ticker: "AMD"
+    name: "AMD"
+    shares: 2.286536
+    cost_krw: 753787
 
   - ticker: "JEPQ"
     name: "JP모건 나스닥 프리미엄 인컴 ETF"
@@ -75,27 +79,12 @@ holdings:
     shares: 1.0
     cost_krw: 498694
 
+  - ticker: "QQQ"
+    name: "인베스코 QQQ ETF"
+    shares: 0.882324
+    cost_krw: 793345
+
   - ticker: "QYLD"
     name: "글로벌엑스 나스닥100 커버드콜 ETF"
     shares: 3.0
     cost_krw: 75908
-
-  - ticker: "INCY"
-    name: "인사이트"
-    shares: 1.0
-    cost_krw: 144773
-
-  - ticker: "MLI"
-    name: "뮬러 인더스트리스"
-    shares: 1.0
-    cost_krw: 171634
-
-  - ticker: "GOOGL"
-    name: "알파벳 A"
-    shares: 0.022794
-    cost_krw: 9887
-
-  - ticker: "GOOG"
-    name: "알파벳 C"
-    shares: 0.022743
-    cost_krw: 9886
