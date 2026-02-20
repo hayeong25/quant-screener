@@ -272,7 +272,10 @@ def comprehensive_scoring(
 
     scorer = CompositeScorer(registry)
     scoring_names = registry.all_factor_names()
-    scoring_input = factors[[c for c in scoring_names if c in factors.columns]].copy()
+    scoring_cols = [c for c in scoring_names if c in factors.columns]
+    if "sector" in factors.columns and "sector" not in scoring_cols:
+        scoring_cols.append("sector")
+    scoring_input = factors[scoring_cols].copy()
     # 한국 시장은 yfinance 재무 데이터 누락이 많으므로 임계값 완화
     _thresh_ratio = 0.35 if _mkt == "KR" else 0.5
     scoring_input = scoring_input.dropna(thresh=int(len(scoring_input.columns) * _thresh_ratio))
@@ -407,7 +410,7 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     # 5) 팩터 계산
     factor_df = calculate_factors(fundamentals, close, spy)
     factor_df.insert(0, "company_name", factor_df.index.map(lambda t: name_map.get(t, "")))
-    factor_df = apply_universe_filter(factor_df, fundamentals, f"{config_dir}/universe.yaml")
+    factor_df = apply_universe_filter(factor_df, fundamentals, close, f"{config_dir}/universe.yaml")
 
     # 6) 추세 분석
     trend = analyze_trend_quality(close)

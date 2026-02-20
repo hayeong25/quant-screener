@@ -19,12 +19,47 @@ class CompositeScorer:
         self._registry = registry
         self._normalizer = Normalizer()
 
+    def _normalize_factor(
+        self,
+        series: pd.Series,
+        method: str,
+        winsorize: bool,
+        lower: float,
+        upper: float,
+        sector_neutral: bool,
+        sectors: pd.Series | None,
+    ) -> pd.Series:
+        """팩터를 정규화한다. sector_neutral이면 섹터별로 정규화."""
+        if not sector_neutral or sectors is None:
+            return self._normalizer.normalize(
+                series, method=method, winsorize=winsorize, lower=lower, upper=upper,
+            )
+
+        # 섹터별 정규화 후 합치기
+        result = pd.Series(index=series.index, dtype=float)
+        for sector, group_idx in sectors.groupby(sectors).groups.items():
+            group_vals = series.loc[group_idx].dropna()
+            if len(group_vals) < 5:
+                # 섹터 종목 수가 너무 적으면 전체 기준 정규화
+                normed = self._normalizer.normalize(
+                    series.loc[group_idx], method=method, winsorize=winsorize,
+                    lower=lower, upper=upper,
+                )
+            else:
+                normed = self._normalizer.normalize(
+                    series.loc[group_idx], method=method, winsorize=winsorize,
+                    lower=lower, upper=upper,
+                )
+            result.loc[group_idx] = normed
+        return result
+
     def score(self, factor_df: pd.DataFrame) -> pd.DataFrame:
         """팩터 DataFrame으로부터 복합 점수를 계산한다.
 
         Args:
             factor_df: 인덱스=ticker, 컬럼=팩터명인 DataFrame.
                        팩터명은 factors.yaml에 정의된 이름과 일치해야 한다.
+                       sector_neutral 모드에서는 'sector' 컬럼이 필요하다.
 
         Returns:
             ticker, 카테고리별 점수, composite_score, rank 컬럼을 포함하는 DataFrame
@@ -35,6 +70,12 @@ class CompositeScorer:
         winsorize = win_cfg.get("enabled", True)
         lower = win_cfg.get("lower", 0.025)
         upper = win_cfg.get("upper", 0.975)
+        sector_neutral = norm_cfg.get("sector_neutral", False)
+
+        sectors = factor_df.get("sector") if sector_neutral else None
+        if sector_neutral and sectors is None:
+            logger.warning("sector_neutral=true이나 'sector' 컬럼 없음 — 전체 기준 정규화")
+            sector_neutral = False
 
         result = pd.DataFrame(index=factor_df.index)
 
@@ -52,12 +93,14 @@ class CompositeScorer:
                     logger.warning("팩터 '%s' 누락 — 건너뜀", factor.name)
                     continue
 
-                normalized = self._normalizer.normalize(
+                normalized = self._normalize_factor(
                     factor_df[factor.name],
                     method=method,
                     winsorize=winsorize,
                     lower=lower,
                     upper=upper,
+                    sector_neutral=sector_neutral,
+                    sectors=sectors,
                 )
 
                 # direction 처리: asc(낮을수록 좋음)이면 점수를 반전
@@ -70,8 +113,7 @@ class CompositeScorer:
                 valid_weight += has_value.astype(float) * factor.weight
 
             # NaN 팩터 가중치 재분배: 유효 팩터의 가중치 합으로 나눠서 1.0 기준으로 스케일링
-            # 예) pe(0.2)+pb(0.2) NaN, ev(0.3)+fcf(0.3) 유효 → 0.6 합 → /0.6 = 1.0 기준
-            scale = valid_weight.replace(0, pd.NA)  # 유효 팩터 없으면 NaN 유지
+            scale = valid_weight.replace(0, pd.NA)
             cat_score = cat_score / scale
 
             result[f"score_{category.name}"] = cat_score
@@ -87,5 +129,5 @@ class CompositeScorer:
         result["rank"] = composite.rank(ascending=False, na_option="bottom").astype(int)
         result = result.sort_values("rank")
 
-        logger.info("스코어링 완료: %d 종목", len(result))
+        logger.info("스코어링 완료: %d 종목 (sector_neutral=%s)", len(result), sector_neutral)
         return result

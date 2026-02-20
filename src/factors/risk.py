@@ -37,12 +37,29 @@ class RiskFactors:
         return cov / var.replace(0, float("nan"))
 
     @staticmethod
-    def max_drawdown(close: pd.Series) -> pd.Series:
-        """최대 낙폭 (MDD) — 롤링 고점 대비 최대 하락률.
+    def max_drawdown(close: pd.Series, window: int = 252) -> pd.Series:
+        """롤링 최대 낙폭 (MDD) — 지정 윈도우 내 고점 대비 최대 하락률.
+
+        Args:
+            close: 종가 시계열
+            window: 롤링 윈도우 (거래일, 252 ≈ 1년)
 
         Returns:
             음수 값 (예: -0.30 = 30% 하락)
         """
-        cummax = close.cummax()
-        drawdown = (close - cummax) / cummax
-        return drawdown.cummin()
+        rolling_max = close.rolling(window=window, min_periods=1).max()
+        drawdown = (close - rolling_max) / rolling_max
+        return drawdown.rolling(window=window, min_periods=1).min()
+
+    @staticmethod
+    def downside_volatility(returns: pd.Series, window: int = 252) -> pd.Series:
+        """하방 변동성 — 음수 수익률만으로 계산한 연율화 변동성.
+
+        총 변동성보다 실질적 손실 위험을 더 정확히 측정한다.
+
+        Args:
+            returns: 일별 수익률 시계열
+            window: 롤링 윈도우 (거래일)
+        """
+        downside = returns.where(returns < 0, 0.0)
+        return downside.rolling(window=window).std() * np.sqrt(252)

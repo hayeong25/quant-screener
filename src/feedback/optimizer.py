@@ -87,21 +87,34 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     if accuracy.empty:
         return
 
-    # 14일 horizon 데이터만 사용
-    acc_14 = accuracy[accuracy["horizon_days"] == 14].copy()
-    if acc_14.empty:
-        logger.info("14일 horizon 데이터 없음 — 최적화 건너뜀")
+    # 다중 horizon 블렌드: 30일(50%) + 60일(30%) + 14일(20%)
+    # 가치/퀄리티 팩터의 중장기 알파를 반영하기 위해 단일 14일 대신 블렌드 사용
+    HORIZON_BLEND = {30: 0.50, 60: 0.30, 14: 0.20}
+
+    # 각 horizon 데이터 준비
+    horizon_dfs = {}
+    for h in HORIZON_BLEND:
+        h_df = accuracy[accuracy["horizon_days"] == h].copy()
+        if not h_df.empty:
+            h_df["rec_date_dt"] = pd.to_datetime(h_df["rec_date"].astype(str), format="mixed")
+            horizon_dfs[h] = h_df
+
+    if not horizon_dfs:
+        logger.info("블렌드 horizon 데이터 없음 — 최적화 건너뜀")
         return
 
+    # 가장 많은 데이터가 있는 horizon 기준으로 조건 확인
+    primary_h = max(horizon_dfs, key=lambda h: len(horizon_dfs[h]))
+    primary_df = horizon_dfs[primary_h]
+
     # 고유 추천 날짜 수 확인
-    unique_dates = acc_14["rec_date"].nunique()
+    unique_dates = primary_df["rec_date"].nunique()
     if unique_dates < MIN_UNIQUE_DATES:
         logger.info("고유 추천 날짜 %d/%d — 최적화 건너뜀", unique_dates, MIN_UNIQUE_DATES)
         return
 
     # 최근 실행일 기준 최소 이력 확인
-    acc_14["rec_date_dt"] = pd.to_datetime(acc_14["rec_date"].astype(str), format="mixed")
-    date_range = (acc_14["rec_date_dt"].max() - acc_14["rec_date_dt"].min()).days
+    date_range = (primary_df["rec_date_dt"].max() - primary_df["rec_date_dt"].min()).days
     if date_range < MIN_HISTORY_DAYS:
         logger.info("이력 기간 %d/%d일 — 최적화 건너뜀", date_range, MIN_HISTORY_DAYS)
         return
@@ -120,9 +133,25 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
             except ValueError:
                 pass
 
-    # 롤링 윈도우 적용
-    cutoff = acc_14["rec_date_dt"].max() - pd.Timedelta(days=ROLLING_WINDOW_DAYS)
-    window_data = acc_14[acc_14["rec_date_dt"] >= cutoff].copy()
+    # 롤링 윈도우 적용 — 각 horizon별
+    windowed = {}
+    for h, h_df in horizon_dfs.items():
+        cutoff = h_df["rec_date_dt"].max() - pd.Timedelta(days=ROLLING_WINDOW_DAYS)
+        w = h_df[h_df["rec_date_dt"] >= cutoff].copy()
+        if len(w) >= 10:
+            windowed[h] = w
+
+    if not windowed:
+        logger.info("윈도우 내 데이터 부족 — 건너뜀")
+        return
+
+    # 블렌드 가중치 재정규화 (사용 가능한 horizon만)
+    avail_blend = {h: HORIZON_BLEND[h] for h in windowed}
+    blend_total = sum(avail_blend.values())
+    avail_blend = {h: w / blend_total for h, w in avail_blend.items()}
+
+    # window_data 합치기 (train/validate 분할용 — primary horizon 기준)
+    window_data = windowed[max(windowed, key=lambda h: len(windowed[h]))]
 
     if len(window_data) < TOP_N:
         logger.info("윈도우 내 데이터 부족 (%d건) — 건너뜀", len(window_data))
@@ -150,11 +179,10 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
             logger.warning("컬럼 %s 없음 — 최적화 건너뜀", col)
             return
 
-    def _evaluate_weights(raw_params: np.ndarray, data: pd.DataFrame) -> float:
-        """주어진 가중치로 재구성한 점수의 초과수익률을 계산한다."""
+    def _evaluate_single(raw_params: np.ndarray, data: pd.DataFrame) -> float:
+        """단일 horizon 데이터에 대해 초과수익률을 계산한다."""
         cat_w = _softmax(raw_params[:5])
 
-        # 점수 재구성
         reconstructed = np.zeros(len(data))
         for i, col in enumerate(score_cols):
             reconstructed += data[col].values * cat_w[i]
@@ -162,7 +190,6 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         data = data.copy()
         data["_recon"] = reconstructed
 
-        # 날짜별 TOP N 선택 → 평균 초과수익률
         total_excess = 0.0
         n_dates = 0
         for _, grp in data.groupby("rec_date"):
@@ -170,13 +197,23 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
             total_excess += top["excess_return_pct"].mean()
             n_dates += 1
 
-        avg_excess = total_excess / max(n_dates, 1)
+        return total_excess / max(n_dates, 1)
+
+    def _evaluate_weights(raw_params: np.ndarray, data: pd.DataFrame) -> float:
+        """다중 horizon 블렌드로 초과수익률을 계산한다."""
+        # 블렌드된 초과수익률
+        blended_excess = 0.0
+        for h, blend_w in avail_blend.items():
+            if h in windowed:
+                excess = _evaluate_single(raw_params, windowed[h])
+                blended_excess += excess * blend_w
 
         # 정규화 페널티 (baseline과의 거리)
+        cat_w = _softmax(raw_params[:5])
         baseline_arr = np.array([baseline_cat.get(c, 0.2) for c in CATEGORY_NAMES])
         penalty = LAMBDA_REG * np.sum((cat_w - baseline_arr) ** 2)
 
-        return -(avg_excess - penalty)  # 최소화 → 부호 반전
+        return -(blended_excess - penalty)  # 최소화 → 부호 반전
 
     # 초기값: 현재 baseline
     x0 = np.zeros(5)

@@ -114,13 +114,14 @@ def fetch_universe() -> tuple[list[str], dict[str, str]]:
 # =========================================================================
 # 2. 가격 데이터 수집
 # =========================================================================
-def fetch_prices(tickers: list[str], period: str = "2y") -> pd.DataFrame:
-    """yfinance로 전 종목 일별 종가를 일괄 다운로드한다."""
+def fetch_prices(tickers: list[str], period: str = "2y") -> tuple[pd.DataFrame, pd.DataFrame]:
+    """yfinance로 전 종목 일별 종가 및 거래량을 일괄 다운로드한다."""
     logger.info("가격 데이터 다운로드 (기간: %s)...", period)
     data = yf.download(tickers, period=period, auto_adjust=True, progress=False)
     close = data["Close"]
+    volume = data["Volume"]
     logger.info("가격 데이터: %d일 × %d종목", *close.shape)
-    return close
+    return close, volume
 
 
 # =========================================================================
@@ -139,6 +140,12 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
         "sharesOutstanding", "currentRatio",
         "sector",
         "beta",
+        "averageVolume",
+        "quoteType",
+        "priceToSalesTrailing12Months",
+        "operatingMargins",
+        "interestExpense",
+        "pegRatio",
     ]
 
     records = []
@@ -230,6 +237,7 @@ def calculate_factors(
     fundamentals: pd.DataFrame,
     close_prices: pd.DataFrame,
     benchmark_close: pd.Series,
+    volume: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
     """수집된 데이터로부터 전체 팩터를 계산한다."""
     logger.info("팩터 계산 시작...")
@@ -240,6 +248,7 @@ def calculate_factors(
     factor_df["pe_ratio"] = fundamentals["trailingPE"]
     factor_df["pb_ratio"] = fundamentals["priceToBook"]
     factor_df["ev_to_ebitda"] = fundamentals["enterpriseToEbitda"]
+    factor_df["price_to_sales"] = fundamentals.get("priceToSalesTrailing12Months")
 
     # 한국 종목: yfinance에서 PE/PBR 누락 시 FinanceDataReader로 보완
     kr_tickers = [t for t in tickers if t.endswith(".KS") or t.endswith(".KQ")]
@@ -272,6 +281,20 @@ def calculate_factors(
         rsi_series = MomentumFactors.rsi(ts)
         factor_df.loc[ticker, "rsi_14"] = rsi_series.iloc[-1]
 
+        # 52주 최고가 근접도 (현재가 / 52주 고가)
+        high_52w = ts.iloc[-252:].max()
+        if high_52w > 0:
+            factor_df.loc[ticker, "high_52w_proximity"] = ts.iloc[-1] / high_52w
+
+        # 거래량 모멘텀 (20일 평균 / 60일 평균)
+        if volume is not None and ticker in volume.columns:
+            vol_ts = volume[ticker].dropna()
+            if len(vol_ts) >= 60:
+                vol_20 = vol_ts.iloc[-20:].mean()
+                vol_60 = vol_ts.iloc[-60:].mean()
+                if vol_60 > 0:
+                    factor_df.loc[ticker, "volume_momentum"] = vol_20 / vol_60
+
     # --- 퀄리티 팩터 ---
     factor_df["roe"] = fundamentals["returnOnEquity"].apply(
         lambda x: x * 100 if pd.notna(x) else np.nan
@@ -284,6 +307,18 @@ def calculate_factors(
     # ROIC 근사 (yfinance에서 직접 제공하지 않으므로 ROA 기반 대리 지표)
     factor_df["roic"] = fundamentals["returnOnAssets"].apply(
         lambda x: x * 100 if pd.notna(x) else np.nan
+    )
+
+    # 영업이익률
+    factor_df["operating_margin"] = fundamentals.get("operatingMargins", pd.Series(dtype=float)).apply(
+        lambda x: x * 100 if pd.notna(x) else np.nan
+    )
+
+    # 이자보상배율 = EBITDA / 이자비용
+    _ebitda = fundamentals["ebitda"].fillna(0)
+    _interest = fundamentals.get("interestExpense", pd.Series(dtype=float)).fillna(0).abs()
+    factor_df["interest_coverage"] = np.where(
+        _interest > 0, _ebitda / _interest, np.nan
     )
 
     # 피오트로스키 F-Score 간이 버전 (사용 가능한 데이터로 부분 계산)
@@ -324,9 +359,13 @@ def calculate_factors(
         vol = RiskFactors.annualized_volatility(returns, window=252)
         factor_df.loc[ticker, "volatility_annual"] = vol.iloc[-1]
 
-        # 최대 낙폭 (1년)
-        mdd = RiskFactors.max_drawdown(ts.iloc[-252:])
+        # 최대 낙폭 (롤링 1년)
+        mdd = RiskFactors.max_drawdown(ts, window=252)
         factor_df.loc[ticker, "max_drawdown"] = mdd.iloc[-1]
+
+        # 하방 변동성
+        down_vol = RiskFactors.downside_volatility(returns, window=252)
+        factor_df.loc[ticker, "downside_volatility"] = down_vol.iloc[-1]
 
     # 섹터 정보 보존
     factor_df["sector"] = fundamentals["sector"]
@@ -341,6 +380,7 @@ def calculate_factors(
 def apply_universe_filter(
     factor_df: pd.DataFrame,
     fundamentals: pd.DataFrame,
+    close_prices: pd.DataFrame,
     config_path: str = "config/universe.yaml",
 ) -> pd.DataFrame:
     """universe.yaml 설정에 따라 유니버스를 필터링한다."""
@@ -355,6 +395,48 @@ def apply_universe_filter(
     if min_mcap > 0:
         valid = fundamentals["marketCap"].fillna(0) >= min_mcap
         factor_df = factor_df[valid.reindex(factor_df.index, fill_value=False)]
+
+    # 최소 주가 필터 (페니주 제외)
+    min_price = filters.get("min_price", 0)
+    if min_price > 0:
+        last_prices = close_prices.iloc[-1] if not close_prices.empty else pd.Series(dtype=float)
+        valid_price = last_prices.reindex(factor_df.index).fillna(0) >= min_price
+        factor_df = factor_df[valid_price]
+        logger.info("  최소 주가 $%.0f 필터: %d종목 제거", min_price, (~valid_price).sum())
+
+    # 최소 상장일 필터
+    min_listing = filters.get("min_listing_days", 0)
+    if min_listing > 0:
+        listing_counts = close_prices.reindex(columns=factor_df.index).count()
+        valid_listing = listing_counts >= min_listing
+        removed = (~valid_listing).sum()
+        factor_df = factor_df[valid_listing.reindex(factor_df.index, fill_value=False)]
+        logger.info("  최소 상장일 %d 필터: %d종목 제거", min_listing, removed)
+
+    # 최소 일평균 거래대금 필터
+    min_adv = filters.get("min_avg_daily_volume", 0)
+    if min_adv > 0 and "averageVolume" in fundamentals.columns:
+        avg_vol = fundamentals["averageVolume"].fillna(0)
+        last_price = close_prices.iloc[-1] if not close_prices.empty else pd.Series(dtype=float)
+        avg_dollar_vol = avg_vol * last_price.reindex(avg_vol.index).fillna(0)
+        valid_vol = avg_dollar_vol.reindex(factor_df.index).fillna(0) >= min_adv
+        removed = (~valid_vol).sum()
+        factor_df = factor_df[valid_vol]
+        logger.info("  최소 거래대금 $%dM 필터: %d종목 제거", min_adv // 1_000_000, removed)
+
+    # 종목 유형 제외 (ADR, SPAC, ETF, BDC)
+    exclude_types = cfg.get("exclude_types", [])
+    if exclude_types and "quoteType" in fundamentals.columns:
+        qt = fundamentals["quoteType"].reindex(factor_df.index).fillna("")
+        # yfinance quoteType: EQUITY, ETF, MUTUALFUND 등
+        # ADR/SPAC/BDC는 quoteType이 EQUITY이지만 name/description으로는 구분 어려움
+        # ETF만 직접 필터 가능
+        if "ETF" in exclude_types:
+            is_etf = qt.str.upper() == "ETF"
+            removed = is_etf.sum()
+            factor_df = factor_df[~is_etf]
+            if removed > 0:
+                logger.info("  ETF 제외: %d종목 제거", removed)
 
     # 섹터 제외
     exclude_sectors = cfg.get("exclude_sectors", [])
@@ -423,12 +505,13 @@ def print_results(
     print("\n\n[ 포트폴리오 팩터 요약 (평균값) ]")
     print("-" * 40)
     numeric_factors = [
-        "pe_ratio", "pb_ratio", "ev_to_ebitda", "fcf_yield",
-        "price_momentum_12_1", "rsi_14",
-        "roe", "gross_margin", "debt_to_equity", "roic",
-        "piotroski_f_score",
+        "pe_ratio", "pb_ratio", "ev_to_ebitda", "fcf_yield", "price_to_sales",
+        "price_momentum_12_1", "price_momentum_6_1", "rsi_14",
+        "high_52w_proximity", "volume_momentum",
+        "roe", "gross_margin", "operating_margin", "debt_to_equity", "roic",
+        "interest_coverage", "piotroski_f_score",
         "revenue_growth_yoy", "eps_growth_yoy",
-        "beta", "volatility_annual", "max_drawdown",
+        "beta", "volatility_annual", "max_drawdown", "downside_volatility",
     ]
     port_tickers = portfolio.index.tolist()
     for f in numeric_factors:
@@ -471,7 +554,7 @@ def main() -> None:
     tickers, name_map = fetch_universe()
 
     # ── 2. 가격 데이터 수집 ──
-    close_prices = fetch_prices(tickers, period="2y")
+    close_prices, volume_data = fetch_prices(tickers, period="2y")
 
     # 벤치마크 (SPY)
     spy = yf.download("SPY", period="2y", auto_adjust=True, progress=False)["Close"]
@@ -480,7 +563,7 @@ def main() -> None:
     fundamentals = fetch_fundamentals(tickers)
 
     # ── 4. 팩터 계산 ──
-    factor_df = calculate_factors(fundamentals, close_prices, spy)
+    factor_df = calculate_factors(fundamentals, close_prices, spy, volume_data)
 
     # 기업명 추가
     factor_df.insert(0, "company_name", factor_df.index.map(
@@ -489,18 +572,19 @@ def main() -> None:
 
     # ── 5. 유니버스 필터링 ──
     factor_df = apply_universe_filter(
-        factor_df, fundamentals, f"{config_dir}/universe.yaml"
+        factor_df, fundamentals, close_prices, f"{config_dir}/universe.yaml"
     )
 
     # ── 6. 스코어링 ──
     registry = FactorRegistry(f"{config_dir}/factors.yaml")
     scorer = CompositeScorer(registry)
 
-    # 스코어링에 사용할 팩터만 추출 (sector 등 비수치 제외)
+    # 스코어링에 사용할 팩터만 추출 + sector_neutral용 sector 컬럼 포함
     scoring_factors = registry.all_factor_names()
-    scoring_input = factor_df[
-        [c for c in scoring_factors if c in factor_df.columns]
-    ].copy()
+    scoring_cols = [c for c in scoring_factors if c in factor_df.columns]
+    if "sector" in factor_df.columns and "sector" not in scoring_cols:
+        scoring_cols.append("sector")
+    scoring_input = factor_df[scoring_cols].copy()
 
     # NaN이 너무 많은 종목 제거 (팩터의 50% 이상 결측이면 제외)
     min_factors = len(scoring_input.columns) * 0.5

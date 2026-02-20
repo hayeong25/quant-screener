@@ -1,5 +1,5 @@
 # =============================================================================
-# 팩터 정의 및 가중치
+# 팩터 정의 및 가중치 (22 팩터, 5 카테고리)
 # =============================================================================
 
 # 정규화 설정
@@ -9,7 +9,7 @@ normalization:
     enabled: true
     lower: 0.025                   # 2.5 백분위
     upper: 0.975                   # 97.5 백분위
-  sector_neutral: false            # true: 섹터 내 순위, false: 전체 순위
+  sector_neutral: true             # 섹터 내 순위 정규화 (대형 기술주 편향 제거)
 
 # -----------------------------------------------------------------------------
 # 팩터 카테고리별 정의
@@ -18,55 +18,70 @@ normalization:
 
 categories:
   value:
-    weight: 0.25                   # 전체 복합 점수에서의 비중
+    weight: 0.20                   # 6팩터로 확장, 개별 비중 분산
     factors:
       - name: "ev_to_ebitda"
-        weight: 0.30
+        weight: 0.25
         direction: "asc"           # 낮을수록 저평가
       - name: "fcf_yield"
-        weight: 0.30
+        weight: 0.25
         direction: "desc"          # 높을수록 매력적
       - name: "pe_ratio"
-        weight: 0.20
+        weight: 0.15
         direction: "asc"
       - name: "pb_ratio"
-        weight: 0.20
+        weight: 0.15
         direction: "asc"
+      - name: "price_to_sales"
+        weight: 0.20
+        direction: "asc"           # 적자 기업도 평가 가능
 
   momentum:
-    weight: 0.25
+    weight: 0.20                   # 5팩터로 확장
     factors:
       - name: "price_momentum_12_1"
-        weight: 0.40
+        weight: 0.30
         direction: "desc"          # 높을수록 강한 모멘텀
       - name: "price_momentum_6_1"
-        weight: 0.30
+        weight: 0.20
         direction: "desc"
       - name: "rsi_14"
-        weight: 0.30
+        weight: 0.20
         direction: "desc"          # 50~70 범위가 이상적
+      - name: "high_52w_proximity"
+        weight: 0.15
+        direction: "desc"          # 52주 고가 근접 = 강한 추세
+      - name: "volume_momentum"
+        weight: 0.15
+        direction: "desc"          # 거래량 증가 = 가격 확인
 
   quality:
-    weight: 0.25
+    weight: 0.25                   # 가장 일관된 알파 팩터 (7팩터)
     factors:
       - name: "roic"
-        weight: 0.30
+        weight: 0.20
         direction: "desc"          # 높을수록 고품질
       - name: "roe"
-        weight: 0.20
+        weight: 0.15
         direction: "desc"
       - name: "gross_margin"
-        weight: 0.20
-        direction: "desc"
-      - name: "debt_to_equity"
         weight: 0.15
+        direction: "desc"
+      - name: "operating_margin"
+        weight: 0.15
+        direction: "desc"          # gross_margin보다 안정적
+      - name: "debt_to_equity"
+        weight: 0.10
         direction: "asc"           # 낮을수록 안전
+      - name: "interest_coverage"
+        weight: 0.10
+        direction: "desc"          # 부채 지속가능성
       - name: "piotroski_f_score"
         weight: 0.15
         direction: "desc"
 
   growth:
-    weight: 0.15
+    weight: 0.20                   # 기존 과소평가 보정 (15% → 20%)
     factors:
       - name: "revenue_growth_yoy"
         weight: 0.35
@@ -79,14 +94,17 @@ categories:
         direction: "desc"
 
   risk:
-    weight: 0.10
+    weight: 0.15                   # 하방 보호 강화 (10% → 15%, 4팩터)
     factors:
       - name: "beta"
-        weight: 0.30
+        weight: 0.25
         direction: "asc"           # 낮을수록 안정적
       - name: "volatility_annual"
-        weight: 0.40
+        weight: 0.30
         direction: "asc"
       - name: "max_drawdown"
-        weight: 0.30
+        weight: 0.20
         direction: "asc"           # 절대값 기준 낮을수록 양호
+      - name: "downside_volatility"
+        weight: 0.25
+        direction: "asc"           # 하방 변동성
