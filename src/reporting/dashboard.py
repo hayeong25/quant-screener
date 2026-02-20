@@ -127,6 +127,23 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
     return prices, fx_rate
 
 
+@st.cache_data(ttl=60)
+def load_holding_fundamentals(tickers: tuple[str, ...]) -> dict[str, dict]:
+    """보유 종목 펀더멘탈을 yfinance에서 직접 로드한다.
+
+    TOP 30 스크리닝과 독립적으로 각 종목의 재무 데이터를 수집.
+    """
+    import yfinance as yf
+
+    result: dict[str, dict] = {}
+    for tk in tickers:
+        try:
+            result[tk] = yf.Ticker(tk).info
+        except Exception:
+            result[tk] = {}
+    return result
+
+
 @st.cache_data(ttl=60)  # 1분마다 가격 갱신
 def load_dividend_etfs() -> pd.DataFrame:
     """배당 ETF 데이터를 수집하여 안정성 + 배당 수익률 기준으로 순위를 매긴다."""
@@ -788,35 +805,70 @@ if my_holdings:
 
     holding_tickers = [h["ticker"] for h in my_holdings]
     hold_prices, hold_fx = load_prices_and_fx(tuple(holding_tickers))
+    fund_data = load_holding_fundamentals(tuple(holding_tickers))
 
-    def _holding_assess(ts, ticker, pnl_pct):
-        """통합 종목 평가 — 하나의 점수에서 추가 매수/손절 판단을 모두 도출.
+    def _holding_assess(ts, pnl_pct, fund_info):
+        """통합 종목 평가 — 펀더멘탈 + 기술적 + 수익률을 독립 계산.
 
-        펀더멘탈(composite_score) + 기술적 타이밍(_buy_timing과 동일)
-        + 수익률 + 고점 대비를 하나의 점수로 통합하여
-        추가 매수 추천과 손절 판단이 절대 모순되지 않도록 한다.
+        펀더멘탈은 yfinance info에서 직접 계산 (TOP 30 스크리닝과 무관).
+
+        Args:
+            ts: 3개월 가격 시계열
+            pnl_pct: 현재 수익률 (%)
+            fund_info: yfinance Ticker.info dict
 
         Returns: (추가 매수 추천, 손절 판단, 추천 수량)
         """
         score = 0
 
-        # 1) 펀더멘탈 — 상승 가능성 (TOP 30과 동일 composite_score 기준)
-        if ticker in screening.index:
-            comp = screening.loc[ticker, "composite_score"]
-            if comp >= 65:
-                score += 4
-            elif comp >= 60:
-                score += 3
-            elif comp >= 55:
+        # 1) 펀더멘탈 — yfinance info에서 직접 계산
+        pe = fund_info.get("forwardPe") or fund_info.get("trailingPE")
+        if pe and pe > 0:
+            if pe < 15:
                 score += 2
-            elif comp >= 50:
+            elif pe < 25:
                 score += 1
-            elif comp < 40:
-                score -= 2
-            elif comp < 45:
+            elif pe > 50:
                 score -= 1
 
-        # 2) 기술적 타이밍 — _buy_timing()과 동일한 로직 재사용
+        roe = fund_info.get("returnOnEquity")
+        if roe is not None:
+            if roe > 0.20:
+                score += 2
+            elif roe > 0.10:
+                score += 1
+            elif roe < 0:
+                score -= 1
+
+        margins = fund_info.get("profitMargins")
+        if margins is not None:
+            if margins > 0.20:
+                score += 1
+            elif margins < 0:
+                score -= 1
+
+        dte = fund_info.get("debtToEquity")
+        if dte is not None:
+            if dte < 50:
+                score += 1
+            elif dte > 200:
+                score -= 1
+
+        rev_g = fund_info.get("revenueGrowth")
+        if rev_g is not None:
+            if rev_g > 0.15:
+                score += 1
+            elif rev_g < -0.10:
+                score -= 1
+
+        earn_g = fund_info.get("earningsGrowth")
+        if earn_g is not None:
+            if earn_g > 0.15:
+                score += 1
+            elif earn_g < -0.20:
+                score -= 1
+
+        # 2) 기술적 타이밍 — 가격 데이터에서 독립 계산
         if len(ts) >= 20:
             current = float(ts.iloc[-1])
 
@@ -832,7 +884,6 @@ if my_holdings:
             avg_1w = float(ts.iloc[-5:].mean())
             pct_from_1w = (current / avg_1w - 1) * 100
 
-            # RSI
             if rsi <= 30:
                 score += 2
             elif rsi <= 45:
@@ -842,23 +893,19 @@ if my_holdings:
             elif rsi >= 60:
                 score -= 1
 
-            # MA20 대비
             if pct_from_ma20 < -3:
                 score += 1
             elif pct_from_ma20 > 5:
                 score -= 1
 
-            # 최근 추세
             if -5 < recent_trend < -1:
                 score += 1
             elif recent_trend < -5:
                 score -= 1
 
-            # 1주 평균 대비
             if pct_from_1w < -2:
                 score += 1
 
-            # 3개월 고점 대비
             high_3m = float(ts.max())
             from_high = (current / high_3m - 1) * 100
             if from_high < -25:
@@ -868,15 +915,15 @@ if my_holdings:
 
         # 3) 수익률 보정
         if -5 <= pnl_pct < 0:
-            score += 1    # 소폭 손실 → 평단가 낮출 기회
+            score += 1
         elif pnl_pct < -25:
-            score -= 2    # 대폭 손실
+            score -= 2
         elif pnl_pct < -15:
-            score -= 1    # 큰 손실
+            score -= 1
         elif pnl_pct > 10:
-            score += 1    # 수익 중 → 보유 근거 강화
+            score += 1
 
-        # 추천 수량 (통합 점수 기반)
+        # 추천 수량
         if score >= 7:
             qty = "5주"
         elif score >= 5:
@@ -888,7 +935,7 @@ if my_holdings:
         else:
             qty = "-"
 
-        # 통합 점수 → 추가 매수 추천 + 손절 판단 동시 도출
+        # 통합 판정
         if score >= 5:
             return "적극 추가 매수", "존버 (유망)", qty
         elif score >= 3:
@@ -928,7 +975,7 @@ if my_holdings:
                 avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
 
             pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
-            add_buy, stop_loss, rec_qty = _holding_assess(ts, tk, pnl_pct_raw)
+            add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
 
         total_value += current_val
         pnl = current_val - cost
