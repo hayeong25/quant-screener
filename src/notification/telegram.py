@@ -606,20 +606,22 @@ def send_screening_alert(market: str = "US") -> bool:
         agg_buy, stop = _fetch_holdings_alerts()
 
         lines.append("")
-        lines.append("<b>3. 보유 종목</b>")
+        lines.append("🟢 <b>3-1. 보유 종목</b> (적극 추가 매수)")
 
         if agg_buy:
-            lines.append("🟢 <b>적극 추가 매수</b>")
             for k, item in enumerate(agg_buy, 1):
                 lines.append(f"{k}. {item}")
+        else:
+            lines.append("해당 종목 없음")
+
+        lines.append("")
+        lines.append("🔴 <b>3-2. 보유 종목</b> (손절 검토)")
 
         if stop:
-            lines.append("🔴 <b>손절 검토</b>")
             for k, item in enumerate(stop, 1):
                 lines.append(f"{k}. {item}")
-
-        if not agg_buy and not stop:
-            lines.append("특이 사항 없음")
+        else:
+            lines.append("해당 종목 없음")
 
     msg = "\n".join(lines)
     logger.info("텔레그램 알림 전송 중... (%d자)", len(msg))
