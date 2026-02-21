@@ -14,7 +14,7 @@ HORIZONS = [7, 14, 30, 60, 90, 180]
 ACCURACY_COLS = [
     "rec_date", "eval_date", "ticker", "source", "horizon_days",
     "price_at_rec", "price_at_eval",
-    "return_pct", "spy_return_pct", "excess_return_pct",
+    "return_pct", "benchmark_return_pct", "excess_return_pct",
     "was_positive", "beat_benchmark",
     "composite_score", "timing_score", "recommended_qty",
     "score_risk", "score_quality", "score_value",
@@ -114,8 +114,8 @@ def evaluate_accuracy(
             spy_at_eval = float(spy_valid.loc[spy_eval_dates[0]])
 
             return_pct = (price_at_eval - price_at_rec) / price_at_rec * 100
-            spy_return_pct = (spy_at_eval - spy_at_rec) / spy_at_rec * 100
-            excess_return_pct = return_pct - spy_return_pct
+            benchmark_return_pct = (spy_at_eval - spy_at_rec) / spy_at_rec * 100
+            excess_return_pct = return_pct - benchmark_return_pct
 
             new_rows.append({
                 "rec_date": rec_date_str,
@@ -126,7 +126,7 @@ def evaluate_accuracy(
                 "price_at_rec": round(price_at_rec, 4),
                 "price_at_eval": round(price_at_eval, 4),
                 "return_pct": round(return_pct, 4),
-                "spy_return_pct": round(spy_return_pct, 4),
+                "benchmark_return_pct": round(benchmark_return_pct, 4),
                 "excess_return_pct": round(excess_return_pct, 4),
                 "was_positive": return_pct > 0,
                 "beat_benchmark": excess_return_pct > 0,

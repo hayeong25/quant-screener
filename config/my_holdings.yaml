@@ -88,3 +88,9 @@ holdings:
     name: "글로벌엑스 나스닥100 커버드콜 ETF"
     shares: 3.0
     cost_krw: 75908
+
+# 한국 보유 종목
+# ticker: yfinance 기준 (.KS/.KQ 접미사 포함)
+# shares: 보유 수량
+# cost_krw: 투자 원금 (원화)
+holdings_kr: []

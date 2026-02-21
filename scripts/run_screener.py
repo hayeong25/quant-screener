@@ -274,52 +274,79 @@ def _safe_float(val) -> float | None:
 # =========================================================================
 # 3-1. 한국 종목 밸류에이션 보완 (FinanceDataReader)
 # =========================================================================
-def _fill_kr_valuation(factor_df: pd.DataFrame, kr_tickers: list[str]) -> None:
+def _fill_kr_valuation(
+    factor_df: pd.DataFrame,
+    kr_tickers: list[str],
+    fundamentals: pd.DataFrame,
+) -> None:
     """yfinance에서 누락된 한국 종목의 PER/PBR을 보완한다.
 
-    1차: yfinance forwardPE → pe_ratio 보완
-    2차: yfinance bookValue + currentPrice → pb_ratio 계산
+    PE 보완 순서:
+      1차: yfinance forwardPE
+      2차: trailingEps + currentPrice로 직접 계산
+    PB 보완 순서:
+      1차: yfinance bookValue + currentPrice
+      2차: balance_sheet equity / sharesOutstanding으로 BV/share 계산
     """
-    need_pe = factor_df.loc[kr_tickers, "pe_ratio"].isna()
-    need_pb = factor_df.loc[kr_tickers, "pb_ratio"].isna()
-    targets = kr_tickers  # 모든 KR 종목 대상으로 info 조회 (이미 fetch_fundamentals에서 가져옴)
+    valid_kr = [tk for tk in kr_tickers if tk in factor_df.index]
+    if not valid_kr:
+        return
+
+    need_pe = factor_df.loc[valid_kr, "pe_ratio"].isna()
+    need_pb = factor_df.loc[valid_kr, "pb_ratio"].isna()
 
     if not need_pe.any() and not need_pb.any():
         return
 
     logger.info("KR 밸류에이션 보완 중: PE %d건, PB %d건 누락...", need_pe.sum(), need_pb.sum())
 
-    filled = 0
+    filled_pe = 0
+    filled_pb = 0
     batch_size = 80
-    for i in range(0, len(targets), batch_size):
-        batch = targets[i:i + batch_size]
+    for i in range(0, len(valid_kr), batch_size):
+        batch = valid_kr[i:i + batch_size]
         ticker_objs = yf.Tickers(" ".join(batch))
         for tk in batch:
-            if tk not in factor_df.index:
-                continue
             try:
                 info = ticker_objs.tickers[tk].info
             except Exception:
-                continue
+                info = {}
 
-            # forwardPE로 pe_ratio 보완
+            price = info.get("currentPrice") or info.get("regularMarketPrice")
+
+            # --- PE 보완 ---
             if pd.isna(factor_df.loc[tk, "pe_ratio"]):
+                # 1차: forwardPE
                 fwd_pe = info.get("forwardPE")
                 if fwd_pe and fwd_pe > 0:
                     factor_df.loc[tk, "pe_ratio"] = float(fwd_pe)
-                    filled += 1
+                    filled_pe += 1
+                # 2차: trailingEps + currentPrice
+                elif price and price > 0:
+                    eps = info.get("trailingEps")
+                    if eps and eps > 0:
+                        factor_df.loc[tk, "pe_ratio"] = float(price / eps)
+                        filled_pe += 1
 
-            # bookValue + currentPrice로 pb_ratio 계산
+            # --- PB 보완 ---
             if pd.isna(factor_df.loc[tk, "pb_ratio"]):
+                # 1차: bookValue + currentPrice (yfinance 직접)
                 bv = info.get("bookValue")
-                price = info.get("currentPrice") or info.get("regularMarketPrice")
                 if bv and bv > 0 and price and price > 0:
                     factor_df.loc[tk, "pb_ratio"] = float(price / bv)
-                    filled += 1
+                    filled_pb += 1
+                # 2차: balance_sheet equity / sharesOutstanding
+                elif price and price > 0 and tk in fundamentals.index:
+                    equity = fundamentals.loc[tk, "fs_stockholders_equity"] if "fs_stockholders_equity" in fundamentals.columns else None
+                    shares = fundamentals.loc[tk, "sharesOutstanding"] if "sharesOutstanding" in fundamentals.columns else None
+                    if pd.notna(equity) and pd.notna(shares) and equity > 0 and shares > 0:
+                        bv_per_share = float(equity) / float(shares)
+                        factor_df.loc[tk, "pb_ratio"] = float(price / bv_per_share)
+                        filled_pb += 1
 
         time.sleep(0.2)
 
-    logger.info("KR 밸류에이션 보완 완료: %d건 채움", filled)
+    logger.info("KR 밸류에이션 보완 완료: PE %d건, PB %d건 채움", filled_pe, filled_pb)
 
 
 # =========================================================================
@@ -345,7 +372,7 @@ def calculate_factors(
     # 한국 종목: yfinance에서 PE/PBR 누락 시 FinanceDataReader로 보완
     kr_tickers = [t for t in tickers if t.endswith(".KS") or t.endswith(".KQ")]
     if kr_tickers:
-        _fill_kr_valuation(factor_df, kr_tickers)
+        _fill_kr_valuation(factor_df, kr_tickers, fundamentals)
 
     mcap = fundamentals["marketCap"]
     fcf = fundamentals["freeCashflow"]

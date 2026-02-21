@@ -372,9 +372,10 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
         sector_outlook = analyze_market_sentiment()
 
     # 2) 유니버스
+    kr_sector_map = {}
     if market == "KR":
         from src.data.fetcher_kr import fetch_korean_universe
-        tickers, name_map = fetch_korean_universe()
+        tickers, name_map, kr_sector_map = fetch_korean_universe()
     else:
         tickers, name_map = fetch_universe()
 
@@ -397,6 +398,17 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     factor_df = calculate_factors(fundamentals, close, spy, volume)
     factor_df.insert(0, "company_name", factor_df.index.map(lambda t: name_map.get(t, "")))
     factor_df = apply_universe_filter(factor_df, fundamentals, close, f"{config_dir}/universe.yaml")
+
+    # KR 섹터 보완: yfinance 누락분을 FDR 데이터로 채움
+    if market == "KR" and kr_sector_map and "sector" in factor_df.columns:
+        missing_sector = factor_df["sector"].isna() | (factor_df["sector"] == "")
+        filled = 0
+        for tk in factor_df.index[missing_sector]:
+            if tk in kr_sector_map:
+                factor_df.loc[tk, "sector"] = kr_sector_map[tk]
+                filled += 1
+        if filled:
+            logger.info("KR 섹터 보완: %d종목 (FDR)", filled)
 
     # 6) 추세 분석
     trend = analyze_trend_quality(close)

@@ -15,7 +15,7 @@ HISTORY_COLS = [
     "date", "run_time", "source", "ticker",
     "composite_score", "factor_score", "trend_score", "sector_mult",
     "buy_timing", "timing_score", "recommended_qty",
-    "price_usd", "rsi_14", "ma20_distance_pct",
+    "price_local", "rsi_14", "ma20_distance_pct",
     "score_risk", "score_quality", "score_value",
     "score_momentum", "score_growth",
 ]
@@ -150,12 +150,12 @@ def save_recommendations(
             trend_s = _safe_float(tr.get("r_squared", 0)) * 40 if "r_squared" in tr.index else 0.0
 
         # 가격 기반 타이밍
-        price_usd = 0.0
+        price_local = 0.0
         timing_label, t_score, rsi_val, ma20_dist = "판단 불가", 0, 0.0, 0.0
         if ticker in prices.columns:
             ts = prices[ticker].dropna()
             if len(ts) > 0:
-                price_usd = float(ts.iloc[-1])
+                price_local = float(ts.iloc[-1])
             timing_label, t_score, rsi_val, ma20_dist = _compute_timing(ts)
 
         qty = _recommend_qty_from_score(comp, t_score)
@@ -172,7 +172,7 @@ def save_recommendations(
             "buy_timing": timing_label,
             "timing_score": t_score,
             "recommended_qty": qty,
-            "price_usd": round(price_usd, 4),
+            "price_local": round(price_local, 4),
             "rsi_14": round(rsi_val, 1),
             "ma20_distance_pct": round(ma20_dist, 2),
             "score_risk": round(_safe_float(row.get("score_risk", 0)), 2),
@@ -209,12 +209,12 @@ def save_recommendations(
             comp = 0.0
             s_risk = s_qual = s_val = s_mom = s_grow = 0.0
 
-            price_usd = 0.0
+            price_local = 0.0
             timing_label, t_score, rsi_val, ma20_dist = "판단 불가", 0, 0.0, 0.0
             if ticker in prices.columns:
                 ts = prices[ticker].dropna()
                 if len(ts) > 0:
-                    price_usd = float(ts.iloc[-1])
+                    price_local = float(ts.iloc[-1])
                 timing_label, t_score, rsi_val, ma20_dist = _compute_timing(ts)
 
             qty = _recommend_qty_from_score(comp, t_score)
@@ -231,7 +231,7 @@ def save_recommendations(
                 "buy_timing": timing_label,
                 "timing_score": t_score,
                 "recommended_qty": qty,
-                "price_usd": round(price_usd, 4),
+                "price_local": round(price_local, 4),
                 "rsi_14": round(rsi_val, 1),
                 "ma20_distance_pct": round(ma20_dist, 2),
                 "score_risk": round(s_risk, 2),

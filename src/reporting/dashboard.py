@@ -84,25 +84,27 @@ def load_meta(market: str = "US") -> dict:
 
 
 @st.cache_data(ttl=300)
-def load_my_holdings(_file_mtime: float = 0) -> list[dict]:
+def load_my_holdings(_file_mtime: float = 0, market: str = "US") -> list[dict]:
     """config/my_holdings.yaml에서 보유 종목을 로드한다.
 
     _file_mtime 파라미터로 파일 수정 시각을 전달받아,
     파일이 변경되면 캐시가 자동으로 무효화된다.
+    market: "US"이면 holdings 키, "KR"이면 holdings_kr 키 로드.
     """
     path = ROOT / "config" / "my_holdings.yaml"
     if path.exists():
         with open(path, encoding="utf-8") as f:
             data = yaml.safe_load(f)
-        return data.get("holdings", [])
+        key = "holdings_kr" if market == "KR" else "holdings"
+        return data.get(key, [])
     return []
 
 
-def get_my_holdings() -> list[dict]:
+def get_my_holdings(market: str = "US") -> list[dict]:
     """보유 종목 로드 (파일 변경 시 캐시 자동 갱신)."""
     path = ROOT / "config" / "my_holdings.yaml"
     mtime = path.stat().st_mtime if path.exists() else 0
-    return load_my_holdings(_file_mtime=mtime)
+    return load_my_holdings(_file_mtime=mtime, market=market)
 
 
 @st.cache_data(ttl=60)  # 1분마다 가격 갱신
@@ -353,11 +355,13 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     except Exception:
         return pd.DataFrame()
 
-    # 배당금 이력을 한 번에 수집 (info에 yield/dividendYield 없음)
+    # 배당금 이력 + 베타 수집
     div_yield_map: dict[str, float] = {}
+    beta_map: dict[str, float] = {}
     for tk in tickers:
         try:
-            divs = yf.Ticker(tk).dividends
+            tk_obj = yf.Ticker(tk)
+            divs = tk_obj.dividends
             if len(divs) > 0:
                 one_year_ago = pd.Timestamp.now(tz="Asia/Seoul") - pd.Timedelta(days=365)
                 recent = divs[divs.index >= one_year_ago]
@@ -365,6 +369,10 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
                 price_now = prices[tk].dropna().iloc[-1] if tk in prices.columns else 0
                 if price_now > 0:
                     div_yield_map[tk] = total_div / float(price_now)
+            # 베타 조회
+            beta_val = tk_obj.info.get("beta")
+            if beta_val and beta_val > 0:
+                beta_map[tk] = float(beta_val)
         except Exception:
             pass
 
@@ -377,6 +385,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             continue
 
         div_yield = div_yield_map.get(tk, 0)
+        beta = beta_map.get(tk, None)
 
         current = float(ts.iloc[-1])
         current_krw = int(round(current))  # 원화 직접
@@ -425,6 +434,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         score += min(div_yield * 100 * 5, 30)  # 배당수익률 (최대 30점)
         score += max(0, 30 - vol * 100)         # 저변동성 (최대 30점)
         score += min(max(ret_3m, 0) * 2, 20)    # 3개월 수익률 (최대 20점)
+        if beta is not None:
+            score += max(0, 20 - abs(beta) * 15)  # 저베타 보너스 (최대 20점)
 
         avg_1w = int(round(ts.iloc[-5:].mean())) if len(ts) >= 5 else None
         avg_1m = int(round(ts.iloc[-21:].mean())) if len(ts) >= 21 else None
@@ -453,6 +464,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             "ticker": tk,
             "기업명": etf_list[tk],
             "배당수익률": f"{div_yield * 100:.1f}%",
+            "베타": f"{beta:.2f}" if beta is not None else "-",
             "매수 타이밍": timing,
             "추천 수량": rec_qty,
             "매수 목표가(원)": f"₩{target_price:,}" if target_price else "-",
@@ -750,10 +762,9 @@ for ticker in top30_tickers:
         "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
         "3개월 평균(원)": f"₩{avg_3m:,}" if avg_3m else "-",
     }
-    if _market_code != "KR":
-        row_dict["분야"] = sector_kr
-        # US: 분야를 맨 앞에 배치
-        row_dict = {"분야": row_dict.pop("분야"), **row_dict}
+    row_dict["분야"] = sector_kr
+    # 분야를 맨 앞에 배치
+    row_dict = {"분야": row_dict.pop("분야"), **row_dict}
     rows.append(row_dict)
 
 display_df = pd.DataFrame(rows, index=top30_tickers)
@@ -765,10 +776,7 @@ display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
 display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
 display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
 
-if _market_code == "KR":
-    st.dataframe(display_df.reset_index(drop=True), use_container_width=True, height=700, hide_index=True)
-else:
-    st.dataframe(display_df, use_container_width=True, height=700)
+st.dataframe(display_df, use_container_width=True, height=700)
 st.markdown(
     """<small>
 <b>상승 가능성</b> — 장기 전망 (팩터 점수 + 추세 품질 + 시장 전망 종합). 향후 수개월~1년 관점의 상승 여력.<br>
@@ -786,10 +794,7 @@ st.subheader("배당 ETF")
 
 div_etf_df = load_korean_dividend_etfs() if _market_code == "KR" else load_dividend_etfs()
 if not div_etf_df.empty:
-    if _market_code == "KR":
-        st.dataframe(div_etf_df.reset_index(drop=True), use_container_width=True, height=550, hide_index=True)
-    else:
-        st.dataframe(div_etf_df, use_container_width=True, height=550)
+    st.dataframe(div_etf_df, use_container_width=True, height=550)
     st.markdown(
         """<small>
 <b>배당수익률</b> — 최근 12개월 기준 연간 배당금 / 현재가. 높을수록 배당 수입이 큼.<br>
@@ -804,18 +809,13 @@ else:
 st.markdown("---")
 
 # ── 현재 보유 종목 ──
-if _market_code == "KR":
-    st.subheader("현재 보유 종목")
-    st.info("한국 주식 보유 종목 관리 기능은 추후 지원 예정입니다.")
-    my_holdings = []
-else:
-    my_holdings = get_my_holdings()
+my_holdings = get_my_holdings(market=_market_code)
 
 if my_holdings:
     st.subheader("현재 보유 종목")
 
     holding_tickers = [h["ticker"] for h in my_holdings]
-    hold_prices, hold_fx = load_prices_and_fx(tuple(holding_tickers))
+    hold_prices, hold_fx = load_prices_and_fx(tuple(holding_tickers), market=_market_code)
     fund_data = load_holding_fundamentals(tuple(holding_tickers))
 
     # ── 산업/섹터 벤치마크 (MSCI 방식 섹터 상대 평가용) ──
@@ -1138,7 +1138,7 @@ if _accuracy_path.exists():
                 "기간": f"{h}일",
                 "평가 건수": len(hdata),
                 "양수 수익률": f"{hdata['was_positive'].mean() * 100:.1f}%",
-                "벤치마크(SPY) 초과": f"{hdata['beat_benchmark'].mean() * 100:.1f}%",
+                f"벤치마크({'KOSPI' if _market_code == 'KR' else 'SPY'}) 초과": f"{hdata['beat_benchmark'].mean() * 100:.1f}%",
                 "평균 수익률": f"{hdata['return_pct'].mean():+.2f}%",
                 "평균 초과수익률": f"{hdata['excess_return_pct'].mean():+.2f}%",
             })
