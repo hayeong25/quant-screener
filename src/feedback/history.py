@@ -34,10 +34,13 @@ def _compute_timing(ts: pd.Series) -> tuple[str, int, float, float]:
     delta = ts.diff()
     gain = delta.where(delta > 0, 0.0).rolling(14).mean()
     loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-    rs = float(gain.iloc[-1]) / float(loss.iloc[-1]) if float(loss.iloc[-1]) != 0 else 100
+    _gain_val = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
+    _loss_val = float(loss.iloc[-1]) if pd.notna(loss.iloc[-1]) else 0.0
+    rs = _gain_val / _loss_val if _loss_val != 0 else 100
     rsi = 100 - (100 / (1 + rs))
 
-    ma20 = float(ts.rolling(20).mean().iloc[-1])
+    _ma20_raw = ts.rolling(20).mean().iloc[-1]
+    ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
     pct_from_ma20 = (current / ma20 - 1) * 100
 
     recent_trend = (current / float(ts.iloc[-min(5, len(ts))]) - 1) * 100
@@ -182,22 +185,12 @@ def save_recommendations(
             "score_growth": round(_safe_float(row.get("score_growth", 0)), 2),
         })
 
-    # --- 보유 종목 (US 시장만) ---
-    if market != "US":
-        if not rows:
-            return
-        new_df = pd.DataFrame(rows, columns=HISTORY_COLS)
-        if history_path.exists():
-            new_df.to_csv(history_path, mode="a", header=False, index=False)
-        else:
-            new_df.to_csv(history_path, index=False)
-        logger.info("추천 이력 저장: %d건 (%s)", len(rows), date)
-        return
-
+    # --- 보유 종목 ---
+    _holdings_key = "holdings_kr" if market == "KR" else "holdings"
     holdings_path = output_dir.parent / "config" / "my_holdings.yaml"
     if holdings_path.exists():
         with open(holdings_path, encoding="utf-8") as f:
-            holdings = yaml.safe_load(f).get("holdings", [])
+            holdings = yaml.safe_load(f).get(_holdings_key, [])
 
         for h in holdings:
             ticker = h["ticker"]

@@ -187,9 +187,9 @@ def analyze_trend_quality(prices: pd.DataFrame) -> pd.DataFrame:
         trend_return = (slope * 252 / y_c[0]) * 100
 
         daily_ret = ts_1y.pct_change().dropna()
-        if len(daily_ret) < 10 or daily_ret.mean() == 0:
+        if len(daily_ret) < 10 or abs(daily_ret.mean()) < 1e-10:
             continue
-        smoothness = daily_ret.std() / abs(daily_ret.mean())
+        smoothness = min(daily_ret.std() / abs(daily_ret.mean()), 200.0)
 
         monthly = ts_1y.resample("ME").last().pct_change().dropna()
         pos_months = int((monthly > 0).sum())

@@ -378,9 +378,7 @@ def calculate_factors(
 
     mcap = fundamentals["marketCap"]
     fcf = fundamentals["freeCashflow"]
-    factor_df["fcf_yield"] = ValueFactors.fcf_yield(
-        fcf.fillna(0), mcap.fillna(0)
-    )
+    factor_df["fcf_yield"] = ValueFactors.fcf_yield(fcf, mcap)
 
     # --- 모멘텀 팩터 ---
     for ticker in tickers:
@@ -625,7 +623,7 @@ def apply_universe_filter(
 
     # 섹터 제외
     exclude_sectors = cfg.get("exclude_sectors", [])
-    if exclude_sectors:
+    if exclude_sectors and "sector" in factor_df.columns:
         factor_df = factor_df[~factor_df["sector"].isin(exclude_sectors)]
 
     after = len(factor_df)
