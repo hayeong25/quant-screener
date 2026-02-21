@@ -204,7 +204,7 @@ def _extract_financial_statements(tk_obj, row: dict) -> dict:
     # 기본값 (NaN)
     fs_fields = [
         "fs_ebit", "fs_tax_provision", "fs_invested_capital",
-        "fs_revenue_latest", "fs_revenue_3y_ago",
+        "fs_revenue_latest", "fs_revenue_3y_ago", "fs_cagr_years",
         "fs_stockholders_equity", "fs_total_debt",
     ]
     for f in fs_fields:
@@ -229,11 +229,13 @@ def _extract_financial_statements(tk_obj, row: dict) -> dict:
                 # 3년 전 매출: 최소 4개 연도(0,1,2,3)가 있어야 3년 전 존재
                 if len(rev_series) >= 4:
                     row["fs_revenue_3y_ago"] = _safe_float(rev_series.iloc[3])
+                    row["fs_cagr_years"] = 3.0
                 elif len(rev_series) >= 3:
                     # 3개 연도만 있으면 2년 전으로 대체 (2Y CAGR)
                     row["fs_revenue_3y_ago"] = _safe_float(rev_series.iloc[2])
-    except Exception:
-        pass
+                    row["fs_cagr_years"] = 2.0
+    except Exception as e:
+        logger.debug("income_stmt 추출 실패: %s", e)
 
     try:
         bs = tk_obj.balance_sheet
@@ -254,8 +256,8 @@ def _extract_financial_statements(tk_obj, row: dict) -> dict:
                 debt = row.get("fs_total_debt")
                 if equity is not None and debt is not None:
                     row["fs_invested_capital"] = equity + debt
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("balance_sheet 추출 실패: %s", e)
 
     return row
 
@@ -435,7 +437,11 @@ def calculate_factors(
     _tax_s = pd.to_numeric(_tax, errors="coerce").reindex(tickers)
     _inv_cap_s = pd.to_numeric(_inv_cap, errors="coerce").reindex(tickers)
 
-    _eff_tax_rate = (_tax_s / _ebit_s).clip(0, 0.5).fillna(0.21)  # fallback: 21% 미국 법인세
+    # fallback 세율: KR 종목(.KS/.KQ)은 25%, 나머지는 21% (미국 법인세)
+    _default_tax = pd.Series(0.21, index=tickers)
+    _kr_mask = pd.Series(tickers).str.endswith((".KS", ".KQ")).values
+    _default_tax[_kr_mask] = 0.25
+    _eff_tax_rate = (_tax_s / _ebit_s).clip(0, 0.5).fillna(_default_tax)
     _nopat = _ebit_s * (1 - _eff_tax_rate)
     _roic = np.where(
         _inv_cap_s.fillna(0) > 0,
@@ -460,10 +466,13 @@ def calculate_factors(
     )
 
     # 이자보상배율 = EBITDA / 이자비용
+    # 이자비용 0(무부채)이고 EBITDA 양수이면 999 (최대치), 아니면 NaN
     _ebitda = fundamentals["ebitda"].fillna(0)
     _interest = fundamentals.get("interestExpense", pd.Series(dtype=float)).fillna(0).abs()
     factor_df["interest_coverage"] = np.where(
-        _interest > 0, _ebitda / _interest, np.nan
+        _interest > 0,
+        _ebitda / _interest,
+        np.where(_ebitda > 0, 999.0, np.nan),
     )
 
     # 피오트로스키 F-Score 간이 버전 (사용 가능한 데이터로 부분 계산)
@@ -494,13 +503,14 @@ def calculate_factors(
         fundamentals.get("fs_revenue_3y_ago", pd.Series(dtype=float)), errors="coerce"
     ).reindex(tickers)
 
-    # income_stmt 컬럼 수로 기간 추정 (4개=3년, 3개=2년)
-    # 기본 3년, revenue_3y_ago가 2년 전이면 2년
-    _cagr_years = 3.0  # 기본값
+    # 종목별 CAGR 연수: fs_cagr_years가 있으면 사용, 없으면 3년 기본
+    _cagr_years_series = pd.to_numeric(
+        fundamentals.get("fs_cagr_years", pd.Series(dtype=float)), errors="coerce"
+    ).reindex(tickers).fillna(3.0)
 
     _cagr = np.where(
         (_rev_latest.fillna(0) > 0) & (_rev_3y.fillna(0) > 0),
-        (np.power(_rev_latest / _rev_3y, 1.0 / _cagr_years) - 1) * 100,
+        (np.power(_rev_latest / _rev_3y, 1.0 / _cagr_years_series) - 1) * 100,
         np.nan,
     )
     factor_df["revenue_growth_3y_cagr"] = pd.Series(_cagr, index=tickers)
@@ -553,6 +563,7 @@ def apply_universe_filter(
     fundamentals: pd.DataFrame,
     close_prices: pd.DataFrame,
     config_path: str = "config/universe.yaml",
+    market: str = "US",
 ) -> pd.DataFrame:
     """universe.yaml 설정에 따라 유니버스를 필터링한다."""
     with open(config_path, encoding="utf-8") as f:
@@ -561,19 +572,22 @@ def apply_universe_filter(
     filters = cfg.get("filters", {})
     before = len(factor_df)
 
+    # KR 시장: config 값이 USD 기준이므로 KRW 환산 (근사 환율)
+    _fx = 1400.0 if market == "KR" else 1.0
+
     # 시가총액 필터
-    min_mcap = filters.get("min_market_cap", 0)
+    min_mcap = filters.get("min_market_cap", 0) * _fx
     if min_mcap > 0:
         valid = fundamentals["marketCap"].fillna(0) >= min_mcap
         factor_df = factor_df[valid.reindex(factor_df.index, fill_value=False)]
 
     # 최소 주가 필터 (페니주 제외)
-    min_price = filters.get("min_price", 0)
+    min_price = filters.get("min_price", 0) * _fx
     if min_price > 0:
         last_prices = close_prices.iloc[-1] if not close_prices.empty else pd.Series(dtype=float)
         valid_price = last_prices.reindex(factor_df.index).fillna(0) >= min_price
         factor_df = factor_df[valid_price]
-        logger.info("  최소 주가 $%.0f 필터: %d종목 제거", min_price, (~valid_price).sum())
+        logger.info("  최소 주가 %.0f 필터: %d종목 제거", min_price, (~valid_price).sum())
 
     # 최소 상장일 필터
     min_listing = filters.get("min_listing_days", 0)
@@ -585,7 +599,7 @@ def apply_universe_filter(
         logger.info("  최소 상장일 %d 필터: %d종목 제거", min_listing, removed)
 
     # 최소 일평균 거래대금 필터
-    min_adv = filters.get("min_avg_daily_volume", 0)
+    min_adv = filters.get("min_avg_daily_volume", 0) * _fx
     if min_adv > 0 and "averageVolume" in fundamentals.columns:
         avg_vol = fundamentals["averageVolume"].fillna(0)
         last_price = close_prices.iloc[-1] if not close_prices.empty else pd.Series(dtype=float)

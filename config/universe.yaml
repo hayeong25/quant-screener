@@ -33,3 +33,12 @@ exclude_types:
 
 # 스크리닝 결과 상위 N개 종목 선별
 top_n: 30
+
+# 안정성 필터 (auto_screener 종합 스코어링용)
+stability_filter:
+  max_beta: 1.5
+  max_volatility: 0.42
+  max_drawdown: -0.45          # 최대 낙폭 하한
+  min_r_squared: 0.15
+  max_smoothness: 40
+  max_rsi: 85

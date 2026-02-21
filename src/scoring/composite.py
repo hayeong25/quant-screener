@@ -42,9 +42,9 @@ class CompositeScorer:
             if len(group_vals) < 5:
                 # 섹터 종목 수가 너무 적으면 전체 기준 정규화
                 normed = self._normalizer.normalize(
-                    series.loc[group_idx], method=method, winsorize=winsorize,
+                    series, method=method, winsorize=winsorize,
                     lower=lower, upper=upper,
-                )
+                ).loc[group_idx]
             else:
                 normed = self._normalizer.normalize(
                     series.loc[group_idx], method=method, winsorize=winsorize,

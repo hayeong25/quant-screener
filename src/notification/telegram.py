@@ -103,12 +103,15 @@ def _buy_timing_label(ts) -> str:
     delta = ts.diff()
     gain = delta.where(delta > 0, 0.0).rolling(14).mean()
     loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-    rs = gain.iloc[-1] / loss.iloc[-1] if loss.iloc[-1] != 0 else 100
+    _gain_val = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
+    _loss_val = float(loss.iloc[-1]) if pd.notna(loss.iloc[-1]) else 0.0
+    rs = _gain_val / _loss_val if _loss_val != 0 else 100
     rsi = 100 - (100 / (1 + rs))
 
     # 20일 이동평균
-    ma20 = float(ts.rolling(20).mean().iloc[-1])
-    pct_ma20 = (current / ma20 - 1) * 100
+    _ma20_raw = ts.rolling(20).mean().iloc[-1]
+    ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
+    pct_ma20 = (current / ma20 - 1) * 100 if ma20 != 0 else 0.0
 
     # 최근 5일 추세
     recent = (current / float(ts.iloc[-min(5, len(ts))]) - 1) * 100

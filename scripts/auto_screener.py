@@ -300,19 +300,33 @@ def comprehensive_scoring(
     momentum = factors.loc[combined.index, "price_momentum_12_1"] if "price_momentum_12_1" in factors.columns else pd.Series(0, index=combined.index)
     combined["final_score"] += (momentum.fillna(0) > 0).astype(float) * 2 - 1
 
-    # 안정성 필터 (이것만 필수)
+    # 안정성 필터 (config에서 임계값 로드)
+    _uni_cfg_path = f"{config_dir}/../config/universe.yaml"
+    _stab = {}
+    try:
+        with open(_uni_cfg_path, encoding="utf-8") as _f:
+            _stab = yaml.safe_load(_f).get("stability_filter", {})
+    except Exception:
+        pass
+    _max_beta = _stab.get("max_beta", 1.5)
+    _max_vol = _stab.get("max_volatility", 0.42)
+    _max_mdd = _stab.get("max_drawdown", -0.45)
+    _min_r2 = _stab.get("min_r_squared", 0.15)
+    _max_smooth = _stab.get("max_smoothness", 40)
+    _max_rsi = _stab.get("max_rsi", 85)
+
     beta = factors.loc[combined.index, "beta"]
     vol = factors.loc[combined.index, "volatility_annual"]
     mdd = factors.loc[combined.index, "max_drawdown"]
     rsi = factors.loc[combined.index, "rsi_14"]
 
     mask = (
-        (beta.fillna(99) <= 1.5)
-        & (vol.fillna(99) <= 0.42)
-        & (mdd.fillna(-99) >= -0.45)
-        & (combined["r_squared"] >= 0.15)
-        & (combined["smoothness"] < 40)
-        & (rsi.fillna(50) <= 85)
+        (beta.fillna(99) <= _max_beta)
+        & (vol.fillna(99) <= _max_vol)
+        & (mdd.fillna(-99) >= _max_mdd)
+        & (combined["r_squared"] >= _min_r2)
+        & (combined["smoothness"] < _max_smooth)
+        & (rsi.fillna(50) <= _max_rsi)
     )
     filtered = combined[mask].sort_values("final_score", ascending=False)
 
@@ -397,7 +411,7 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     # 5) 팩터 계산
     factor_df = calculate_factors(fundamentals, close, spy, volume)
     factor_df.insert(0, "company_name", factor_df.index.map(lambda t: name_map.get(t, "")))
-    factor_df = apply_universe_filter(factor_df, fundamentals, close, f"{config_dir}/universe.yaml")
+    factor_df = apply_universe_filter(factor_df, fundamentals, close, f"{config_dir}/universe.yaml", market=market)
 
     # KR 섹터 보완: yfinance 누락분을 FDR 데이터로 채움
     if market == "KR" and kr_sector_map and "sector" in factor_df.columns:

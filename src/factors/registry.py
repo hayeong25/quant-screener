@@ -53,6 +53,21 @@ class FactorRegistry:
             self.categories.append(
                 CategoryDef(name=cat_name, weight=cat_cfg["weight"], factors=factors)
             )
+        # 카테고리 가중치 합계 검증
+        cat_weight_sum = sum(c.weight for c in self.categories)
+        if abs(cat_weight_sum - 1.0) > 0.01:
+            logger.warning(
+                "카테고리 가중치 합계 %.3f ≠ 1.0 — 정규화됨", cat_weight_sum
+            )
+
+        # 카테고리 내 팩터 가중치 합계 검증
+        for cat in self.categories:
+            fw_sum = sum(f.weight for f in cat.factors)
+            if abs(fw_sum - 1.0) > 0.01:
+                logger.warning(
+                    "카테고리 '%s' 팩터 가중치 합계 %.3f ≠ 1.0", cat.name, fw_sum
+                )
+
         logger.info(
             "팩터 레지스트리 로드: %d 카테고리, %d 팩터",
             len(self.categories),
