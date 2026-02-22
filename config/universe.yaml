@@ -42,3 +42,35 @@ stability_filter:
   min_r_squared: 0.15
   max_smoothness: 40
   max_rsi: 85
+
+# =============================================================================
+# 종합 스코어링 파라미터
+# =============================================================================
+scoring:
+  factor_weight: 0.40
+  trend_weight: 0.40
+  uptrend_ratio: 0.80           # TOP N 중 상승 추세 종목 비율
+
+# 추세 보너스/감점
+trend_bonuses:
+  above_ma200: 3.0              # 200MA 위: +above_ma200 - above_ma200_penalty
+  above_ma200_penalty: 1.5      # 200MA 아래: -above_ma200_penalty
+  golden_cross: 1.0
+  momentum_positive: 2.0        # 12M 모멘텀 양수: +momentum_positive - momentum_baseline
+  momentum_baseline: 1.0        # 12M 모멘텀 음수: -momentum_baseline
+
+# 섹터 센티멘트 가중치 (ETF 모멘텀 기반)
+sector_sentiment:
+  ret_3m_weight: 0.40
+  ret_1m_weight: 0.30
+  above_ma_weight: 0.05
+  max_adjustment: 0.10
+
+# 세율 (ROIC 계산용)
+tax_rates:
+  us_corporate: 0.21
+  kr_corporate: 0.25
+
+# 포트폴리오 제약
+portfolio:
+  max_position: 0.05            # 개별 종목 최대 비중

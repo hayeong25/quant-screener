@@ -236,10 +236,6 @@ def _extract_financial_statements(tk_obj, row: dict) -> dict:
                 if len(rev_series) >= 4:
                     row["fs_revenue_3y_ago"] = _safe_float(rev_series.iloc[3])
                     row["fs_cagr_years"] = 3.0
-                elif len(rev_series) >= 3:
-                    # 3개 연도만 있으면 2년 전으로 대체 (2Y CAGR)
-                    row["fs_revenue_3y_ago"] = _safe_float(rev_series.iloc[2])
-                    row["fs_cagr_years"] = 2.0
     except Exception as e:
         logger.debug("income_stmt 추출 실패: %s", e)
 
@@ -462,14 +458,22 @@ def calculate_factors(
     _tax_s = pd.to_numeric(_tax, errors="coerce").reindex(tickers)
     _inv_cap_s = pd.to_numeric(_inv_cap, errors="coerce").reindex(tickers)
 
-    # fallback 세율: KR 종목(.KS/.KQ)은 25%, 나머지는 21% (미국 법인세)
-    _default_tax = pd.Series(0.21, index=tickers)
+    # fallback 세율: config에서 로드
+    _tax_cfg = {}
+    try:
+        with open(PROJECT_ROOT / "config" / "universe.yaml", encoding="utf-8") as _f:
+            _tax_cfg = yaml.safe_load(_f).get("tax_rates", {})
+    except Exception:
+        pass
+    _us_tax = _tax_cfg.get("us_corporate", 0.21)
+    _kr_tax = _tax_cfg.get("kr_corporate", 0.25)
+    _default_tax = pd.Series(_us_tax, index=tickers)
     _kr_mask = pd.Series(tickers).str.endswith((".KS", ".KQ")).values
-    _default_tax[_kr_mask] = 0.25
+    _default_tax[_kr_mask] = _kr_tax
     _eff_tax_rate = (_tax_s / _ebit_s).clip(0, 0.5).fillna(_default_tax)
     _nopat = _ebit_s * (1 - _eff_tax_rate)
     _roic = np.where(
-        _inv_cap_s.fillna(0) > 0,
+        (_inv_cap_s.fillna(0) > 0) & (_ebit_s.fillna(0) > 0),
         (_nopat / _inv_cap_s) * 100,
         np.nan,
     )
@@ -491,13 +495,13 @@ def calculate_factors(
     )
 
     # 이자보상배율 = EBITDA / 이자비용
-    # 이자비용 0(무부채)이고 EBITDA 양수이면 999 (최대치), 아니면 NaN
+    # 이자비용 0(무부채)이면 NaN (정규화에서 제외, 가중치 재분배)
     _ebitda = fundamentals["ebitda"].fillna(0)
     _interest = fundamentals.get("interestExpense", pd.Series(dtype=float)).fillna(0).abs()
     factor_df["interest_coverage"] = np.where(
         _interest > 0,
         _ebitda / _interest,
-        np.where(_ebitda > 0, 999.0, np.nan),
+        np.nan,
     )
 
     # 피오트로스키 F-Score 간이 버전 (사용 가능한 데이터로 부분 계산)
@@ -509,7 +513,7 @@ def calculate_factors(
                 fundamentals["netIncomeToCommon"].fillna(0)).astype(int)
     f_score += (fundamentals["debtToEquity"].fillna(999) < 100).astype(int)
     f_score += (fundamentals["currentRatio"].fillna(0) > 1).astype(int)
-    f_score += (fundamentals["grossMargins"].fillna(0) > 0.3).astype(int)
+    f_score += (fundamentals["grossMargins"].fillna(0) > 0).astype(int)
     factor_df["piotroski_f_score"] = f_score
 
     # --- 성장 팩터 ---
@@ -540,14 +544,9 @@ def calculate_factors(
     )
     factor_df["revenue_growth_3y_cagr"] = pd.Series(_cagr, index=tickers)
 
-    # CAGR fallback: 재무제표 없으면 YoY 성장률 사용
-    _cagr_na = factor_df["revenue_growth_3y_cagr"].isna()
-    if _cagr_na.any():
-        factor_df.loc[_cagr_na, "revenue_growth_3y_cagr"] = factor_df.loc[
-            _cagr_na, "revenue_growth_yoy"
-        ]
-        logger.info("3Y CAGR: 재무제표 %d건, YoY fallback %d건",
-                     (~_cagr_na).sum(), _cagr_na.sum())
+    logger.info("3Y CAGR: 재무제표 %d건, NaN %d건",
+                 factor_df["revenue_growth_3y_cagr"].notna().sum(),
+                 factor_df["revenue_growth_3y_cagr"].isna().sum())
 
     # --- 리스크 팩터 ---
     factor_df["beta"] = fundamentals["beta"]

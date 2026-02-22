@@ -9,6 +9,9 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+from src.scoring.timing import compute_timing_score
+from src.scoring.holdings import recommend_qty
+
 logger = logging.getLogger(__name__)
 
 HISTORY_COLS = [
@@ -19,92 +22,6 @@ HISTORY_COLS = [
     "score_risk", "score_quality", "score_value",
     "score_momentum", "score_growth",
 ]
-
-
-def _compute_timing(ts: pd.Series) -> tuple[str, int, float, float]:
-    """매수 타이밍 판단 (dashboard._buy_timing과 동일 로직).
-
-    Returns: (타이밍 라벨, 점수, RSI, MA20 대비 %)
-    """
-    if len(ts) < 20:
-        return "판단 불가", 0, 0.0, 0.0
-
-    current = float(ts.iloc[-1])
-
-    delta = ts.diff()
-    gain = delta.where(delta > 0, 0.0).rolling(14).mean()
-    loss = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-    _gain_val = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
-    _loss_val = float(loss.iloc[-1]) if pd.notna(loss.iloc[-1]) else 0.0
-    rs = _gain_val / _loss_val if _loss_val != 0 else 100
-    rsi = 100 - (100 / (1 + rs))
-
-    _ma20_raw = ts.rolling(20).mean().iloc[-1]
-    ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
-    pct_from_ma20 = (current / ma20 - 1) * 100
-
-    _base_recent = float(ts.iloc[-min(5, len(ts))])
-    recent_trend = (current / _base_recent - 1) * 100 if abs(_base_recent) > 1e-10 else 0.0
-    avg_1w = float(ts.iloc[-5:].mean()) if len(ts) >= 5 else current
-    pct_from_1w = (current / avg_1w - 1) * 100 if abs(avg_1w) > 1e-10 else 0.0
-
-    score = 0
-    if rsi <= 30:
-        score += 2
-    elif rsi <= 45:
-        score += 1
-    elif rsi >= 70:
-        score -= 2
-    elif rsi >= 60:
-        score -= 1
-
-    if pct_from_ma20 < -3:
-        score += 1
-    elif pct_from_ma20 > 5:
-        score -= 1
-
-    if -5 < recent_trend < -1:
-        score += 1
-    elif recent_trend < -5:
-        score -= 1
-
-    if pct_from_1w < -2:
-        score += 1
-
-    if score >= 2:
-        label = "지금 매수"
-    elif score >= 1:
-        label = "매수 괜찮음"
-    elif score == 0:
-        label = "중립"
-    elif score >= -1:
-        label = "조금 대기"
-    else:
-        label = "대기 권장"
-
-    return label, score, rsi, pct_from_ma20
-
-
-def _recommend_qty_from_score(comp_score: float, timing_score: int) -> str:
-    """composite_score + timing_score로 추천 수량 계산."""
-    s = 0
-    if comp_score >= 65:
-        s += 3
-    elif comp_score >= 60:
-        s += 2
-    elif comp_score >= 55:
-        s += 1
-    s += timing_score
-
-    if s >= 5:
-        return "5주"
-    elif s >= 4:
-        return "3주"
-    elif s >= 3:
-        return "2주"
-    elif s >= 2:
-        return "1주"
-    return "-"
 
 
 def save_recommendations(
@@ -153,16 +70,16 @@ def save_recommendations(
             tr = trend.loc[ticker]
             trend_s = _safe_float(tr.get("r_squared", 0)) * 40 if "r_squared" in tr.index else 0.0
 
-        # 가격 기반 타이밍
+        # 가격 기반 타이밍 (공유 모듈)
         price_local = 0.0
         timing_label, t_score, rsi_val, ma20_dist = "판단 불가", 0, 0.0, 0.0
         if ticker in prices.columns:
             ts = prices[ticker].dropna()
             if len(ts) > 0:
                 price_local = float(ts.iloc[-1])
-            timing_label, t_score, rsi_val, ma20_dist = _compute_timing(ts)
+            timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts)
 
-        qty = _recommend_qty_from_score(comp, t_score)
+        qty = recommend_qty(comp, t_score)
 
         rows.append({
             "date": date,
@@ -209,9 +126,9 @@ def save_recommendations(
                 ts = prices[ticker].dropna()
                 if len(ts) > 0:
                     price_local = float(ts.iloc[-1])
-                timing_label, t_score, rsi_val, ma20_dist = _compute_timing(ts)
+                timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts)
 
-            qty = _recommend_qty_from_score(comp, t_score)
+            qty = recommend_qty(comp, t_score)
 
             rows.append({
                 "date": date,
@@ -240,10 +157,24 @@ def save_recommendations(
 
     new_df = pd.DataFrame(rows, columns=HISTORY_COLS)
 
-    # append 모드
+    # 중복 방지: (date, ticker, source) 기존 존재 시 스킵
     if history_path.exists():
+        existing = pd.read_csv(history_path)
+        if not existing.empty:
+            existing_keys = set(
+                zip(existing["date"].astype(str), existing["ticker"], existing["source"])
+            )
+            new_df = new_df[
+                ~new_df.apply(
+                    lambda r: (str(r["date"]), r["ticker"], r["source"]) in existing_keys,
+                    axis=1,
+                )
+            ]
+        if new_df.empty:
+            logger.info("추천 이력: 중복 — 새 기록 없음 (%s)", date)
+            return
         new_df.to_csv(history_path, mode="a", header=False, index=False)
     else:
         new_df.to_csv(history_path, index=False)
 
-    logger.info("추천 이력 저장: %d건 (%s)", len(rows), date)
+    logger.info("추천 이력 저장: %d건 (%s)", len(new_df), date)

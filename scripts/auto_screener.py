@@ -66,6 +66,19 @@ def analyze_market_sentiment() -> dict[str, float]:
     logger.info("섹터 ETF 모멘텀 분석 중...")
     etf_tickers = list(sector_etfs.values())
 
+    # config에서 센티멘트 가중치 로드
+    _uni_path = PROJECT_ROOT / "config" / "universe.yaml"
+    _sent_cfg = {}
+    try:
+        with open(_uni_path, encoding="utf-8") as _f:
+            _sent_cfg = yaml.safe_load(_f).get("sector_sentiment", {})
+    except Exception:
+        pass
+    _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
+    _r1w = _sent_cfg.get("ret_1m_weight", 0.30)
+    _maw = _sent_cfg.get("above_ma_weight", 0.05)
+    _max_adj = _sent_cfg.get("max_adjustment", 0.10)
+
     try:
         data = yf.download(etf_tickers, period="6mo", auto_adjust=True, progress=False)["Close"]
     except Exception as e:
@@ -91,9 +104,8 @@ def analyze_market_sentiment() -> dict[str, float]:
         ma200 = ts.rolling(min(200, len(ts))).mean().iloc[-1]
         above_ma = 1.0 if ts.iloc[-1] > ma200 else -0.5
 
-        # 종합 섹터 점수 (0.9 ~ 1.1 범위)
-        raw_score = ret_3m * 0.4 + ret_1m * 0.3 + above_ma * 0.05
-        multiplier = 1.0 + max(-0.10, min(0.10, raw_score))
+        raw_score = ret_3m * _r3w + ret_1m * _r1w + above_ma * _maw
+        multiplier = 1.0 + max(-_max_adj, min(_max_adj, raw_score))
         sector_scores[sector] = round(multiplier, 3)
 
     # 수동 섹터 전망 보정은 사용하지 않음.
@@ -233,7 +245,20 @@ def comprehensive_scoring(
     # 자가개선 시스템: 최적화된 가중치가 있으면 override
     _mkt = kwargs.get("market", "US")
     adj_path = Path(config_dir).parent / "output" / "feedback" / f"weight_adjustments_{_mkt}.json"
-    factor_w, trend_w = 0.40, 0.40
+    # config에서 스코어링 파라미터 로드
+    _uni_cfg_path = Path(config_dir).parent / "config" / "universe.yaml" if not (Path(config_dir) / "universe.yaml").exists() else Path(config_dir) / "universe.yaml"
+    _scoring_cfg = {}
+    _trend_bonus_cfg = {}
+    try:
+        with open(_uni_cfg_path, encoding="utf-8") as _f:
+            _uni_all = yaml.safe_load(_f) or {}
+        _scoring_cfg = _uni_all.get("scoring", {})
+        _trend_bonus_cfg = _uni_all.get("trend_bonuses", {})
+    except Exception:
+        pass
+    factor_w = _scoring_cfg.get("factor_weight", 0.40)
+    trend_w = _scoring_cfg.get("trend_weight", 0.40)
+    _uptrend_ratio = _scoring_cfg.get("uptrend_ratio", 0.80)
     if adj_path.exists():
         try:
             with open(adj_path, encoding="utf-8") as f:
@@ -291,14 +316,16 @@ def comprehensive_scoring(
         combined["factor_score"] * factor_w + combined["trend_score"] * trend_w
     ) * combined["sector_mult"]
 
-    # 상승 추세 보너스 / 하락 추세 감점 (제거가 아닌 점수 조정)
-    # 200MA 위: +1.5점, 아래: -1.5점
-    combined["final_score"] += combined["above_ma200"].astype(float) * 3 - 1.5
-    # 골든크로스: +1점
-    combined["final_score"] += combined["golden_cross"].astype(float) * 1
-    # 12개월 모멘텀 양수: +1점, 음수: -1점
+    # 상승 추세 보너스 / 하락 추세 감점 (config에서 로드)
+    _tb_ma200 = _trend_bonus_cfg.get("above_ma200", 3.0)
+    _tb_penalty = _trend_bonus_cfg.get("above_ma200_penalty", 1.5)
+    _tb_gc = _trend_bonus_cfg.get("golden_cross", 1.0)
+    _tb_mom = _trend_bonus_cfg.get("momentum_positive", 2.0)
+    _tb_mom_base = _trend_bonus_cfg.get("momentum_baseline", 1.0)
+    combined["final_score"] += combined["above_ma200"].astype(float) * _tb_ma200 - _tb_penalty
+    combined["final_score"] += combined["golden_cross"].astype(float) * _tb_gc
     momentum = factors.loc[combined.index, "price_momentum_12_1"] if "price_momentum_12_1" in factors.columns else pd.Series(0, index=combined.index)
-    combined["final_score"] += (momentum.fillna(0) > 0).astype(float) * 2 - 1
+    combined["final_score"] += (momentum.fillna(0) > 0).astype(float) * _tb_mom - _tb_mom_base
 
     # 안정성 필터 (config에서 임계값 로드)
     _uni_cfg_path = f"{config_dir}/../config/universe.yaml"
@@ -331,9 +358,9 @@ def comprehensive_scoring(
     filtered = combined[mask].sort_values("final_score", ascending=False)
 
     # TOP N 선별 — 상승 추세 + 하락 중 반등 전망 혼합
-    # 상위 80%: 상승 추세 종목 (200MA 위 + 골든크로스)
+    # 상위: 상승 추세 종목 (200MA 위 + 골든크로스)
     uptrend = filtered[filtered["above_ma200"] & filtered["golden_cross"]]
-    n_uptrend = int(top_n * 0.8)  # 24종목
+    n_uptrend = int(top_n * _uptrend_ratio)
 
     # 하위 20%: 하락 중이지만 펀더멘털 강한 종목 (200MA 아래 or 골든크로스 아님)
     # factor_score 기준으로 선별 (추세 무관 순수 펀더멘털 상위)
@@ -362,7 +389,14 @@ def comprehensive_scoring(
     constructor = PortfolioConstructor(f"{config_dir}/../config/universe.yaml")
     constructor._top_n = top_n
     portfolio = constructor.equal_weight(result[save_cols])
-    portfolio = constructor.apply_constraints(portfolio, max_position=round(1.0 / top_n + 0.005, 3))
+    _port_cfg = {}
+    try:
+        with open(Path(config_dir) / "universe.yaml", encoding="utf-8") as _f:
+            _port_cfg = yaml.safe_load(_f).get("portfolio", {})
+    except Exception:
+        pass
+    _max_pos = _port_cfg.get("max_position", round(1.0 / top_n + 0.005, 3))
+    portfolio = constructor.apply_constraints(portfolio, max_position=_max_pos)
 
     logger.info("종합 스코어링 완료: TOP %d 선별 (필터 통과 %d종목 중)", top_n, len(filtered))
     return result[save_cols], portfolio
