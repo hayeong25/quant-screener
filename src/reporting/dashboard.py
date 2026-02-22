@@ -566,6 +566,10 @@ display_df = pd.DataFrame(rows)
 # '낮음', '매우 낮음' 제외 — 상승 가능성 높은 종목만 표시
 display_df = display_df[~display_df["상승 가능성"].isin(["낮음", "매우 낮음"])]
 
+# KR 시장: 분야 컬럼 제거
+if _market_code == "KR" and "분야" in display_df.columns:
+    display_df = display_df.drop(columns=["분야"])
+
 # 상승 가능성 높은 순 → 매수 타이밍 좋은 순 정렬
 _upside_order = {"매우 높음": 0, "높음": 1, "보통": 2}
 _timing_order = {"지금 매수": 0, "매수 괜찮음": 1, "중립": 2, "조금 대기": 3, "대기 권장": 4, "판단 불가": 5}
@@ -573,7 +577,11 @@ display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
 display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
 display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
 
-st.dataframe(display_df, use_container_width=True, height=700, hide_index=True)
+# 행 수에 맞게 테이블 높이 조정 (빈 공간 제거)
+_row_height = 35
+_header_height = 38
+_table_height = min(700, _header_height + len(display_df) * _row_height + 2)
+st.dataframe(display_df, use_container_width=True, height=_table_height, hide_index=True)
 st.markdown(
     """<small>
 <b>상승 가능성</b> — 장기 전망 (팩터 점수 + 추세 품질 + 시장 전망 종합). 향후 수개월~1년 관점의 상승 여력.<br>
