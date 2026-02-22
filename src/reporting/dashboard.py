@@ -116,10 +116,13 @@ def get_my_holdings(market: str = "US") -> list[dict]:
 
 
 @st.cache_data(ttl=60)  # 1분마다 가격 갱신
-def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd.DataFrame, float]:
-    """종목들의 최근 3개월 가격과 환율을 가져온다.
+def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd.DataFrame, float, dict]:
+    """종목들의 최근 3개월 가격과 환율, 최신 시세를 가져온다.
 
     Note: tickers는 tuple로 받아야 st.cache_data가 정상 작동한다.
+
+    Returns:
+        (3개월 일봉 DataFrame, 환율, {ticker: 최신가} dict)
     """
     import yfinance as yf
 
@@ -145,7 +148,23 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
     except Exception:
         pass
 
-    return prices, fx_rate
+    # 최신 시세: 1일 1분봉으로 장중/최근 종가 반영
+    latest_prices: dict[str, float] = {}
+    try:
+        intraday = yf.download(
+            list(tickers), period="1d", interval="1m",
+            auto_adjust=True, progress=False, timeout=15, threads=True,
+        )["Close"]
+        if not intraday.empty:
+            for tk in tickers:
+                if tk in intraday.columns:
+                    ts = intraday[tk].dropna()
+                    if len(ts) > 0:
+                        latest_prices[tk] = float(ts.iloc[-1])
+    except Exception:
+        pass
+
+    return prices, fx_rate, latest_prices
 
 
 @st.cache_data(ttl=60)
@@ -202,6 +221,20 @@ def load_dividend_etfs() -> pd.DataFrame:
     except Exception:
         return pd.DataFrame()
 
+    # 최신 시세 (1분봉)
+    _etf_latest: dict[str, float] = {}
+    try:
+        _intra = yf.download(tickers, period="1d", interval="1m",
+                             auto_adjust=True, progress=False, threads=True)["Close"]
+        if not _intra.empty:
+            for _tk in tickers:
+                if _tk in _intra.columns:
+                    _ts = _intra[_tk].dropna()
+                    if len(_ts) > 0:
+                        _etf_latest[_tk] = float(_ts.iloc[-1])
+    except Exception:
+        pass
+
     # 환율
     fx_rate = 1450.0
     try:
@@ -227,7 +260,7 @@ def load_dividend_etfs() -> pd.DataFrame:
         div_yield = info.get("yield") or info.get("dividendYield") or 0
         beta = info.get("beta3Year") or info.get("beta") or 0
 
-        current = float(ts.iloc[-1])
+        current = _etf_latest.get(tk, float(ts.iloc[-1]))
         current_krw = int(round(current * fx_rate))
 
         # 변동성 (3개월 일간 수익률 기준 연율화)
@@ -302,6 +335,20 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     except Exception:
         return pd.DataFrame()
 
+    # 최신 시세 (1분봉)
+    _kr_etf_latest: dict[str, float] = {}
+    try:
+        _intra = yf.download(tickers, period="1d", interval="1m",
+                             auto_adjust=True, progress=False, threads=True)["Close"]
+        if not _intra.empty:
+            for _tk in tickers:
+                if _tk in _intra.columns:
+                    _ts = _intra[_tk].dropna()
+                    if len(_ts) > 0:
+                        _kr_etf_latest[_tk] = float(_ts.iloc[-1])
+    except Exception:
+        pass
+
     # 배당금 이력 + 베타 수집
     div_yield_map: dict[str, float] = {}
     beta_map: dict[str, float] = {}
@@ -313,7 +360,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
                 one_year_ago = pd.Timestamp.now(tz="Asia/Seoul") - pd.Timedelta(days=365)
                 recent = divs[divs.index >= one_year_ago]
                 total_div = recent.sum()
-                price_now = prices[tk].dropna().iloc[-1] if tk in prices.columns else 0
+                price_now = _kr_etf_latest.get(tk) or (prices[tk].dropna().iloc[-1] if tk in prices.columns else 0)
                 if price_now > 0:
                     div_yield_map[tk] = total_div / float(price_now)
             # 베타 조회
@@ -334,7 +381,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         div_yield = div_yield_map.get(tk, 0)
         beta = beta_map.get(tk, None)
 
-        current = float(ts.iloc[-1])
+        current = _kr_etf_latest.get(tk, float(ts.iloc[-1]))
         current_krw = int(round(current))  # 원화 직접
 
         daily_ret = ts.pct_change().dropna()
@@ -461,7 +508,7 @@ top30 = screening.head(30).copy()
 top30_tickers = top30.index.tolist()
 
 # 가격/환율 데이터 로드
-prices_3m, fx_rate = load_prices_and_fx(tuple(top30_tickers), _market_code)
+prices_3m, fx_rate, latest_prices = load_prices_and_fx(tuple(top30_tickers), _market_code)
 
 
 # 상승 가능성 / 타이밍 / 추천수량 — 공유 모듈 래퍼
@@ -485,7 +532,9 @@ for ticker in top30_tickers:
     if not prices_3m.empty and ticker in prices_3m.columns:
         ts = prices_3m[ticker].dropna()
         if len(ts) > 0:
-            current_krw = int(round(ts.iloc[-1] * fx_rate))
+            # 최신 시세 우선, 없으면 일봉 종가 사용
+            _latest = latest_prices.get(ticker, float(ts.iloc[-1]))
+            current_krw = int(round(_latest * fx_rate))
         if len(ts) >= 5:
             avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate))
         if len(ts) >= 21:
@@ -561,7 +610,7 @@ if my_holdings:
     st.subheader("현재 보유 종목")
 
     holding_tickers = [h["ticker"] for h in my_holdings]
-    hold_prices, hold_fx = load_prices_and_fx(tuple(holding_tickers), market=_market_code)
+    hold_prices, hold_fx, hold_latest = load_prices_and_fx(tuple(holding_tickers), market=_market_code)
     fund_data = load_holding_fundamentals(tuple(holding_tickers))
 
     # 보유 종목 평가 — 공유 모듈 사용
@@ -588,8 +637,9 @@ if my_holdings:
         if not hold_prices.empty and tk in hold_prices.columns:
             ts = hold_prices[tk].dropna()
             if len(ts) > 0:
-                current_krw = int(round(ts.iloc[-1] * hold_fx))
-                current_val = int(round(ts.iloc[-1] * hold_fx * shares))
+                _h_latest = hold_latest.get(tk, float(ts.iloc[-1]))
+                current_krw = int(round(_h_latest * hold_fx))
+                current_val = int(round(_h_latest * hold_fx * shares))
             if len(ts) >= 5:
                 avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
 
@@ -691,12 +741,13 @@ if _accuracy_path.exists():
             for _col, (h, pos, avg, avg_up, avg_down, cnt) in zip(_cols, _horizon_cards):
                 _emoji = "🟢" if pos >= 60 else "🟡" if pos >= 45 else "🔴"
                 _ret_color = "green" if avg >= 0 else "red"
+                _hit_cnt = int(round(cnt * pos / 100))
                 _col.markdown(
                     f"<div style='text-align:center; padding:12px; "
                     f"border-radius:12px; border:1px solid #333; background:#1a1a2e;'>"
                     f"<div style='font-size:13px; color:#888;'>{h}일 후</div>"
                     f"<div style='font-size:32px; font-weight:bold; margin:4px 0;'>{_emoji} {pos:.0f}%</div>"
-                    f"<div style='font-size:12px; color:#888;'>적중률 ({cnt}건)</div>"
+                    f"<div style='font-size:12px; color:#888;'>({cnt}건 중 {_hit_cnt}건 적중)</div>"
                     f"<div style='margin-top:8px; font-size:14px; color:{_ret_color};'>"
                     f"평균 {avg:+.2f}%</div>"
                     f"<div style='font-size:11px; color:#666; margin-top:4px;'>"
