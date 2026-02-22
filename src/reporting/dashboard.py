@@ -406,7 +406,6 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             "ticker": tk,
             "기업명": etf_list[tk],
             "배당수익률": f"{div_yield * 100:.1f}%",
-            "베타": f"{beta:.2f}" if beta is not None else "-",
             "매수 타이밍": timing,
             "추천 수량": rec_qty,
             "매수 목표가(원)": f"₩{target_price:,}" if target_price else "-",
@@ -422,9 +421,9 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     if not rows:
         return pd.DataFrame()
 
-    # 종합 점수 높은 순 → 매수 타이밍 좋은 순
+    # 매수 타이밍 좋은 순 → 종합 점수 높은 순
     df = pd.DataFrame(rows).sort_values(
-        ["_score", "_timing_order"], ascending=[False, True]
+        ["_timing_order", "_score"], ascending=[True, False]
     )
     result = df.set_index("ticker").drop(columns=["_score", "_timing_order", "_div_yield_raw"])
     return result
@@ -564,8 +563,11 @@ for ticker in top30_tickers:
 
 display_df = pd.DataFrame(rows)
 
+# '낮음', '매우 낮음' 제외 — 상승 가능성 높은 종목만 표시
+display_df = display_df[~display_df["상승 가능성"].isin(["낮음", "매우 낮음"])]
+
 # 상승 가능성 높은 순 → 매수 타이밍 좋은 순 정렬
-_upside_order = {"매우 높음": 0, "높음": 1, "보통": 2, "낮음": 3, "매우 낮음": 4}
+_upside_order = {"매우 높음": 0, "높음": 1, "보통": 2}
 _timing_order = {"지금 매수": 0, "매수 괜찮음": 1, "중립": 2, "조금 대기": 3, "대기 권장": 4, "판단 불가": 5}
 display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
 display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
@@ -594,7 +596,7 @@ if not div_etf_df.empty:
         """<small>
 <b>배당수익률</b> — 최근 12개월 기준 연간 배당금 / 현재가. 높을수록 배당 수입이 큼.<br>
 <b>매수 타이밍</b> — RSI·이동평균 기반 단기 진입 시점. 개별 주식과 동일한 기준.<br>
-<b>순위 기준</b> — 배당수익률 높고, 변동성 낮고, 3개월 수익률 양호하며, 베타가 낮은 ETF가 상위.
+<b>순위 기준</b> — 매수 타이밍이 좋고, 배당수익률 높고, 변동성 낮고, 3개월 수익률 양호한 ETF가 상위.
 </small>""",
         unsafe_allow_html=True,
     )
