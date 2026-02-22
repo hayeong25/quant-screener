@@ -327,7 +327,7 @@ def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
     sector = fund_info.get("sector", "")
     bench = _INDUSTRY_BENCH.get(industry) or _SECTOR_BENCH.get(sector) or _MARKET_BENCH
 
-    pe = fund_info.get("forwardPe") or fund_info.get("trailingPE")
+    pe = fund_info.get("forwardPE") or fund_info.get("forwardPe") or fund_info.get("trailingPE") or fund_info.get("trailingPe")
     if pe and pe > 0 and bench["pe"] > 0:
         ratio = pe / bench["pe"]
         if ratio < 0.65:
@@ -500,7 +500,7 @@ def _fetch_holdings_alerts(market: str = "US") -> tuple[list[str], list[str]]:
 
         if s >= 5:
             aggressive_buy.append(f"{nm}({tk})")
-        elif s <= -2:
+        elif s <= -3:
             stop_loss.append(f"{nm}({tk})")
 
     return aggressive_buy, stop_loss

@@ -894,7 +894,7 @@ if my_holdings:
         bench = _INDUSTRY_BENCH.get(industry) or _SECTOR_BENCH.get(sector) or _MARKET_BENCH
 
         # PE (낮을수록 좋음): 섹터 중앙값 대비 비율
-        pe = fund_info.get("forwardPe") or fund_info.get("trailingPE")
+        pe = fund_info.get("forwardPE") or fund_info.get("forwardPe") or fund_info.get("trailingPE") or fund_info.get("trailingPe")
         if pe and pe > 0 and bench["pe"] > 0:
             ratio = pe / bench["pe"]
             if ratio < 0.65:       # 섹터 대비 35%+ 저평가
@@ -1000,7 +1000,7 @@ if my_holdings:
                 score += 1
 
             high_3m = float(ts.max())
-            from_high = (current / high_3m - 1) * 100
+            from_high = (current / high_3m - 1) * 100 if abs(high_3m) > 1e-10 else 0.0
             if from_high < -25:
                 score -= 2
             elif from_high < -15:

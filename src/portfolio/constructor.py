@@ -43,7 +43,7 @@ class PortfolioConstructor:
         """
         top = scored_df.nsmallest(self._top_n, "rank").copy()
         total_score = top["composite_score"].sum()
-        if total_score == 0:
+        if abs(total_score) < 1e-10:
             top["weight"] = 1.0 / len(top)
         else:
             top["weight"] = top["composite_score"] / total_score
