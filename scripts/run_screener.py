@@ -182,7 +182,13 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
             except Exception as e:
                 logger.debug("  %s 건너뜀: %s", symbol, e)
 
-        time.sleep(0.2)  # rate limit 방지
+        time.sleep(1.0)  # rate limit 방지 (0.2s → 1.0s)
+
+    if not records:
+        logger.error("재무 데이터 수집 실패: 모든 종목에서 데이터를 가져오지 못함 (yfinance rate limit 가능)")
+        # 빈 DataFrame이라도 최소 컬럼 구조를 갖추어 반환
+        df = pd.DataFrame(columns=["ticker"] + fields).set_index("ticker")
+        return df
 
     df = pd.DataFrame(records).set_index("ticker")
     logger.info("재무 데이터 수집 완료: %d개 종목", len(df))

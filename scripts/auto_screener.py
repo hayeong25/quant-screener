@@ -408,6 +408,10 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     from scripts.run_screener import fetch_fundamentals, calculate_factors, apply_universe_filter
     fundamentals = fetch_fundamentals(tickers)
 
+    if fundamentals.empty:
+        logger.error("재무 데이터 0건 — 파이프라인 중단 (yfinance rate limit 가능성)")
+        return
+
     # 5) 팩터 계산
     factor_df = calculate_factors(fundamentals, close, spy, volume)
     factor_df.insert(0, "company_name", factor_df.index.map(lambda t: name_map.get(t, "")))
