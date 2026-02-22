@@ -404,13 +404,32 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     benchmark_ticker = "^KS11" if market == "KR" else "SPY"
     spy = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False)["Close"]
 
-    # 4) 재무 데이터
+    # 4) 재무 데이터 (rate limit 시 1분 간격 재시도)
     from scripts.run_screener import fetch_fundamentals, calculate_factors, apply_universe_filter
     fundamentals = fetch_fundamentals(tickers)
 
     if fundamentals.empty:
-        logger.error("재무 데이터 0건 — 파이프라인 중단 (yfinance rate limit 가능성)")
-        return
+        logger.warning("재무 데이터 0건 — yfinance rate limit 감지. 1분 간격으로 해제 대기 시작...")
+        max_wait_min = 30  # 최대 30분 대기
+        for attempt in range(1, max_wait_min + 1):
+            time.sleep(60)
+            # 단일 종목으로 rate limit 해제 여부 확인
+            try:
+                _test = yf.Ticker("AAPL").info
+                if _test and _test.get("symbol"):
+                    logger.info("rate limit 해제 확인 (%d분 후) — 재시도 시작", attempt)
+                    fundamentals = fetch_fundamentals(tickers)
+                    if not fundamentals.empty:
+                        break
+                    logger.warning("재시도 실패 — 계속 대기...")
+                else:
+                    logger.info("rate limit 아직 유지 중... (%d/%d분)", attempt, max_wait_min)
+            except Exception:
+                logger.info("rate limit 아직 유지 중... (%d/%d분)", attempt, max_wait_min)
+
+        if fundamentals.empty:
+            logger.error("재무 데이터 수집 실패 — %d분 대기 후에도 rate limit 미해제. 파이프라인 중단.", max_wait_min)
+            return
 
     # 5) 팩터 계산
     factor_df = calculate_factors(fundamentals, close, spy, volume)
