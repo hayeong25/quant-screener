@@ -410,10 +410,10 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
 
     if fundamentals.empty:
         logger.warning("재무 데이터 0건 — yfinance rate limit 감지. 1분 간격으로 해제 대기 시작...")
-        max_wait_min = 30  # 최대 30분 대기
-        for attempt in range(1, max_wait_min + 1):
+        attempt = 0
+        while fundamentals.empty:
+            attempt += 1
             time.sleep(60)
-            # 단일 종목으로 rate limit 해제 여부 확인
             try:
                 _test = yf.Ticker("AAPL").info
                 if _test and _test.get("symbol"):
@@ -423,13 +423,9 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
                         break
                     logger.warning("재시도 실패 — 계속 대기...")
                 else:
-                    logger.info("rate limit 아직 유지 중... (%d/%d분)", attempt, max_wait_min)
+                    logger.info("rate limit 아직 유지 중... (%d분 경과)", attempt)
             except Exception:
-                logger.info("rate limit 아직 유지 중... (%d/%d분)", attempt, max_wait_min)
-
-        if fundamentals.empty:
-            logger.error("재무 데이터 수집 실패 — %d분 대기 후에도 rate limit 미해제. 파이프라인 중단.", max_wait_min)
-            return
+                logger.info("rate limit 아직 유지 중... (%d분 경과)", attempt)
 
     # 5) 팩터 계산
     factor_df = calculate_factors(fundamentals, close, spy, volume)
