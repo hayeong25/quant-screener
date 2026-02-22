@@ -184,7 +184,7 @@ def analyze_trend_quality(prices: pd.DataFrame) -> pd.DataFrame:
         ss_res = np.sum((y_c - y_pred) ** 2)
         ss_tot = np.sum((y_c - np.mean(y_c)) ** 2)
         r_squared = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0
-        trend_return = (slope * 252 / y_c[0]) * 100
+        trend_return = (slope * 252 / y_c[0]) * 100 if abs(y_c[0]) > 1e-10 else 0.0
 
         daily_ret = ts_1y.pct_change().dropna()
         if len(daily_ret) < 10 or abs(daily_ret.mean()) < 1e-10:

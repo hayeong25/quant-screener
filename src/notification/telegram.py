@@ -397,7 +397,8 @@ def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
         _ma20_raw = ts.rolling(20).mean().iloc[-1]
         ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
         pct_from_ma20 = (current / ma20 - 1) * 100
-        recent_trend = (current / float(ts.iloc[-5]) - 1) * 100
+        _base_5d = float(ts.iloc[-5]) if len(ts) >= 5 and pd.notna(ts.iloc[-5]) and abs(float(ts.iloc[-5])) > 1e-10 else current
+        recent_trend = (current / _base_5d - 1) * 100
         avg_1w = float(ts.iloc[-5:].mean())
         pct_from_1w = (current / avg_1w - 1) * 100
 
@@ -439,7 +440,7 @@ def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
     return score
 
 
-def _fetch_holdings_alerts() -> tuple[list[str], list[str]]:
+def _fetch_holdings_alerts(market: str = "US") -> tuple[list[str], list[str]]:
     """보유 종목 평가 → (적극 추가 매수 목록, 손절 검토 목록)."""
     import yfinance as yf
 
@@ -447,8 +448,9 @@ def _fetch_holdings_alerts() -> tuple[list[str], list[str]]:
     if not holdings_path.exists():
         return [], []
 
+    _key = "holdings_kr" if market == "KR" else "holdings"
     with open(holdings_path, encoding="utf-8") as f:
-        holdings = yaml.safe_load(f).get("holdings", [])
+        holdings = yaml.safe_load(f).get(_key, [])
     if not holdings:
         return [], []
 
@@ -460,11 +462,14 @@ def _fetch_holdings_alerts() -> tuple[list[str], list[str]]:
     except Exception:
         return [], []
 
-    # 환율
-    try:
-        fx = float(yf.Ticker("USDKRW=X").history(period="1d")["Close"].iloc[-1])
-    except Exception:
-        fx = 1400.0
+    # 환율 (KR 시장은 환율 변환 불필요)
+    if market == "KR":
+        fx = 1.0
+    else:
+        try:
+            fx = float(yf.Ticker("USDKRW=X").history(period="1d")["Close"].iloc[-1])
+        except Exception:
+            fx = 1400.0
 
     aggressive_buy = []  # score >= 5
     stop_loss = []       # score <= -3
@@ -473,7 +478,7 @@ def _fetch_holdings_alerts() -> tuple[list[str], list[str]]:
         tk = h["ticker"]
         nm = h["name"]
         shares = h["shares"]
-        cost_krw = h["cost_krw"]
+        cost_krw = h.get("cost_krw", 0)
 
         if tk not in prices.columns:
             continue
@@ -482,7 +487,7 @@ def _fetch_holdings_alerts() -> tuple[list[str], list[str]]:
             continue
 
         current = float(ts.iloc[-1])
-        cost_per_share = cost_krw / shares / fx
+        cost_per_share = cost_krw / shares / fx if shares > 0 and fx > 0 else current
         pnl_pct = (current / cost_per_share - 1) * 100
 
         try:
@@ -606,10 +611,10 @@ def send_screening_alert(market: str = "US") -> bool:
     else:
         lines.append("해당 종목 없음")
 
-    # 보유 종목 알림 (US 시장만)
-    if market == "US":
-        logger.info("보유 종목 평가 중...")
-        agg_buy, stop = _fetch_holdings_alerts()
+    # 보유 종목 알림
+    logger.info("보유 종목 평가 중...")
+    agg_buy, stop = _fetch_holdings_alerts(market)
+    if agg_buy or stop:
 
         lines.append("")
         lines.append("🟢 <b>3-1. 보유 종목</b> (적극 추가 매수)")

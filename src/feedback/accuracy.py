@@ -90,6 +90,8 @@ def evaluate_accuracy(
         if spy_rec_dates.empty:
             continue
         spy_at_rec = float(spy_valid.loc[spy_rec_dates[-1]])
+        if spy_at_rec <= 0:
+            continue
 
         for horizon in HORIZONS:
             key = (rec_date_str, ticker, horizon)

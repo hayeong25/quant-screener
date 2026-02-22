@@ -28,7 +28,7 @@ class Normalizer:
         """Z-스코어 정규화 = (값 - 평균) / 표준편차."""
         mean = series.mean()
         std = series.std()
-        if std == 0 or pd.isna(std):
+        if pd.isna(std) or abs(std) < 1e-10:
             return pd.Series(0.0, index=series.index)
         return (series - mean) / std
 
@@ -42,7 +42,7 @@ class Normalizer:
         """Min-Max 스케일링 (0~1)."""
         min_val = series.min()
         max_val = series.max()
-        if max_val == min_val:
+        if pd.isna(max_val) or pd.isna(min_val) or abs(max_val - min_val) < 1e-10:
             return pd.Series(0.5, index=series.index)
         return (series - min_val) / (max_val - min_val)
 

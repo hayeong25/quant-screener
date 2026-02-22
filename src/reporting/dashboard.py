@@ -233,11 +233,14 @@ def load_dividend_etfs() -> pd.DataFrame:
         delta = ts.diff()
         gain = delta.where(delta > 0, 0.0).rolling(14).mean()
         loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-        rs = gain.iloc[-1] / loss_s.iloc[-1] if loss_s.iloc[-1] != 0 else 100
+        _gv = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
+        _lv = float(loss_s.iloc[-1]) if pd.notna(loss_s.iloc[-1]) else 0.0
+        rs = _gv / _lv if _lv != 0 else 100
         rsi = 100 - (100 / (1 + rs))
 
         # 20일 이평선
-        ma20 = float(ts.rolling(20).mean().iloc[-1])
+        _ma20_raw = ts.rolling(20).mean().iloc[-1]
+        ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
 
         # 매수 타이밍
         timing_score = 0
@@ -397,9 +400,12 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         delta = ts.diff()
         gain = delta.where(delta > 0, 0.0).rolling(14).mean()
         loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-        rs = gain.iloc[-1] / loss_s.iloc[-1] if loss_s.iloc[-1] != 0 else 100
+        _gv = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
+        _lv = float(loss_s.iloc[-1]) if pd.notna(loss_s.iloc[-1]) else 0.0
+        rs = _gv / _lv if _lv != 0 else 100
         rsi = 100 - (100 / (1 + rs))
-        ma20 = float(ts.rolling(20).mean().iloc[-1])
+        _ma20_raw = ts.rolling(20).mean().iloc[-1]
+        ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
 
         timing_score = 0
         if rsi <= 35:
