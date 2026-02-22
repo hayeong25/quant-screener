@@ -562,7 +562,7 @@ for ticker in top30_tickers:
     row_dict = {"분야": row_dict.pop("분야"), **row_dict}
     rows.append(row_dict)
 
-display_df = pd.DataFrame(rows, index=top30_tickers)
+display_df = pd.DataFrame(rows)
 
 # 상승 가능성 높은 순 → 매수 타이밍 좋은 순 정렬
 _upside_order = {"매우 높음": 0, "높음": 1, "보통": 2, "낮음": 3, "매우 낮음": 4}
@@ -589,7 +589,7 @@ st.subheader("배당 ETF")
 
 div_etf_df = load_korean_dividend_etfs() if _market_code == "KR" else load_dividend_etfs()
 if not div_etf_df.empty:
-    st.dataframe(div_etf_df, use_container_width=True, height=550)
+    st.dataframe(div_etf_df.reset_index(drop=True), use_container_width=True, height=550)
     st.markdown(
         """<small>
 <b>배당수익률</b> — 최근 12개월 기준 연간 배당금 / 현재가. 높을수록 배당 수입이 큼.<br>
