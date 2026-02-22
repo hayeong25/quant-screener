@@ -450,7 +450,7 @@ def _fetch_holdings_alerts(market: str = "US") -> tuple[list[str], list[str]]:
 
     _key = "holdings_kr" if market == "KR" else "holdings"
     with open(holdings_path, encoding="utf-8") as f:
-        holdings = yaml.safe_load(f).get(_key, [])
+        holdings = (yaml.safe_load(f) or {}).get(_key, [])
     if not holdings:
         return [], []
 
@@ -487,7 +487,7 @@ def _fetch_holdings_alerts(market: str = "US") -> tuple[list[str], list[str]]:
             continue
 
         current = float(ts.iloc[-1])
-        cost_per_share = cost_krw / shares / fx if shares > 0 and fx > 0 else current
+        cost_per_share = cost_krw / shares / fx if shares > 0 and fx > 0 and cost_krw > 0 else current
         pnl_pct = (current / cost_per_share - 1) * 100
 
         try:

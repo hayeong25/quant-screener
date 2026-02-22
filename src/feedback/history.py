@@ -190,7 +190,7 @@ def save_recommendations(
     holdings_path = output_dir.parent / "config" / "my_holdings.yaml"
     if holdings_path.exists():
         with open(holdings_path, encoding="utf-8") as f:
-            holdings = yaml.safe_load(f).get(_holdings_key, [])
+            holdings = (yaml.safe_load(f) or {}).get(_holdings_key, [])
 
         for h in holdings:
             ticker = h["ticker"]

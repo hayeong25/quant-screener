@@ -692,13 +692,17 @@ def _recommend_qty(ts, ticker):
         delta = ts.diff()
         gain = delta.where(delta > 0, 0.0).rolling(14).mean()
         loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-        rs = float(gain.iloc[-1]) / float(loss_s.iloc[-1]) if float(loss_s.iloc[-1]) != 0 else 100
+        _gv = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
+        _lv = float(loss_s.iloc[-1]) if pd.notna(loss_s.iloc[-1]) else 0.0
+        rs = _gv / _lv if _lv != 0 else 100
         rsi = 100 - (100 / (1 + rs))
-        ma20 = float(ts.rolling(20).mean().iloc[-1])
-        pct_from_ma20 = (current / ma20 - 1) * 100
-        recent_trend = (current / float(ts.iloc[-5]) - 1) * 100
-        avg_1w = float(ts.iloc[-5:].mean())
-        pct_from_1w = (current / avg_1w - 1) * 100
+        _ma20_raw = ts.rolling(20).mean().iloc[-1]
+        ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
+        pct_from_ma20 = (current / ma20 - 1) * 100 if ma20 > 1e-10 else 0
+        _base_5d = float(ts.iloc[-5]) if len(ts) >= 5 and pd.notna(ts.iloc[-5]) and abs(float(ts.iloc[-5])) > 1e-10 else current
+        recent_trend = (current / _base_5d - 1) * 100
+        avg_1w = float(ts.iloc[-5:].mean()) if len(ts) >= 5 else current
+        pct_from_1w = (current / avg_1w - 1) * 100 if avg_1w > 1e-10 else 0
 
         if rsi <= 30:
             score += 2
@@ -960,14 +964,18 @@ if my_holdings:
             delta = ts.diff()
             gain = delta.where(delta > 0, 0.0).rolling(14).mean()
             loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-            rs = float(gain.iloc[-1]) / float(loss_s.iloc[-1]) if float(loss_s.iloc[-1]) != 0 else 100
+            _gv = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
+            _lv = float(loss_s.iloc[-1]) if pd.notna(loss_s.iloc[-1]) else 0.0
+            rs = _gv / _lv if _lv != 0 else 100
             rsi = 100 - (100 / (1 + rs))
 
-            ma20 = float(ts.rolling(20).mean().iloc[-1])
-            pct_from_ma20 = (current / ma20 - 1) * 100
-            recent_trend = (current / float(ts.iloc[-5]) - 1) * 100
-            avg_1w = float(ts.iloc[-5:].mean())
-            pct_from_1w = (current / avg_1w - 1) * 100
+            _ma20_raw = ts.rolling(20).mean().iloc[-1]
+            ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
+            pct_from_ma20 = (current / ma20 - 1) * 100 if ma20 > 1e-10 else 0
+            _base_5d = float(ts.iloc[-5]) if len(ts) >= 5 and pd.notna(ts.iloc[-5]) and abs(float(ts.iloc[-5])) > 1e-10 else current
+            recent_trend = (current / _base_5d - 1) * 100
+            avg_1w = float(ts.iloc[-5:].mean()) if len(ts) >= 5 else current
+            pct_from_1w = (current / avg_1w - 1) * 100 if avg_1w > 1e-10 else 0
 
             if rsi <= 30:
                 score += 2
