@@ -311,9 +311,30 @@ def _fill_kr_valuation(
     filled_pe = 0
     filled_pb = 0
     batch_size = 80
+    _consecutive_empty = 0  # rate limit 감지용
     for i in range(0, len(valid_kr), batch_size):
         batch = valid_kr[i:i + batch_size]
-        ticker_objs = yf.Tickers(" ".join(batch))
+
+        # rate limit 대기: 연속 빈 응답 시 1분 간격 재시도
+        while True:
+            ticker_objs = yf.Tickers(" ".join(batch))
+            _batch_ok = False
+            for _tk in batch[:3]:  # 앞 3종목으로 응답 확인
+                try:
+                    _info = ticker_objs.tickers[_tk].info
+                    if _info and _info.get("symbol"):
+                        _batch_ok = True
+                        break
+                except Exception:
+                    pass
+            if _batch_ok:
+                _consecutive_empty = 0
+                break
+            _consecutive_empty += 1
+            logger.warning("KR 밸류에이션 배치 빈 응답 — rate limit 대기 (%d분 경과)", _consecutive_empty)
+            time.sleep(60)
+            ticker_objs = yf.Tickers(" ".join(batch))
+
         for tk in batch:
             try:
                 info = ticker_objs.tickers[tk].info
@@ -352,7 +373,7 @@ def _fill_kr_valuation(
                         factor_df.loc[tk, "pb_ratio"] = float(price / bv_per_share)
                         filled_pb += 1
 
-        time.sleep(0.2)
+        time.sleep(1.0)
 
     logger.info("KR 밸류에이션 보완 완료: PE %d건, PB %d건 채움", filled_pe, filled_pb)
 
