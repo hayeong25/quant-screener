@@ -1161,7 +1161,6 @@ if _accuracy_path.exists():
                 f"그 중 **{_beat_rate:.0f}%** {_benchmark_name}보다 우수"
             )
         if not _has_data:
-        else:
             st.info("적중률 데이터 축적 중...")
     else:
         st.info("적중률 데이터 축적 중...")
