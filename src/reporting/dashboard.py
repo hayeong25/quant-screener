@@ -1119,8 +1119,8 @@ if my_holdings:
 
 st.markdown("---")
 
-# ── 추천 정확도 ──
-st.subheader("추천 정확도")
+# ── 적중률 ──
+st.subheader("적중률")
 
 _accuracy_path = ROOT / "output" / "feedback" / f"accuracy_report_{_market_code}.csv"
 _weights_path = ROOT / "output" / "feedback" / f"weight_adjustments_{_market_code}.json"
@@ -1153,11 +1153,8 @@ if _accuracy_path.exists():
                 continue
             _horizon_metrics.append({
                 "기간": f"{h}일",
-                "평가 건수": len(hdata),
-                "양수 수익률": f"{hdata['was_positive'].mean() * 100:.1f}%",
-                f"벤치마크({'KOSPI' if _market_code == 'KR' else 'SPY'}) 초과": f"{hdata['beat_benchmark'].mean() * 100:.1f}%",
-                "평균 수익률": f"{hdata['return_pct'].mean():+.2f}%",
-                "평균 초과수익률": f"{hdata['excess_return_pct'].mean():+.2f}%",
+                "적중률 (양수 수익)": f"{hdata['was_positive'].mean() * 100:.1f}%",
+                f"적중률 ({'KOSPI' if _market_code == 'KR' else 'SPY'} 초과)": f"{hdata['beat_benchmark'].mean() * 100:.1f}%",
             })
 
         if _horizon_metrics:
