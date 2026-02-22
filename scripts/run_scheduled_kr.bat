@@ -1,0 +1,28 @@
+@echo off
+REM Quant Screener - KR Scheduled Task Runner
+REM Windows Task Scheduler에서 08:00 (KRX 개장 전)에 실행
+REM Usage: run_scheduled_kr.bat [--force]
+
+set WORKDIR=C:\workspace\[Project] Quant Screener
+set PYTHON=C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe
+
+cd /d "%WORKDIR%"
+
+if not exist output mkdir output
+
+REM Skip if meta_KR.json was modified within last 2 hours
+if "%1"=="--force" goto run
+%PYTHON% -c "import time;from pathlib import Path;m=Path('output/meta_KR.json');exit(0 if not m.exists() or time.time()-m.stat().st_mtime>7200 else 1)" 2>nul
+if errorlevel 1 (
+    echo [%date% %time%] SKIP - KR ran within 2h >> output\scheduled_skip.log
+    exit /b 0
+)
+
+:run
+set LOG=output\scheduled_run_KR.log
+
+echo. >> "%LOG%"
+echo [%date% %time%] === KR START === >> "%LOG%" 2>&1
+%PYTHON% scripts\auto_screener.py --market KR --once >> "%LOG%" 2>&1
+set EC=%errorlevel%
+echo [%date% %time%] === KR END (exitcode=%EC%) === >> "%LOG%" 2>&1

@@ -390,9 +390,12 @@ def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
         delta = ts.diff()
         gain = delta.where(delta > 0, 0.0).rolling(14).mean()
         loss_s = (-delta.where(delta < 0, 0.0)).rolling(14).mean()
-        rs = float(gain.iloc[-1]) / float(loss_s.iloc[-1]) if float(loss_s.iloc[-1]) != 0 else 100
+        _gv = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
+        _lv = float(loss_s.iloc[-1]) if pd.notna(loss_s.iloc[-1]) else 0.0
+        rs = _gv / _lv if _lv != 0 else 100
         rsi = 100 - (100 / (1 + rs))
-        ma20 = float(ts.rolling(20).mean().iloc[-1])
+        _ma20_raw = ts.rolling(20).mean().iloc[-1]
+        ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
         pct_from_ma20 = (current / ma20 - 1) * 100
         recent_trend = (current / float(ts.iloc[-5]) - 1) * 100
         avg_1w = float(ts.iloc[-5:].mean())

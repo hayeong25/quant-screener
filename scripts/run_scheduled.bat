@@ -1,6 +1,7 @@
 @echo off
-REM Quant Screener - Scheduled Task Runner
-REM Triggers: Daily 09:00, 20:00 + PC Logon (skip if ran within 2h)
+REM Quant Screener - US Scheduled Task Runner
+REM Windows Task Scheduler에서 09:00, 20:00에 실행
+REM Usage: run_scheduled.bat [--force]
 
 set WORKDIR=C:\workspace\[Project] Quant Screener
 set PYTHON=C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe
@@ -9,17 +10,19 @@ cd /d "%WORKDIR%"
 
 if not exist output mkdir output
 
-REM Skip if meta.json was modified within last 2 hours
-%PYTHON% -c "import time;from pathlib import Path;m=Path('output/meta.json');exit(0 if not m.exists() or time.time()-m.stat().st_mtime>7200 else 1)" 2>nul
+REM Skip if meta_US.json was modified within last 2 hours (--force로 무시 가능)
+if "%1"=="--force" goto run
+%PYTHON% -c "import time;from pathlib import Path;m=Path('output/meta_US.json');exit(0 if not m.exists() or time.time()-m.stat().st_mtime>7200 else 1)" 2>nul
 if errorlevel 1 (
-    echo [%date% %time%] SKIP >> output\scheduled_skip.log
+    echo [%date% %time%] SKIP - US ran within 2h >> output\scheduled_skip.log
     exit /b 0
 )
 
-set LOG=output\scheduled_run.log
+:run
+set LOG=output\scheduled_run_US.log
 
 echo. >> "%LOG%"
-echo [%date% %time%] === START === >> "%LOG%" 2>&1
-%PYTHON% scripts\auto_screener.py --once >> "%LOG%" 2>&1
+echo [%date% %time%] === US START === >> "%LOG%" 2>&1
+%PYTHON% scripts\auto_screener.py --market US --once >> "%LOG%" 2>&1
 set EC=%errorlevel%
-echo [%date% %time%] === END (exitcode=%EC%) === >> "%LOG%" 2>&1
+echo [%date% %time%] === US END (exitcode=%EC%) === >> "%LOG%" 2>&1

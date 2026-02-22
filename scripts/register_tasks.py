@@ -1,0 +1,74 @@
+"""Windows Task Scheduler에 Quant Screener 작업을 등록한다.
+
+관리자 권한으로 실행 필요:
+  python scripts/register_tasks.py
+"""
+
+import subprocess
+import sys
+
+
+TASKS = [
+    {
+        "name": "QuantScreener_US_AM",
+        "desc": "US 스크리닝 (오전 9시)",
+        "tr": r'"C:\workspace\[Project] Quant Screener\scripts\run_scheduled.bat"',
+        "sc": "daily",
+        "st": "09:00",
+    },
+    {
+        "name": "QuantScreener_US_PM",
+        "desc": "US 스크리닝 (오후 8시)",
+        "tr": r'"C:\workspace\[Project] Quant Screener\scripts\run_scheduled.bat"',
+        "sc": "daily",
+        "st": "20:00",
+    },
+    {
+        "name": "QuantScreener_KR",
+        "desc": "KR 스크리닝 (오전 8시)",
+        "tr": r'"C:\workspace\[Project] Quant Screener\scripts\run_scheduled_kr.bat"',
+        "sc": "daily",
+        "st": "08:00",
+    },
+    {
+        "name": "QuantScreener_KR_Hourly",
+        "desc": "KR 장중 1시간 알림 (로그온 시)",
+        "tr": r'"C:\workspace\[Project] Quant Screener\scripts\run_kr_hourly.bat"',
+        "sc": "onlogon",
+        "st": None,
+    },
+]
+
+
+def register():
+    for task in TASKS:
+        cmd = [
+            "schtasks", "/create",
+            "/tn", task["name"],
+            "/tr", task["tr"],
+            "/sc", task["sc"],
+            "/f",
+        ]
+        if task["st"]:
+            cmd.extend(["/st", task["st"]])
+
+        print(f"등록 중: {task['name']} — {task['desc']}")
+        result = subprocess.run(cmd, capture_output=True, text=True, shell=True)
+        if result.returncode == 0:
+            print(f"  ✓ 성공")
+        else:
+            err = result.stderr.strip() or result.stdout.strip()
+            print(f"  ✗ 실패: {err}")
+
+    print("\n=== 등록 상태 확인 ===")
+    for task in TASKS:
+        result = subprocess.run(
+            ["schtasks", "/query", "/tn", task["name"]],
+            capture_output=True, text=True, shell=True,
+        )
+        status = "등록됨" if result.returncode == 0 else "미등록"
+        print(f"  {task['name']}: {status}")
+
+
+if __name__ == "__main__":
+    register()
