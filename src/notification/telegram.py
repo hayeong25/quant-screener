@@ -584,7 +584,7 @@ def send_screening_alert(market: str = "US") -> bool:
         if timing == "지금 매수"
     ]
 
-    market_label = "KR" if market == "KR" else ""
+    market_label = market
     lines = [
         f"📊 <b>Quant Screener {market_label}</b>  ({updated})",
         "",
