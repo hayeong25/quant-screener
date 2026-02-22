@@ -1146,47 +1146,21 @@ if _accuracy_path.exists():
         # 적중률 요약
         _acc_top30 = _acc_df[_acc_df["source"] == "top30"]
 
-        _horizon_metrics = []
+        _benchmark_name = "KOSPI" if _market_code == "KR" else "SPY"
+        _has_data = False
         for h in [1, 3, 5, 7, 14, 30]:
             hdata = _acc_top30[_acc_top30["horizon_days"] == h]
             if hdata.empty:
                 continue
-            _horizon_metrics.append({
-                "기간": f"{h}일",
-                "적중률 (양수 수익)": f"{hdata['was_positive'].mean() * 100:.1f}%",
-                f"적중률 ({'KOSPI' if _market_code == 'KR' else 'SPY'} 초과)": f"{hdata['beat_benchmark'].mean() * 100:.1f}%",
-            })
-
-        if _horizon_metrics:
-            st.dataframe(
-                pd.DataFrame(_horizon_metrics).set_index("기간"),
-                use_container_width=True,
+            _has_data = True
+            _pos_rate = hdata["was_positive"].mean() * 100
+            _beat_rate = hdata["beat_benchmark"].mean() * 100
+            st.markdown(
+                f"**{h}일 후** &nbsp;&nbsp; "
+                f"추천 종목 **{_pos_rate:.0f}%** 상승 &nbsp;|&nbsp; "
+                f"그 중 **{_beat_rate:.0f}%** {_benchmark_name}보다 우수"
             )
-
-            # 카테고리별 기여도 (14일 기준)
-            _acc_14 = _acc_top30[_acc_top30["horizon_days"] == 14]
-            if len(_acc_14) >= 10:
-                _cat_cols = ["score_risk", "score_quality", "score_value",
-                             "score_momentum", "score_growth"]
-                _cat_names_kr = {
-                    "score_risk": "리스크", "score_quality": "퀄리티",
-                    "score_value": "밸류", "score_momentum": "모멘텀",
-                    "score_growth": "성장",
-                }
-                _corr_data = []
-                for col in _cat_cols:
-                    if col in _acc_14.columns:
-                        corr = _acc_14[col].corr(_acc_14["excess_return_pct"])
-                        _corr_data.append({
-                            "카테고리": _cat_names_kr.get(col, col),
-                            "초과수익률 상관계수": f"{corr:+.3f}" if pd.notna(corr) else "-",
-                        })
-                if _corr_data:
-                    st.caption("카테고리별 초과수익률 기여도 (14일, 상관계수)")
-                    st.dataframe(
-                        pd.DataFrame(_corr_data).set_index("카테고리"),
-                        use_container_width=True,
-                    )
+        if not _has_data:
         else:
             st.info("적중률 데이터 축적 중...")
     else:
