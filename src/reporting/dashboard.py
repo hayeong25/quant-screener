@@ -1146,21 +1146,40 @@ if _accuracy_path.exists():
         # 적중률 요약
         _acc_top30 = _acc_df[_acc_df["source"] == "top30"]
 
-        _benchmark_name = "KOSPI" if _market_code == "KR" else "SPY"
         _has_data = False
+        _horizon_cards = []
         for h in [1, 3, 5, 7, 14, 30]:
             hdata = _acc_top30[_acc_top30["horizon_days"] == h]
             if hdata.empty:
                 continue
             _has_data = True
             _pos_rate = hdata["was_positive"].mean() * 100
-            _beat_rate = hdata["beat_benchmark"].mean() * 100
-            st.markdown(
-                f"**{h}일 후** &nbsp;&nbsp; "
-                f"추천 종목 **{_pos_rate:.0f}%** 상승 &nbsp;|&nbsp; "
-                f"그 중 **{_beat_rate:.0f}%** {_benchmark_name}보다 우수"
-            )
-        if not _has_data:
+            _avg_ret = hdata["return_pct"].mean()
+            _avg_up = hdata.loc[hdata["return_pct"] > 0, "return_pct"].mean() if (hdata["return_pct"] > 0).any() else 0
+            _avg_down = hdata.loc[hdata["return_pct"] <= 0, "return_pct"].mean() if (hdata["return_pct"] <= 0).any() else 0
+            _horizon_cards.append((h, _pos_rate, _avg_ret, _avg_up, _avg_down, len(hdata)))
+
+        if _has_data:
+            # 카드형 레이아웃
+            _cols = st.columns(len(_horizon_cards))
+            for _col, (h, pos, avg, avg_up, avg_down, cnt) in zip(_cols, _horizon_cards):
+                _emoji = "🟢" if pos >= 60 else "🟡" if pos >= 45 else "🔴"
+                _ret_color = "green" if avg >= 0 else "red"
+                _col.markdown(
+                    f"<div style='text-align:center; padding:12px; "
+                    f"border-radius:12px; border:1px solid #333; background:#1a1a2e;'>"
+                    f"<div style='font-size:13px; color:#888;'>{h}일 후</div>"
+                    f"<div style='font-size:32px; font-weight:bold; margin:4px 0;'>{_emoji} {pos:.0f}%</div>"
+                    f"<div style='font-size:12px; color:#888;'>적중률 ({cnt}건)</div>"
+                    f"<div style='margin-top:8px; font-size:14px; color:{_ret_color};'>"
+                    f"평균 {avg:+.2f}%</div>"
+                    f"<div style='font-size:11px; color:#666; margin-top:4px;'>"
+                    f"상승 평균 <span style=\"color:#4caf50\">{avg_up:+.2f}%</span>"
+                    f" · 하락 평균 <span style=\"color:#f44336\">{avg_down:+.2f}%</span></div>"
+                    f"</div>",
+                    unsafe_allow_html=True,
+                )
+        else:
             st.info("적중률 데이터 축적 중...")
     else:
         st.info("적중률 데이터 축적 중...")
