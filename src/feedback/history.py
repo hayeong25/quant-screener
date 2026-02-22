@@ -43,9 +43,10 @@ def _compute_timing(ts: pd.Series) -> tuple[str, int, float, float]:
     ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
     pct_from_ma20 = (current / ma20 - 1) * 100
 
-    recent_trend = (current / float(ts.iloc[-min(5, len(ts))]) - 1) * 100
+    _base_recent = float(ts.iloc[-min(5, len(ts))])
+    recent_trend = (current / _base_recent - 1) * 100 if abs(_base_recent) > 1e-10 else 0.0
     avg_1w = float(ts.iloc[-5:].mean()) if len(ts) >= 5 else current
-    pct_from_1w = (current / avg_1w - 1) * 100
+    pct_from_1w = (current / avg_1w - 1) * 100 if abs(avg_1w) > 1e-10 else 0.0
 
     score = 0
     if rsi <= 30:

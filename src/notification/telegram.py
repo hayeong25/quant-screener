@@ -114,11 +114,12 @@ def _buy_timing_label(ts) -> str:
     pct_ma20 = (current / ma20 - 1) * 100 if ma20 != 0 else 0.0
 
     # 최근 5일 추세
-    recent = (current / float(ts.iloc[-min(5, len(ts))]) - 1) * 100
+    _base_recent = float(ts.iloc[-min(5, len(ts))])
+    recent = (current / _base_recent - 1) * 100 if abs(_base_recent) > 1e-10 else 0.0
 
     # 1주 평균 대비
     avg_1w = float(ts.iloc[-5:].mean()) if len(ts) >= 5 else current
-    pct_1w = (current / avg_1w - 1) * 100
+    pct_1w = (current / avg_1w - 1) * 100 if abs(avg_1w) > 1e-10 else 0.0
 
     score = 0
     if rsi <= 30:
@@ -396,11 +397,11 @@ def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
         rsi = 100 - (100 / (1 + rs))
         _ma20_raw = ts.rolling(20).mean().iloc[-1]
         ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
-        pct_from_ma20 = (current / ma20 - 1) * 100
+        pct_from_ma20 = (current / ma20 - 1) * 100 if abs(ma20) > 1e-10 else 0.0
         _base_5d = float(ts.iloc[-5]) if len(ts) >= 5 and pd.notna(ts.iloc[-5]) and abs(float(ts.iloc[-5])) > 1e-10 else current
         recent_trend = (current / _base_5d - 1) * 100
         avg_1w = float(ts.iloc[-5:].mean())
-        pct_from_1w = (current / avg_1w - 1) * 100
+        pct_from_1w = (current / avg_1w - 1) * 100 if abs(avg_1w) > 1e-10 else 0.0
 
         if rsi <= 30:
             score += 2
@@ -421,7 +422,7 @@ def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
         if pct_from_1w < -2:
             score += 1
         high_3m = float(ts.max())
-        from_high = (current / high_3m - 1) * 100
+        from_high = (current / high_3m - 1) * 100 if abs(high_3m) > 1e-10 else 0.0
         if from_high < -25:
             score -= 2
         elif from_high < -15:

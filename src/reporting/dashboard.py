@@ -1147,7 +1147,7 @@ if _accuracy_path.exists():
         _acc_top30 = _acc_df[_acc_df["source"] == "top30"]
 
         _horizon_metrics = []
-        for h in [7, 14, 30]:
+        for h in [1, 3, 5, 7, 14, 30]:
             hdata = _acc_top30[_acc_top30["horizon_days"] == h]
             if hdata.empty:
                 continue
@@ -1197,7 +1197,7 @@ if _accuracy_path.exists():
 elif _history_path.exists():
     _hist_df = pd.read_csv(_history_path)
     _days = _hist_df["date"].nunique() if not _hist_df.empty else 0
-    st.info(f"데이터 축적 중 ({_days}일 / 최소 7일 후 첫 적중률 표시)")
+    st.info(f"데이터 축적 중 ({_days}일 / 최소 1일 후 첫 적중률 표시)")
 else:
     st.info("다음 스크리너 실행부터 추천 이력이 기록됩니다.")
 

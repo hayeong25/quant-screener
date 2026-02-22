@@ -9,7 +9,7 @@ import pandas as pd
 
 logger = logging.getLogger(__name__)
 
-HORIZONS = [7, 14, 30, 60, 90, 180]
+HORIZONS = [1, 3, 5, 7, 14, 30, 60, 90, 180]
 
 ACCURACY_COLS = [
     "rec_date", "eval_date", "ticker", "source", "horizon_days",
