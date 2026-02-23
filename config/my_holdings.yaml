@@ -6,8 +6,8 @@
 holdings:
   - ticker: "MCY"
     name: "머큐리 제너럴"
-    shares: 2.0
-    cost_krw: 258340
+    shares: 3.0
+    cost_krw: 382305
 
   - ticker: "MRK"
     name: "머크"
@@ -26,8 +26,8 @@ holdings:
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 0.090241
-    cost_krw: 39565
+    shares: 0.112015
+    cost_krw: 49517
 
   - ticker: "GOOG"
     name: "알파벳 C"
@@ -36,13 +36,13 @@ holdings:
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.506002
-    cost_krw: 3074264
+    shares: 8.531983
+    cost_krw: 3084216
 
   - ticker: "INCY"
     name: "인사이트"
-    shares: 1.0
-    cost_krw: 144773
+    shares: 2.0
+    cost_krw: 290338
 
   - ticker: "LLY"
     name: "일라이 릴리"
