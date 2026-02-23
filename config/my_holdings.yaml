@@ -26,13 +26,13 @@ holdings:
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 0.112015
-    cost_krw: 49517
+    shares: 1.112015
+    cost_krw: 505741
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 0.090077
-    cost_krw: 39564
+    shares: 1.111838
+    cost_krw: 505740
 
   - ticker: "AAPL"
     name: "애플"
