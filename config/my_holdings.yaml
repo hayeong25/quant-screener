@@ -16,8 +16,8 @@ holdings:
 
   - ticker: "MLI"
     name: "뮬러 인더스트리스"
-    shares: 4.0
-    cost_krw: 685340
+    shares: 5.0
+    cost_krw: 856503
 
   - ticker: "BRK-B"
     name: "버크셔 해서웨이 B"
@@ -66,8 +66,8 @@ holdings:
 
   - ticker: "AMD"
     name: "AMD"
-    shares: 2.286536
-    cost_krw: 753787
+    shares: 3.286536
+    cost_krw: 1040064
 
   - ticker: "JEPQ"
     name: "JP모건 나스닥 프리미엄 인컴 ETF"
@@ -81,8 +81,8 @@ holdings:
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 0.882324
-    cost_krw: 793345
+    shares: 0.893685
+    cost_krw: 803282
 
   - ticker: "QYLD"
     name: "글로벌엑스 나스닥100 커버드콜 ETF"

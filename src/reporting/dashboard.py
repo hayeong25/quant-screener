@@ -684,8 +684,10 @@ if my_holdings:
         "추가 매수 비추": 4,
         "판단 불가": 5,
     }
-    hold_df["_sort"] = hold_df["추가 매수 추천"].map(_buy_order).fillna(9)
-    hold_df = hold_df.sort_values("_sort").drop(columns=["_sort"])
+    _qty_order = {"5주": 0, "3주": 1, "2주": 2, "1주": 3, "-": 4}
+    hold_df["_s1"] = hold_df["추가 매수 추천"].map(_buy_order).fillna(9)
+    hold_df["_s2"] = hold_df["추천 수량"].map(_qty_order).fillna(9)
+    hold_df = hold_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
 
     # 요약 메트릭
     total_pnl = total_value - total_cost
