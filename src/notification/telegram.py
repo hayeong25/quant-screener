@@ -411,35 +411,43 @@ def send_screening_alert(market: str = "US") -> bool:
     return _split_and_send(msg)
 
 
-def send_kr_hourly_alert() -> bool:
-    """KR 장중 1시간마다 실시간 가격으로 알림을 전송한다.
+def _hourly_alert(market: str) -> bool:
+    """장중 1시간마다 실시간 가격으로 경량 알림을 전송한다.
 
     파이프라인 재실행 없이 기존 스크리닝 결과 + 실시간 가격으로 타이밍 재계산.
+    US/KR 공통 함수.
     """
     import yfinance as yf
     from datetime import datetime
 
     output_dir = PROJECT_ROOT / "output"
 
-    # 기존 KR 스크리닝 결과 로드
-    csvs = sorted(output_dir.glob("screening_KR_*.csv"))
+    # 기존 스크리닝 결과 로드
+    csvs = sorted(output_dir.glob(f"screening_{market}_*.csv"))
     if not csvs:
-        logger.warning("KR 스크리닝 결과 없음 — 장중 알림 건너뜀")
+        logger.warning("%s 스크리닝 결과 없음 — 장중 알림 건너뜀", market)
         return False
 
     screening = pd.read_csv(csvs[-1], index_col=0)
 
-    # 기업명 매핑 (factors 파일에서)
-    factor_csvs = sorted(output_dir.glob("factors_KR_*.csv"))
-    kr_names = {}
-    if factor_csvs:
-        factors = pd.read_csv(factor_csvs[-1], index_col=0)
-        if "company_name" in factors.columns:
-            kr_names = factors["company_name"].to_dict()
+    # 기업명 매핑
+    names_map: dict[str, str] = {}
+    if market == "KR":
+        factor_csvs = sorted(output_dir.glob("factors_KR_*.csv"))
+        if factor_csvs:
+            factors = pd.read_csv(factor_csvs[-1], index_col=0)
+            if "company_name" in factors.columns:
+                names_map = factors["company_name"].to_dict()
+    else:
+        names_path = PROJECT_ROOT / "config" / "korean_names.yaml"
+        if names_path.exists():
+            with open(names_path, encoding="utf-8") as f:
+                names_map = yaml.safe_load(f) or {}
 
     # 상승 가능성 '매우 높음' 필터
     very_high = screening[screening["composite_score"] >= 65]
-    logger.info("[KR 장중] 상승 가능성 '매우 높음': %d종목 → 실시간 타이밍 분석...", len(very_high))
+    logger.info("[%s 장중] 상승 가능성 '매우 높음': %d종목 → 실시간 타이밍 분석...",
+                market, len(very_high))
 
     # 실시간 가격으로 매수 타이밍 재계산
     candidates = very_high.index.tolist()
@@ -456,22 +464,27 @@ def send_kr_hourly_alert() -> bool:
             ts = prices[ticker].dropna()
             timing = _buy_timing_label(ts)
             if timing == "지금 매수":
-                name = kr_names.get(ticker, ticker)
+                name = names_map.get(ticker, ticker)
                 top_filtered.append(name)
         if len(top_filtered) >= 10:
             break
 
     # 배당 ETF 실시간 타이밍
-    logger.info("[KR 장중] 배당 ETF 타이밍 분석...")
-    etf_results = _fetch_kr_etf_timings()
+    logger.info("[%s 장중] 배당 ETF 타이밍 분석...", market)
+    etf_results = _fetch_kr_etf_timings() if market == "KR" else _fetch_etf_timings()
     etf_filtered = [
-        name for name, tk, timing in etf_results
+        name if market == "KR" else f"{name}({tk})"
+        for name, tk, timing in etf_results
         if timing == "지금 매수"
     ]
 
+    # 보유 종목 알림
+    logger.info("[%s 장중] 보유 종목 평가 중...", market)
+    agg_buy, stop = _fetch_holdings_alerts(market)
+
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
     lines = [
-        f"📊 <b>Quant Screener KR</b>  ({now_str})",
+        f"📊 <b>Quant Screener {market}</b> 장중 ({now_str})",
         "",
         f"<b>1. TOP 30</b> (상승 가능성 매우 높음 + 지금 매수)",
     ]
@@ -491,9 +504,36 @@ def send_kr_hourly_alert() -> bool:
     else:
         lines.append("해당 종목 없음")
 
+    if agg_buy or stop:
+        lines.append("")
+        lines.append("🟢 <b>3-1. 보유 종목</b> (적극 추가 매수)")
+        if agg_buy:
+            for k, item in enumerate(agg_buy, 1):
+                lines.append(f"{k}. {item}")
+        else:
+            lines.append("해당 종목 없음")
+
+        lines.append("")
+        lines.append("🔴 <b>3-2. 보유 종목</b> (손절 검토)")
+        if stop:
+            for k, item in enumerate(stop, 1):
+                lines.append(f"{k}. {item}")
+        else:
+            lines.append("해당 종목 없음")
+
     msg = "\n".join(lines)
-    logger.info("[KR 장중] 텔레그램 전송 중... (%d자)", len(msg))
+    logger.info("[%s 장중] 텔레그램 전송 중... (%d자)", market, len(msg))
     return _split_and_send(msg)
+
+
+def send_kr_hourly_alert() -> bool:
+    """KR 장중 경량 알림 (하위 호환)."""
+    return _hourly_alert("KR")
+
+
+def send_us_hourly_alert() -> bool:
+    """US 장중 경량 알림."""
+    return _hourly_alert("US")
 
 
 def send_test_message() -> bool:

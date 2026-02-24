@@ -37,6 +37,13 @@ TASKS = [
         "sc": "onlogon",
         "st": None,
     },
+    {
+        "name": "QuantScreener_US_Hourly",
+        "desc": "US 장중 1시간 알림 (로그온 시)",
+        "tr": r'"C:\workspace\[Project] Quant Screener\scripts\run_us_hourly.bat"',
+        "sc": "onlogon",
+        "st": None,
+    },
 ]
 
 
