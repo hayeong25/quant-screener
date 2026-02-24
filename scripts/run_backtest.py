@@ -37,6 +37,7 @@ import pandas as pd
 import yfinance as yf
 
 from src.backtest import run_walkforward_backtest
+from src.scoring.regime import detect_regime, fetch_vix
 
 logger = logging.getLogger("backtest")
 
@@ -97,7 +98,15 @@ def main():
     elapsed = time.time() - start
     _print_results(result, elapsed)
 
-    # 5. 결과 저장
+    # 5. 시장 레짐 분석
+    logger.info("시장 레짐 분석 중...")
+    vix = fetch_vix(args.period)
+    regime = detect_regime(spy, vix)
+    logger.info("현재 시장 레짐: %s (확신도 %.0f%%)", regime.label, regime.confidence * 100)
+    for k, v in regime.signals.items():
+        logger.info("  %s: %s", k, v)
+
+    # 6. 결과 저장
     output_dir = PROJECT_ROOT / "output" / "backtest"
     output_dir.mkdir(parents=True, exist_ok=True)
     today = pd.Timestamp.now().strftime("%Y%m%d")
@@ -105,6 +114,13 @@ def main():
     result.portfolio_returns.to_csv(output_dir / f"returns_{today}.csv")
     result.period_returns.to_csv(output_dir / f"periods_{today}.csv", index=False)
     result.trades.to_csv(output_dir / f"trades_{today}.csv", index=False)
+
+    # 누적 수익률 저장
+    cum_df = pd.DataFrame({
+        "portfolio": result.cumulative_portfolio,
+        "benchmark": result.cumulative_benchmark,
+    })
+    cum_df.to_csv(output_dir / f"cumulative_{today}.csv")
 
     # 메트릭 저장
     import json
@@ -114,6 +130,16 @@ def main():
              for k, v in result.metrics.items()},
             f, ensure_ascii=False, indent=2,
         )
+
+    # 시장 레짐 저장
+    with open(output_dir / f"regime_{today}.json", "w", encoding="utf-8") as f:
+        json.dump({
+            "regime": regime.regime,
+            "label": regime.label,
+            "confidence": round(regime.confidence, 3),
+            "signals": regime.signals,
+            "adjustments": regime.adjustments,
+        }, f, ensure_ascii=False, indent=2)
 
     logger.info("결과 저장: %s", output_dir)
 

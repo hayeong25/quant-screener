@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+import numpy as np
 import pandas as pd
 import yaml
 
@@ -48,6 +49,59 @@ class PortfolioConstructor:
         else:
             top["weight"] = top["composite_score"] / total_score
         logger.info("점수비례 포트폴리오: %d 종목", len(top))
+        return top[["weight", "composite_score"]]
+
+    def conviction_weight(
+        self,
+        scored_df: pd.DataFrame,
+        prices: pd.DataFrame | None = None,
+    ) -> pd.DataFrame:
+        """확신도 기반 포트폴리오 — composite score와 변동성의 역수로 비중 배분.
+
+        높은 점수 + 낮은 변동성 → 높은 비중 (변동성 조정 확신도)
+
+        Args:
+            scored_df: composite_score, rank 컬럼을 포함하는 DataFrame
+            prices: 일별 종가 (변동성 계산용, None이면 score_weight fallback)
+
+        Returns:
+            ticker, weight, composite_score 컬럼의 DataFrame
+        """
+        top = scored_df.nsmallest(self._top_n, "rank").copy()
+
+        if prices is None or prices.empty:
+            return self.score_weight(scored_df)
+
+        # 각 종목의 연환산 변동성 계산
+        vol_series = pd.Series(dtype=float)
+        for tk in top.index:
+            if tk in prices.columns:
+                ret = prices[tk].pct_change().dropna()
+                if len(ret) >= 20:
+                    vol_series[tk] = float(ret.std() * np.sqrt(252))
+
+        if vol_series.empty:
+            return self.score_weight(scored_df)
+
+        # 변동성의 역수 × composite_score = 확신도 비중
+        vol_series = vol_series.reindex(top.index)
+        median_vol = vol_series.median()
+        vol_series = vol_series.fillna(median_vol).clip(lower=0.05)  # 최소 5% vol
+
+        inv_vol = 1.0 / vol_series
+        conviction = top["composite_score"] * inv_vol
+        conviction = conviction.clip(lower=0)
+
+        total = conviction.sum()
+        if abs(total) < 1e-10:
+            top["weight"] = 1.0 / len(top)
+        else:
+            top["weight"] = conviction / total
+
+        logger.info(
+            "확신도 포트폴리오: %d 종목, max=%.2f%%, min=%.2f%%",
+            len(top), top["weight"].max() * 100, top["weight"].min() * 100,
+        )
         return top[["weight", "composite_score"]]
 
     def apply_constraints(

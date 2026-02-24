@@ -6,10 +6,32 @@ import logging
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 logger = logging.getLogger(__name__)
 
 HORIZONS = [1, 3, 5, 7, 14, 30, 60, 90, 180]
+
+# 거래 비용 로드 (수익률에서 차감)
+_SETTINGS_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "settings.yaml"
+
+
+def _load_transaction_costs(market: str = "US") -> float:
+    """편도 총 거래비용(%) 을 반환한다."""
+    try:
+        with open(_SETTINGS_PATH, encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)
+        tc = cfg.get("transaction_costs", {}).get(market.lower(), {})
+        # 매수 + 매도 왕복 비용
+        commission = tc.get("commission_pct", 0)
+        tax = tc.get("tax_pct", 0)
+        slippage = tc.get("slippage_pct", 0)
+        fx = tc.get("fx_conversion_pct", 0)
+        # 매수: commission + slippage + fx, 매도: commission + tax + slippage
+        round_trip = commission * 2 + tax + slippage * 2 + fx
+        return round_trip
+    except Exception:
+        return 0.0
 
 ACCURACY_COLS = [
     "rec_date", "eval_date", "ticker", "source", "horizon_days",
@@ -116,8 +138,11 @@ def evaluate_accuracy(
             spy_at_eval = float(spy_valid.loc[spy_eval_dates[0]])
 
             return_pct = (price_at_eval - price_at_rec) / price_at_rec * 100
+            # 거래 비용 차감 (매수+매도 왕복)
+            _tc = _load_transaction_costs(market)
+            return_pct_net = return_pct - _tc
             benchmark_return_pct = (spy_at_eval - spy_at_rec) / spy_at_rec * 100
-            excess_return_pct = return_pct - benchmark_return_pct
+            excess_return_pct = return_pct_net - benchmark_return_pct
 
             new_rows.append({
                 "rec_date": rec_date_str,
@@ -127,10 +152,10 @@ def evaluate_accuracy(
                 "horizon_days": horizon,
                 "price_at_rec": round(price_at_rec, 4),
                 "price_at_eval": round(price_at_eval, 4),
-                "return_pct": round(return_pct, 4),
+                "return_pct": round(return_pct_net, 4),
                 "benchmark_return_pct": round(benchmark_return_pct, 4),
                 "excess_return_pct": round(excess_return_pct, 4),
-                "was_positive": return_pct > 0,
+                "was_positive": return_pct_net > 0,
                 "beat_benchmark": excess_return_pct > 0,
                 "composite_score": rec.get("composite_score", 0),
                 "timing_score": rec.get("timing_score", 0),

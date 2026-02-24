@@ -728,48 +728,92 @@ if _market_code == "US":
         if _alt.exists():
             _history_path = _alt
 
+
+def _render_accuracy_cards(acc_data: pd.DataFrame, horizons: list[int]) -> bool:
+    """적중률 카드를 렌더링한다. 데이터가 있으면 True 반환."""
+    cards = []
+    for h in horizons:
+        hdata = acc_data[acc_data["horizon_days"] == h]
+        if hdata.empty:
+            continue
+        pos_rate = hdata["was_positive"].mean() * 100
+        avg_ret = hdata["return_pct"].mean()
+        avg_up = hdata.loc[hdata["return_pct"] > 0, "return_pct"].mean() if (hdata["return_pct"] > 0).any() else 0
+        avg_down = hdata.loc[hdata["return_pct"] <= 0, "return_pct"].mean() if (hdata["return_pct"] <= 0).any() else 0
+        cards.append((h, pos_rate, avg_ret, avg_up, avg_down, len(hdata)))
+    if not cards:
+        return False
+    cols = st.columns(len(cards))
+    for col, (h, pos, avg, avg_up, avg_down, cnt) in zip(cols, cards):
+        emoji = "\U0001f7e2" if pos >= 60 else "\U0001f7e1" if pos >= 45 else "\U0001f534"
+        ret_color = "green" if avg >= 0 else "red"
+        hit_cnt = int(round(cnt * pos / 100))
+        col.markdown(
+            f"<div style='text-align:center; padding:12px; "
+            f"border-radius:12px; border:1px solid #333; background:#1a1a2e;'>"
+            f"<div style='font-size:13px; color:#888;'>{h}일 후</div>"
+            f"<div style='font-size:32px; font-weight:bold; margin:4px 0;'>{emoji} {pos:.0f}%</div>"
+            f"<div style='font-size:12px; color:#888;'>({cnt}건 중 {hit_cnt}건 적중)</div>"
+            f"<div style='margin-top:8px; font-size:14px; color:{ret_color};'>"
+            f"평균 {avg:+.2f}%</div>"
+            f"<div style='font-size:11px; color:#666; margin-top:4px;'>"
+            f"상승 평균 <span style='color:#4caf50'>{avg_up:+.2f}%</span>"
+            f" · 하락 평균 <span style='color:#f44336'>{avg_down:+.2f}%</span></div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+    return True
+
+
 if _accuracy_path.exists():
     _acc_df = pd.read_csv(_accuracy_path)
     if not _acc_df.empty:
-        # 적중률 요약
         _acc_top30 = _acc_df[_acc_df["source"] == "top30"]
+        # 강력 매수: 텔레그램 알림 대상 = composite_score >= 65 (상승 가능성 매우 높음)
+        _acc_strong = (
+            _acc_top30[_acc_top30["composite_score"] >= 65]
+            if "composite_score" in _acc_top30.columns
+            else pd.DataFrame()
+        )
 
-        _has_data = False
-        _horizon_cards = []
-        for h in [1, 3, 5, 7, 14, 30]:
-            hdata = _acc_top30[_acc_top30["horizon_days"] == h]
-            if hdata.empty:
-                continue
-            _has_data = True
-            _pos_rate = hdata["was_positive"].mean() * 100
-            _avg_ret = hdata["return_pct"].mean()
-            _avg_up = hdata.loc[hdata["return_pct"] > 0, "return_pct"].mean() if (hdata["return_pct"] > 0).any() else 0
-            _avg_down = hdata.loc[hdata["return_pct"] <= 0, "return_pct"].mean() if (hdata["return_pct"] <= 0).any() else 0
-            _horizon_cards.append((h, _pos_rate, _avg_ret, _avg_up, _avg_down, len(hdata)))
+        _tab_strong, _tab_all = st.tabs(
+            [f"강력 매수 [{len(_acc_strong['ticker'].unique()) if not _acc_strong.empty else 0}종목]",
+             f"전체 추천 (TOP 30) [{len(_acc_top30['ticker'].unique()) if not _acc_top30.empty else 0}종목]"]
+        )
 
-        if _has_data:
-            # 카드형 레이아웃
-            _cols = st.columns(len(_horizon_cards))
-            for _col, (h, pos, avg, avg_up, avg_down, cnt) in zip(_cols, _horizon_cards):
-                _emoji = "🟢" if pos >= 60 else "🟡" if pos >= 45 else "🔴"
-                _ret_color = "green" if avg >= 0 else "red"
-                _hit_cnt = int(round(cnt * pos / 100))
-                _col.markdown(
-                    f"<div style='text-align:center; padding:12px; "
-                    f"border-radius:12px; border:1px solid #333; background:#1a1a2e;'>"
-                    f"<div style='font-size:13px; color:#888;'>{h}일 후</div>"
-                    f"<div style='font-size:32px; font-weight:bold; margin:4px 0;'>{_emoji} {pos:.0f}%</div>"
-                    f"<div style='font-size:12px; color:#888;'>({cnt}건 중 {_hit_cnt}건 적중)</div>"
-                    f"<div style='margin-top:8px; font-size:14px; color:{_ret_color};'>"
-                    f"평균 {avg:+.2f}%</div>"
-                    f"<div style='font-size:11px; color:#666; margin-top:4px;'>"
-                    f"상승 평균 <span style=\"color:#4caf50\">{avg_up:+.2f}%</span>"
-                    f" · 하락 평균 <span style=\"color:#f44336\">{avg_down:+.2f}%</span></div>"
-                    f"</div>",
-                    unsafe_allow_html=True,
-                )
-        else:
-            st.info("적중률 데이터 축적 중...")
+        # 데이터 성숙도 경고
+        _all_rec_dates = sorted(_acc_top30["rec_date"].unique())
+        _n_days = len(_all_rec_dates)
+        if _n_days < 30:
+            st.warning(
+                f"데이터 {_n_days}일 축적 (최소 30일 이상 권장). "
+                "현재 적중률은 참고용이며, 데이터가 쌓일수록 신뢰도가 높아집니다."
+            )
+        st.caption("수익률은 거래 비용(수수료 + 세금 + 슬리피지 + 환전) 차감 후 순수익률입니다.")
+
+        with _tab_strong:
+            if _acc_strong.empty:
+                st.info("강력 매수 적중률 데이터가 아직 없습니다.")
+            else:
+                _rec_dates = sorted(_acc_strong["rec_date"].unique())
+                st.caption(f"평가 기간: {_rec_dates[0]} ~ {_rec_dates[-1]} ({len(_rec_dates)}일)")
+                if not _render_accuracy_cards(_acc_strong, [7, 14, 30]):
+                    st.info("7일 이상 경과한 데이터가 축적되면 적중률이 표시됩니다.")
+                with st.expander("단기 참고 (1~5일)", expanded=False):
+                    if not _render_accuracy_cards(_acc_strong, [1, 3, 5]):
+                        st.info("단기 적중률 데이터 축적 중...")
+
+        with _tab_all:
+            if _acc_top30.empty:
+                st.info("적중률 데이터 축적 중...")
+            else:
+                _rec_dates_all = sorted(_acc_top30["rec_date"].unique())
+                st.caption(f"평가 기간: {_rec_dates_all[0]} ~ {_rec_dates_all[-1]} ({len(_rec_dates_all)}일)")
+                if not _render_accuracy_cards(_acc_top30, [7, 14, 30]):
+                    st.info("7일 이상 경과한 데이터가 축적되면 적중률이 표시됩니다.")
+                with st.expander("단기 참고 (1~5일)", expanded=False):
+                    if not _render_accuracy_cards(_acc_top30, [1, 3, 5]):
+                        st.info("단기 적중률 데이터 축적 중...")
     else:
         st.info("적중률 데이터 축적 중...")
 elif _history_path.exists():
@@ -802,4 +846,120 @@ if _weights_path.exists():
             pd.DataFrame(_w_rows).set_index("카테고리"),
             use_container_width=True,
         )
+
+st.markdown("---")
+
+# ── 시장 레짐 ──
+_regime_data = _meta.get("regime")
+if _regime_data:
+    st.subheader("시장 레짐")
+    _regime_label = _regime_data.get("label", "알 수 없음")
+    _regime_type = _regime_data.get("regime", "sideways")
+    _regime_conf = _regime_data.get("confidence", 0)
+    _regime_emoji = {"bull": "\U0001f7e2", "bear": "\U0001f534", "sideways": "\U0001f7e1"}.get(_regime_type, "\U0001f7e1")
+
+    _rc1, _rc2 = st.columns([1, 2])
+    with _rc1:
+        st.markdown(
+            f"<div style='text-align:center; padding:20px; border-radius:12px; "
+            f"border:1px solid #333; background:#1a1a2e;'>"
+            f"<div style='font-size:48px;'>{_regime_emoji}</div>"
+            f"<div style='font-size:24px; font-weight:bold; margin:8px 0;'>{_regime_label}</div>"
+            f"<div style='font-size:14px; color:#888;'>확신도 {_regime_conf*100:.0f}%</div>"
+            f"</div>",
+            unsafe_allow_html=True,
+        )
+    with _rc2:
+        _regime_signals = _regime_data.get("signals", {})
+        _sig_rows = [{"시그널": k, "상태": v} for k, v in _regime_signals.items() if k != "종합점수"]
+        if _sig_rows:
+            st.dataframe(pd.DataFrame(_sig_rows).set_index("시그널"), use_container_width=True)
+
+# ── 매도 시그널 (보유 종목) ──
+if my_holdings:
+    st.markdown("---")
+    st.subheader("매도 시그널")
+    try:
+        from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
+        _sell_rows = []
+        for h in my_holdings:
+            _tk = h["ticker"]
+            _cost = h.get("cost_krw", 0) / h.get("shares", 1) if h.get("shares") else 0
+            try:
+                import yfinance as _yf_sell
+                _sell_ts = _yf_sell.download(_tk, period="3mo", auto_adjust=True, progress=False)["Close"]
+                if isinstance(_sell_ts, pd.DataFrame):
+                    _sell_ts = _sell_ts.iloc[:, 0]
+                _sell_ts = _sell_ts.dropna()
+                if len(_sell_ts) < 5:
+                    continue
+                _cur_price = float(_sell_ts.iloc[-1])
+                # KR 시장: cost_krw는 총 투자금, 주당 단가 계산
+                _shares = h.get("shares", 1)
+                _cost_per = h.get("cost_krw", 0) / _shares if _shares > 0 else 0
+                # KR: 원화 단가, US: 달러 단가 — 가격과 동일 단위로 변환
+                if _market_code == "KR":
+                    _cost_per_unit = _cost_per
+                else:
+                    _cost_per_unit = _cost_per / 1400 if _cost_per > 1000 else _cost_per  # 원화→달러 추정
+
+                _sig = compute_sell_signals(_sell_ts, _cost_per_unit)
+                _kr_name = get_korean_name(_tk, h.get("name", _tk))
+                _pnl = (_cur_price / _cost_per_unit - 1) * 100 if _cost_per_unit > 0 else 0
+                _sell_rows.append({
+                    "종목": _kr_name,
+                    "매도 판단": _sig.action,
+                    "긴급도": sell_urgency_label(_sig.urgency),
+                    "수익률": f"{_pnl:+.1f}%",
+                    "사유": " / ".join(_sig.reasons[:3]),
+                })
+            except Exception:
+                continue
+        if _sell_rows:
+            _sell_df = pd.DataFrame(_sell_rows)
+            st.dataframe(_sell_df, use_container_width=True, hide_index=True)
+        else:
+            st.info("매도 시그널 없음")
+    except ImportError:
+        st.info("매도 시그널 모듈 로드 실패")
+
+# ── 백테스트 결과 ──
+_bt_metrics_path = ROOT / "output" / "backtest"
+_bt_files = sorted(_bt_metrics_path.glob("metrics_*.json"), reverse=True) if _bt_metrics_path.exists() else []
+if _bt_files:
+    st.markdown("---")
+    st.subheader("백테스트 성과")
+    with open(_bt_files[0], encoding="utf-8") as _bf:
+        _bt = json.load(_bf)
+
+    _bc1, _bc2, _bc3, _bc4 = st.columns(4)
+    with _bc1:
+        _cagr = _bt.get("cagr", 0) * 100
+        st.metric("CAGR", f"{_cagr:+.2f}%")
+    with _bc2:
+        _alpha = _bt.get("alpha", 0) * 100
+        st.metric("Alpha", f"{_alpha:+.2f}%")
+    with _bc3:
+        st.metric("Sharpe", f"{_bt.get('sharpe_ratio', 0):.2f}")
+    with _bc4:
+        _mdd = _bt.get("max_drawdown", 0) * 100
+        st.metric("MDD", f"{_mdd:.2f}%")
+
+    _bc5, _bc6, _bc7, _bc8 = st.columns(4)
+    with _bc5:
+        st.metric("Sortino", f"{_bt.get('sortino_ratio', 0):.2f}")
+    with _bc6:
+        st.metric("IR", f"{_bt.get('information_ratio', 0):.2f}")
+    with _bc7:
+        st.metric("승률", f"{_bt.get('win_rate', 0)*100:.1f}%")
+    with _bc8:
+        st.metric("총 거래비용", f"{_bt.get('total_cost', 0)*100:.3f}%")
+
+    # 누적 수익률 차트
+    _cum_files = sorted(_bt_metrics_path.glob("cumulative_*.csv"), reverse=True)
+    if _cum_files:
+        _cum_df = pd.read_csv(_cum_files[0], index_col=0, parse_dates=True)
+        if not _cum_df.empty:
+            st.line_chart(_cum_df, use_container_width=True)
+            st.caption("파란선: 포트폴리오, 빨간선: 벤치마크 (SPY)")
 

@@ -506,10 +506,22 @@ def comprehensive_scoring(
 
     save_cols = score_cols + ["composite_score", "rank"]
 
+    # 시장 레짐 반영
+    _regime = kwargs.get("regime")
+    if _regime is not None:
+        adj = _regime.adjustments
+        # 하락장: TOP N 축소, 현금 비중 확보
+        effective_top_n = max(5, int(top_n * adj.get("top_n_multiplier", 1.0)))
+        if effective_top_n != top_n:
+            top = top.head(effective_top_n)
+            logger.info("레짐 조정: TOP %d → %d (%s)", top_n, effective_top_n, _regime.label)
+    else:
+        effective_top_n = top_n
+
     # 포트폴리오 구성
     constructor = PortfolioConstructor(f"{config_dir}/../config/universe.yaml")
-    constructor._top_n = top_n
-    portfolio = constructor.equal_weight(result[save_cols])
+    constructor._top_n = len(top)
+    portfolio = constructor.equal_weight(result[save_cols].loc[top.index])
     _port_cfg = {}
     try:
         with open(Path(config_dir) / "universe.yaml", encoding="utf-8") as _f:
@@ -519,7 +531,7 @@ def comprehensive_scoring(
     _max_pos = _port_cfg.get("max_position", round(1.0 / top_n + 0.005, 3))
     portfolio = constructor.apply_constraints(portfolio, max_position=_max_pos)
 
-    logger.info("종합 스코어링 완료: TOP %d 선별 (필터 통과 %d종목 중)", top_n, len(filtered))
+    logger.info("종합 스코어링 완료: TOP %d 선별 (필터 통과 %d종목 중)", len(top), len(filtered))
     return result[save_cols], portfolio
 
 
@@ -632,9 +644,22 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     # 6) 추세 분석
     trend = analyze_trend_quality(close)
 
+    # 6-1) 시장 레짐 감지
+    regime_info = None
+    try:
+        from src.scoring.regime import detect_regime, fetch_vix
+        _vix = fetch_vix("1y") if market == "US" else None
+        regime_info = detect_regime(spy, _vix)
+        logger.info("시장 레짐: %s (확신도 %.0f%%)", regime_info.label, regime_info.confidence * 100)
+        for _rk, _rv in regime_info.signals.items():
+            logger.info("  %s: %s", _rk, _rv)
+    except Exception as e:
+        logger.warning("시장 레짐 감지 오류 (무시): %s", e)
+
     # 7) 종합 스코어링
     screening, portfolio = comprehensive_scoring(
         factor_df, trend, sector_outlook, config_dir, top_n=top_n, market=market,
+        regime=regime_info,
     )
 
     # 7-1) 동적 벤치마크 갱신 (유니버스 중앙값 → benchmarks_dynamic.json)
@@ -663,6 +688,13 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
         "sector_outlook": sector_outlook,
         "pipeline_duration_sec": round(time.time() - start, 1),
     }
+    if regime_info is not None:
+        meta["regime"] = {
+            "label": regime_info.label,
+            "regime": regime_info.regime,
+            "confidence": round(regime_info.confidence, 3),
+            "signals": regime_info.signals,
+        }
     with open(output_dir / f"meta_{market}.json", "w", encoding="utf-8") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 
