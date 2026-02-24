@@ -71,6 +71,12 @@ def detect_regime(
     signals: dict[str, str] = {}
     bull_score = 0  # 양수=상승, 음수=하락
 
+    # DataFrame → Series 변환 (단일 컬럼 DataFrame 입력 방어)
+    if hasattr(benchmark_prices, "columns"):
+        benchmark_prices = benchmark_prices.squeeze()
+    if vix_prices is not None and hasattr(vix_prices, "columns"):
+        vix_prices = vix_prices.squeeze()
+
     if len(benchmark_prices) < 50:
         return MarketRegime(
             regime="sideways", label="횡보장", confidence=0.0,
@@ -109,11 +115,15 @@ def detect_regime(
 
     # ── 2) 추세 강도 — 선형회귀 기울기 (가중치: 2) ──
     lookback = min(60, len(benchmark_prices))
-    recent = benchmark_prices.iloc[-lookback:]
-    x = np.arange(lookback)
+    recent = benchmark_prices.iloc[-lookback:].dropna()
+    x = np.arange(len(recent))
     y = recent.values.astype(float)
-    slope = np.polyfit(x, y, 1)[0]
-    daily_return_trend = slope / y.mean() * 100  # 일평균 % 변화
+    y = y.flatten() if y.ndim > 1 else y
+    if len(y) < 5 or y.mean() == 0:
+        daily_return_trend = 0.0
+    else:
+        slope = float(np.polyfit(x, y, 1)[0])
+        daily_return_trend = slope / float(y.mean()) * 100  # 일평균 % 변화
 
     if daily_return_trend > 0.05:
         signals["추세"] = f"상승 ({daily_return_trend:.3f}%/일)"

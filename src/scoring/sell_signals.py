@@ -60,7 +60,7 @@ def compute_sell_signals(
     reasons: list[str] = []
     urgency = 0
 
-    if len(ts) < 5 or cost_price <= 0:
+    if len(ts) < 5 or pd.isna(cost_price) or cost_price <= 0:
         return SellSignal(action="보유", urgency=0, reasons=["데이터 부족"])
 
     current = float(ts.iloc[-1])

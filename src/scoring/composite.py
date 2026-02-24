@@ -130,13 +130,13 @@ class CompositeScorer:
 
             # 카테고리 점수가 유효한 종목만 composite에 반영
             cat_valid = cat_score.notna()
-            composite = composite + cat_score.fillna(0).infer_objects(copy=False) * category.weight
+            composite = composite + cat_score.fillna(0) * category.weight
             cat_weight_sum += cat_valid.astype(float) * category.weight
 
         # NaN 카테고리 가중치 재분배
         cat_scale = cat_weight_sum.replace(0, pd.NA)
         result["composite_score"] = composite / cat_scale
-        result["rank"] = composite.rank(ascending=False, na_option="bottom").astype(int)
+        result["rank"] = result["composite_score"].rank(ascending=False, na_option="bottom").astype(int)
         result = result.sort_values("rank")
 
         logger.info("스코어링 완료: %d 종목 (sector_neutral=%s)", len(result), sector_neutral)

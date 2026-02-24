@@ -172,6 +172,22 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
                      len(train), len(validate))
         return
 
+    # 각 horizon별로도 동일한 시간 기준으로 train/validate 분할
+    split_date = train["rec_date_dt"].max()
+    windowed_train = {}
+    windowed_validate = {}
+    for h, h_df in windowed.items():
+        tr = h_df[h_df["rec_date_dt"] <= split_date]
+        va = h_df[h_df["rec_date_dt"] > split_date]
+        if len(tr) >= 10:
+            windowed_train[h] = tr
+        if len(va) >= 5:
+            windowed_validate[h] = va
+
+    if not windowed_train:
+        logger.info("horizon별 학습 데이터 부족 — 건너뜀")
+        return
+
     # 카테고리 점수 컬럼
     score_cols = [f"score_{c}" for c in CATEGORY_NAMES]
     for col in score_cols:
@@ -199,13 +215,13 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
 
         return total_excess / max(n_dates, 1)
 
-    def _evaluate_weights(raw_params: np.ndarray, data: pd.DataFrame) -> float:
+    def _evaluate_weights(raw_params: np.ndarray, horizon_data: dict) -> float:
         """다중 horizon 블렌드로 초과수익률을 계산한다."""
         # 블렌드된 초과수익률
         blended_excess = 0.0
         for h, blend_w in avail_blend.items():
-            if h in windowed:
-                excess = _evaluate_single(raw_params, windowed[h])
+            if h in horizon_data:
+                excess = _evaluate_single(raw_params, horizon_data[h])
                 blended_excess += excess * blend_w
 
         # 정규화 페널티 (baseline과의 거리)
@@ -221,7 +237,7 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         x0[i] = np.log(max(baseline_cat.get(c, 0.2), 0.01))
 
     # 최적화 실행
-    result = minimize(_evaluate_weights, x0, args=(train,), method="Nelder-Mead",
+    result = minimize(_evaluate_weights, x0, args=(windowed_train,), method="Nelder-Mead",
                       options={"maxiter": 500, "xatol": 1e-4, "fatol": 1e-4})
 
     opt_cat_w = _softmax(result.x[:5])
@@ -231,9 +247,10 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     new_cat_weights = _clamp_weights(new_cat_weights, baseline_cat, MAX_WEIGHT_CHANGE)
 
     # 검증: validate에서 개선되었는지 확인
-    old_val_score = -_evaluate_weights(x0, validate)
+    _val_data = windowed_validate if windowed_validate else windowed_train
+    old_val_score = -_evaluate_weights(x0, _val_data)
     new_x = np.array([np.log(max(new_cat_weights[c], 0.01)) for c in CATEGORY_NAMES])
-    new_val_score = -_evaluate_weights(new_x, validate)
+    new_val_score = -_evaluate_weights(new_x, _val_data)
 
     improvement = new_val_score - old_val_score
     logger.info("최적화 결과: baseline %.4f → optimized %.4f (개선 %.4f%%)",

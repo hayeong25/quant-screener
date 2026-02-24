@@ -71,7 +71,7 @@ def analyze_market_sentiment() -> dict[str, float]:
     _sent_cfg = {}
     try:
         with open(_uni_path, encoding="utf-8") as _f:
-            _sent_cfg = yaml.safe_load(_f).get("sector_sentiment", {})
+            _sent_cfg = (yaml.safe_load(_f) or {}).get("sector_sentiment", {})
     except Exception:
         pass
     _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
@@ -190,7 +190,7 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
     _sent_cfg = {}
     try:
         with open(_uni_path, encoding="utf-8") as _f:
-            _sent_cfg = yaml.safe_load(_f).get("sector_sentiment", {})
+            _sent_cfg = (yaml.safe_load(_f) or {}).get("sector_sentiment", {})
     except Exception:
         pass
     _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
@@ -453,7 +453,7 @@ def comprehensive_scoring(
     _stab = {}
     try:
         with open(_uni_cfg_path, encoding="utf-8") as _f:
-            _stab = yaml.safe_load(_f).get("stability_filter", {})
+            _stab = (yaml.safe_load(_f) or {}).get("stability_filter", {})
     except Exception:
         pass
     _max_beta = _stab.get("max_beta", 1.5)
@@ -525,7 +525,7 @@ def comprehensive_scoring(
     _port_cfg = {}
     try:
         with open(Path(config_dir) / "universe.yaml", encoding="utf-8") as _f:
-            _port_cfg = yaml.safe_load(_f).get("portfolio", {})
+            _port_cfg = (yaml.safe_load(_f) or {}).get("portfolio", {})
     except Exception:
         pass
     _max_pos = _port_cfg.get("max_position", round(1.0 / top_n + 0.005, 3))
@@ -821,6 +821,7 @@ def main():
     parser.add_argument("--log-level", default="INFO")
     args = parser.parse_args()
 
+    (PROJECT_ROOT / "output").mkdir(parents=True, exist_ok=True)
     logging.basicConfig(
         level=getattr(logging, args.log_level),
         format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
