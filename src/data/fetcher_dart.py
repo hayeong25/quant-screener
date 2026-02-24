@@ -159,7 +159,23 @@ class DartFetcher:
         if not mapping:
             return pd.DataFrame()
 
-        current_year = str(pd.Timestamp.now().year - 1)  # 최신 사업보고서 = 전년도
+        now = pd.Timestamp.now()
+        # 사업보고서(11011)는 3월 말 제출, 반기(11012)는 8월, 3분기(11014)는 11월
+        # 시기별 최적 보고서 선택: 1~3월은 전전년 사업보고서, 4~8월은 전년 사업보고서 등
+        year_prev = str(now.year - 1)
+        year_prev2 = str(now.year - 2)
+
+        # 조회 우선순위: 최신 사업보고서 → 전년 사업보고서 → 3분기 → 반기
+        report_attempts = []
+        if now.month >= 4:
+            # 4월 이후: 전년도 사업보고서 제출 완료
+            report_attempts.append((year_prev, "11011"))
+        report_attempts.append((year_prev2, "11011"))  # 전전년도 사업보고서
+        if now.month >= 11:
+            report_attempts.append((year_prev, "11014"))  # 3분기
+        if now.month >= 8:
+            report_attempts.append((year_prev, "11012"))  # 반기
+        # 현재(2월): 2024 사업보고서 → 2023 사업보고서 순으로 시도
 
         records = []
         success = 0
@@ -168,10 +184,14 @@ class DartFetcher:
             if not corp_code:
                 continue
 
-            # 연결(CFS) 우선, 없으면 별도(OFS)
-            items = self._fetch_single_account(corp_code, current_year, "11011", "CFS")
-            if not items:
-                items = self._fetch_single_account(corp_code, current_year, "11011", "OFS")
+            items = []
+            for bsns_year, reprt_code in report_attempts:
+                # 연결(CFS) 우선, 없으면 별도(OFS)
+                items = self._fetch_single_account(corp_code, bsns_year, reprt_code, "CFS")
+                if not items:
+                    items = self._fetch_single_account(corp_code, bsns_year, reprt_code, "OFS")
+                if items:
+                    break
             if not items:
                 continue
 
@@ -181,9 +201,10 @@ class DartFetcher:
                 records.append(metrics)
                 success += 1
 
-            # Rate limit: 분당 600건이지만 안전하게
-            if success % 50 == 0:
-                time.sleep(1.0)
+            # Rate limit: 분당 600건 (종목당 최대 4~8 API 호출)
+            time.sleep(0.15)
+            if success % 30 == 0 and success > 0:
+                time.sleep(2.0)
 
         if not records:
             return pd.DataFrame()

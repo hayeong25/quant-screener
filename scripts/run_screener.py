@@ -150,7 +150,7 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
         "priceToSalesTrailing12Months",
         "operatingMargins",
         "interestExpense",
-        "pegRatio",
+        "pegRatio", "trailingPegRatio",
         "targetMeanPrice",
         "recommendationMean",
         "currentPrice",
@@ -549,7 +549,9 @@ def calculate_factors(
 
     # --- 성장 팩터 ---
     # PEG Ratio (Price/Earnings to Growth) — 낮을수록 성장 대비 저평가
-    _peg = fundamentals.get("pegRatio", pd.Series(dtype=float))
+    _peg = fundamentals.get("trailingPegRatio", pd.Series(dtype=float))
+    if _peg.isna().all():
+        _peg = fundamentals.get("pegRatio", pd.Series(dtype=float))
     factor_df["peg_ratio"] = _peg.where(_peg > 0)  # 음수(적자) NaN 처리
 
     factor_df["revenue_growth_yoy"] = fundamentals["revenueGrowth"].apply(
@@ -616,7 +618,7 @@ def calculate_factors(
             _var = _bench_returns.loc[_common_idx].rolling(252, min_periods=120).var()
             _beta_val = (_cov / _var).dropna()
             if len(_beta_val) > 0:
-                _b = float(_beta_val.iloc[-1])
+                _b = _beta_val.iloc[-1].item() if hasattr(_beta_val.iloc[-1], 'item') else float(_beta_val.iloc[-1])
                 if 0 < _b < 5:
                     factor_df.loc[ticker, "beta"] = _b
 
