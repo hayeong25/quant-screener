@@ -757,29 +757,17 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
 
 
 # =========================================================================
-# 7. 한국 장중 1시간마다 경량 알림 실행
+# 7. 한국 장중 1시간마다 전체 파이프라인 실행
 # =========================================================================
 def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
-    """KRX 장 운영 시간 동안 1시간마다 경량 알림을 실행한다.
+    """KRX 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다.
 
-    - 첫 실행: 오늘자 스크리닝 결과가 없으면 전체 파이프라인 1회 실행
-    - 이후: 기존 스크리닝 결과 + 실시간 가격으로 경량 알림만 전송 (~2분)
-    - 장 마감(15:30 KST) 이후 자동 종료
+    장 마감(15:30 KST) 이후 자동 종료.
     """
     import exchange_calendars as ecals
 
     cal = ecals.get_calendar("XKRX")
-    logger.info("KR 장중 경량 알림 스케줄러 시작 (KRX 09:00~15:30 KST, 1시간 간격)")
-
-    # 첫 실행 시 오늘 스크리닝 결과 확인
-    today = pd.Timestamp.now().strftime("%Y%m%d")
-    screening_path = PROJECT_ROOT / "output" / f"screening_KR_{today}.csv"
-    if not screening_path.exists():
-        logger.info("오늘자 KR 스크리닝 결과 없음 — 전체 파이프라인 1회 실행")
-        try:
-            run_pipeline(config_dir, top_n=top_n, market="KR")
-        except Exception as e:
-            logger.error("초기 파이프라인 오류: %s", e, exc_info=True)
+    logger.info("KR 장중 파이프라인 스케줄러 시작 (KRX 09:00~15:30 KST, 1시간 간격)")
 
     was_open = False
 
@@ -788,13 +776,10 @@ def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
         if cal.is_open_on_minute(now_utc):
             was_open = True
             try:
-                from src.notification.telegram import send_kr_hourly_alert
-                if send_kr_hourly_alert():
-                    logger.info("KR 장중 경량 알림 전송 완료")
-                else:
-                    logger.warning("KR 장중 알림 전송 실패")
+                run_pipeline(config_dir, top_n=top_n, market="KR")
+                logger.info("KR 장중 파이프라인 완료")
             except Exception as e:
-                logger.error("KR 장중 알림 오류: %s", e, exc_info=True)
+                logger.error("KR 장중 파이프라인 오류: %s", e, exc_info=True)
             logger.info("다음 실행: 1시간 후")
             time.sleep(3600)
         else:
@@ -805,52 +790,35 @@ def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
 
 
 # =========================================================================
-# 8. 미국 장중 1시간마다 경량 알림 실행
+# 8. 미국 장중 1시간마다 전체 파이프라인 실행
 # =========================================================================
 def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
-    """NYSE 장 운영 시간 동안 1시간마다 경량 알림을 실행한다.
+    """NYSE 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다.
 
-    - 첫 실행: 오늘자 스크리닝 결과가 없으면 전체 파이프라인 1회 실행
-    - 이후: 기존 스크리닝 결과 + 실시간 가격으로 경량 알림만 전송 (~2분)
-    - 장 마감(16:00 ET) 이후 자동 종료 (다음 로그온 시 재시작)
+    장 마감(16:00 ET) 이후 자동 종료.
     """
     import exchange_calendars as ecals
 
     cal = ecals.get_calendar("XNYS")
-    logger.info("US 장중 경량 알림 스케줄러 시작 (NYSE 09:30~16:00 ET, 1시간 간격)")
+    logger.info("US 장중 파이프라인 스케줄러 시작 (NYSE 09:30~16:00 ET, 1시간 간격)")
 
-    # 첫 실행 시 오늘 스크리닝 결과 확인
-    today = pd.Timestamp.now().strftime("%Y%m%d")
-    screening_path = PROJECT_ROOT / "output" / f"screening_US_{today}.csv"
-    if not screening_path.exists():
-        logger.info("오늘자 US 스크리닝 결과 없음 — 전체 파이프라인 1회 실행")
-        try:
-            run_pipeline(config_dir, top_n=top_n, market="US")
-        except Exception as e:
-            logger.error("초기 파이프라인 오류: %s", e, exc_info=True)
-
-    was_open = False  # 장중 진입 여부 추적
+    was_open = False
 
     while True:
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
         if cal.is_open_on_minute(now_utc):
             was_open = True
             try:
-                from src.notification.telegram import send_us_hourly_alert
-                if send_us_hourly_alert():
-                    logger.info("US 장중 경량 알림 전송 완료")
-                else:
-                    logger.warning("US 장중 알림 전송 실패")
+                run_pipeline(config_dir, top_n=top_n, market="US")
+                logger.info("US 장중 파이프라인 완료")
             except Exception as e:
-                logger.error("US 장중 알림 오류: %s", e, exc_info=True)
+                logger.error("US 장중 파이프라인 오류: %s", e, exc_info=True)
             logger.info("다음 실행: 1시간 후")
             time.sleep(3600)
         else:
             if was_open:
-                # 장 마감 후 → 루프 종료 (다음 로그온 시 재시작)
                 logger.info("NYSE 장 마감 — US 장중 스케줄러 종료")
                 break
-            # 장 개장 대기 — 60초마다 체크
             time.sleep(60)
 
 
