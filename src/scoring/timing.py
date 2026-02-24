@@ -1,4 +1,4 @@
-"""매수 타이밍 분석 — RSI·MA20·추세 기반 통합 모듈.
+"""매수 타이밍 분석 — RSI·MACD·볼린저밴드·MA20·추세 기반 통합 모듈.
 
 telegram, dashboard, history 모두 이 모듈을 단일 진입점으로 사용한다.
 """
@@ -19,6 +19,39 @@ def compute_rsi(ts: pd.Series, period: int = 14) -> float:
     _lv = float(loss.iloc[-1]) if pd.notna(loss.iloc[-1]) else 0.0
     rs = _gv / _lv if _lv != 0 else 100
     return 100 - (100 / (1 + rs))
+
+
+# ── MACD 계산 ─────────────────────────────────────────────────────────
+
+def compute_macd(
+    ts: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9,
+) -> tuple[float, float, float]:
+    """MACD Line, Signal Line, Histogram을 계산한다."""
+    if len(ts) < slow + signal:
+        return 0.0, 0.0, 0.0
+    ema_fast = ts.ewm(span=fast, adjust=False).mean()
+    ema_slow = ts.ewm(span=slow, adjust=False).mean()
+    macd_line = ema_fast - ema_slow
+    signal_line = macd_line.ewm(span=signal, adjust=False).mean()
+    histogram = macd_line - signal_line
+    return float(macd_line.iloc[-1]), float(signal_line.iloc[-1]), float(histogram.iloc[-1])
+
+
+# ── 볼린저 밴드 계산 ──────────────────────────────────────────────────
+
+def compute_bollinger(
+    ts: pd.Series, window: int = 20, num_std: float = 2.0,
+) -> tuple[float, float, float]:
+    """볼린저 밴드 (upper, middle, lower)를 계산한다."""
+    if len(ts) < window:
+        return 0.0, 0.0, 0.0
+    middle = ts.rolling(window).mean().iloc[-1]
+    std = ts.rolling(window).std().iloc[-1]
+    if pd.isna(middle) or pd.isna(std):
+        return 0.0, 0.0, 0.0
+    upper = float(middle + num_std * std)
+    lower = float(middle - num_std * std)
+    return upper, float(middle), lower
 
 
 # ── 타이밍 점수 → 라벨 매핑 ──────────────────────────────────────────
@@ -93,6 +126,23 @@ def compute_timing_score(
 
     if pct_from_1w < -2:
         score += 1
+
+    # MACD 시그널 (골든크로스/데드크로스)
+    if len(ts) >= 35:
+        _, _, hist_now = compute_macd(ts)
+        _, _, hist_prev = compute_macd(ts.iloc[:-1])
+        if hist_now > 0 and hist_prev <= 0:
+            score += 1  # MACD 골든크로스
+        elif hist_now < 0 and hist_prev >= 0:
+            score -= 1  # MACD 데드크로스
+
+    # 볼린저 밴드 (하단/상단 터치)
+    if len(ts) >= 20:
+        bb_upper, _, bb_lower = compute_bollinger(ts)
+        if bb_lower > 0 and current <= bb_lower:
+            score += 1  # 하단 터치 = 과매도
+        elif bb_upper > 0 and current >= bb_upper:
+            score -= 1  # 상단 터치 = 과매수
 
     label = timing_score_to_label(score)
     return label, score, rsi, pct_from_ma20

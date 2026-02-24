@@ -5,46 +5,60 @@ telegram, dashboard 모두 이 모듈을 단일 진입점으로 사용한다.
 
 from __future__ import annotations
 
+import logging
+from pathlib import Path
+
 import pandas as pd
+import yaml
 
-from .timing import compute_rsi, compute_timing_score
+from .timing import compute_rsi, compute_timing_score, compute_macd, compute_bollinger
 
-# ── 섹터/산업 벤치마크 ───────────────────────────────────────────────
+logger = logging.getLogger(__name__)
 
-INDUSTRY_BENCH: dict[str, dict] = {
-    "Aerospace & Defense":              {"pe": 45, "roe": 0.12, "margin": 0.09, "de": 75, "rev_g": 0.05, "earn_g": 0.07},
-    "Semiconductors":                   {"pe": 38, "roe": 0.15, "margin": 0.18, "de": 30, "rev_g": 0.12, "earn_g": 0.15},
-    "Consumer Electronics":             {"pe": 30, "roe": 0.25, "margin": 0.20, "de": 60, "rev_g": 0.08, "earn_g": 0.10},
-    "Software - Application":           {"pe": 45, "roe": 0.15, "margin": 0.18, "de": 35, "rev_g": 0.15, "earn_g": 0.15},
-    "Software - Infrastructure":        {"pe": 50, "roe": 0.12, "margin": 0.15, "de": 40, "rev_g": 0.18, "earn_g": 0.18},
-    "Drug Manufacturers - General":     {"pe": 22, "roe": 0.18, "margin": 0.20, "de": 60, "rev_g": 0.07, "earn_g": 0.08},
-    "Biotechnology":                    {"pe": 30, "roe": 0.10, "margin": 0.10, "de": 50, "rev_g": 0.10, "earn_g": 0.12},
-    "Drug Manufacturers - Specialty & Generic": {"pe": 15, "roe": 0.12, "margin": 0.12, "de": 55, "rev_g": 0.05, "earn_g": 0.06},
-    "Insurance - Property & Casualty":  {"pe": 13, "roe": 0.12, "margin": 0.09, "de": 30, "rev_g": 0.06, "earn_g": 0.08},
-    "Insurance - Diversified":          {"pe": 14, "roe": 0.15, "margin": 0.12, "de": 50, "rev_g": 0.06, "earn_g": 0.08},
-    "Asset Management":                 {"pe": 16, "roe": 0.14, "margin": 0.22, "de": 40, "rev_g": 0.06, "earn_g": 0.08},
-    "Credit Services":                  {"pe": 14, "roe": 0.18, "margin": 0.20, "de": 60, "rev_g": 0.08, "earn_g": 0.10},
-    "Discount Stores":                  {"pe": 30, "roe": 0.25, "margin": 0.03, "de": 70, "rev_g": 0.07, "earn_g": 0.08},
-    "Entertainment":                    {"pe": 30, "roe": 0.15, "margin": 0.12, "de": 65, "rev_g": 0.08, "earn_g": 0.10},
-    "Specialty Retail":                 {"pe": 18, "roe": 0.20, "margin": 0.06, "de": 50, "rev_g": 0.05, "earn_g": 0.06},
-    "Furnishings, Fixtures & Appliances": {"pe": 15, "roe": 0.15, "margin": 0.07, "de": 50, "rev_g": 0.05, "earn_g": 0.06},
-}
+# ── 섹터/산업 벤치마크 (YAML에서 동적 로드) ──────────────────────────
 
-SECTOR_BENCH: dict[str, dict] = {
-    "Technology":             {"pe": 35, "roe": 0.18, "margin": 0.19, "de": 45,  "rev_g": 0.10, "earn_g": 0.12},
-    "Healthcare":             {"pe": 25, "roe": 0.14, "margin": 0.14, "de": 55,  "rev_g": 0.08, "earn_g": 0.10},
-    "Financial Services":     {"pe": 15, "roe": 0.11, "margin": 0.18, "de": 90,  "rev_g": 0.06, "earn_g": 0.08},
-    "Industrials":            {"pe": 25, "roe": 0.13, "margin": 0.08, "de": 80,  "rev_g": 0.06, "earn_g": 0.08},
-    "Consumer Cyclical":      {"pe": 25, "roe": 0.14, "margin": 0.08, "de": 75,  "rev_g": 0.07, "earn_g": 0.09},
-    "Consumer Defensive":     {"pe": 22, "roe": 0.16, "margin": 0.08, "de": 80,  "rev_g": 0.05, "earn_g": 0.06},
-    "Energy":                 {"pe": 12, "roe": 0.14, "margin": 0.09, "de": 45,  "rev_g": 0.04, "earn_g": 0.05},
-    "Utilities":              {"pe": 18, "roe": 0.09, "margin": 0.12, "de": 130, "rev_g": 0.04, "earn_g": 0.05},
-    "Real Estate":            {"pe": 35, "roe": 0.07, "margin": 0.18, "de": 85,  "rev_g": 0.05, "earn_g": 0.05},
-    "Communication Services": {"pe": 20, "roe": 0.13, "margin": 0.14, "de": 65,  "rev_g": 0.06, "earn_g": 0.08},
-    "Basic Materials":        {"pe": 16, "roe": 0.11, "margin": 0.08, "de": 50,  "rev_g": 0.05, "earn_g": 0.05},
-}
+_BENCHMARKS_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "benchmarks.yaml"
+_DYNAMIC_PATH = Path(__file__).resolve().parent.parent.parent / "output" / "benchmarks_dynamic.json"
 
-MARKET_BENCH: dict = {"pe": 22, "roe": 0.14, "margin": 0.12, "de": 70, "rev_g": 0.07, "earn_g": 0.08}
+_DEFAULT_BENCH: dict = {"pe": 22, "roe": 0.14, "margin": 0.12, "de": 70, "rev_g": 0.07, "earn_g": 0.08}
+
+
+def _load_benchmarks() -> tuple[dict[str, dict], dict[str, dict], dict]:
+    """benchmarks.yaml + 동적 갱신 파일에서 벤치마크를 로드한다."""
+    industry = {}
+    sector = {}
+    market = dict(_DEFAULT_BENCH)
+
+    # 1) YAML 기본값
+    if _BENCHMARKS_PATH.exists():
+        try:
+            with open(_BENCHMARKS_PATH, encoding="utf-8") as f:
+                cfg = yaml.safe_load(f) or {}
+            industry = cfg.get("industry", {})
+            sector = cfg.get("sector", {})
+            market = cfg.get("market_default", market)
+        except Exception as e:
+            logger.warning("benchmarks.yaml 로드 실패: %s", e)
+
+    # 2) 동적 갱신 파일 (유니버스 중앙값 기반, auto_screener에서 생성)
+    if _DYNAMIC_PATH.exists():
+        import json
+        try:
+            with open(_DYNAMIC_PATH, encoding="utf-8") as f:
+                dyn = json.load(f)
+            # 동적 값으로 덮어쓰기
+            for key, val in dyn.get("sector", {}).items():
+                sector[key] = val
+            if "market_default" in dyn:
+                market = dyn["market_default"]
+            logger.debug("동적 벤치마크 적용")
+        except Exception:
+            pass
+
+    return industry, sector, market
+
+
+INDUSTRY_BENCH, SECTOR_BENCH, MARKET_BENCH = _load_benchmarks()
 
 
 # ── 상승 가능성 라벨 ─────────────────────────────────────────────────
@@ -198,6 +212,22 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
 
         if pct_from_1w < -2:
             score += 1
+
+        # MACD 시그널
+        if len(ts) >= 35:
+            _, _, hist_now = compute_macd(ts)
+            _, _, hist_prev = compute_macd(ts.iloc[:-1])
+            if hist_now > 0 and hist_prev <= 0:
+                score += 1
+            elif hist_now < 0 and hist_prev >= 0:
+                score -= 1
+
+        # 볼린저 밴드
+        bb_upper, _, bb_lower = compute_bollinger(ts)
+        if bb_lower > 0 and current <= bb_lower:
+            score += 1
+        elif bb_upper > 0 and current >= bb_upper:
+            score -= 1
 
         # 3개월 고점 대비 하락폭
         high_3m = float(ts.max())

@@ -1,0 +1,125 @@
+# =============================================================================
+# KR 전용 팩터 가중치 — 한국 시장 특화 (수급 팩터 포함)
+# =============================================================================
+# 기본 24 팩터 + KR 전용 수급 2팩터 = 26 팩터
+# 한국 시장 특성:
+#   - 외국인/기관 수급이 단기 주가에 강한 영향
+#   - DART 재무데이터로 quality/value 데이터 보완
+#   - 섹터 ETF 모멘텀으로 센티멘트 분석
+# =============================================================================
+
+normalization:
+  method: "percentile"
+  winsorize:
+    enabled: true
+    lower: 0.025
+    upper: 0.975
+  sector_neutral: true
+
+categories:
+  value:
+    weight: 0.20
+    factors:
+      - name: "ev_to_ebitda"
+        weight: 0.25
+        direction: "asc"
+      - name: "fcf_yield"
+        weight: 0.25
+        direction: "desc"
+      - name: "pe_ratio"
+        weight: 0.15
+        direction: "asc"
+      - name: "pb_ratio"
+        weight: 0.15
+        direction: "asc"
+      - name: "price_to_sales"
+        weight: 0.20
+        direction: "asc"
+
+  momentum:
+    weight: 0.15
+    factors:
+      - name: "price_momentum_12_1"
+        weight: 0.25
+        direction: "desc"
+      - name: "price_momentum_6_1"
+        weight: 0.20
+        direction: "desc"
+      - name: "rsi_14"
+        weight: 0.15
+        direction: "desc"
+      - name: "high_52w_proximity"
+        weight: 0.15
+        direction: "desc"
+      - name: "volume_momentum"
+        weight: 0.10
+        direction: "desc"
+      - name: "foreign_net_flow"
+        weight: 0.10
+        direction: "desc"       # 외국인 순매수 많을수록 긍정
+      - name: "inst_net_flow"
+        weight: 0.05
+        direction: "desc"       # 기관 순매수 많을수록 긍정
+
+  quality:
+    weight: 0.25
+    factors:
+      - name: "roic"
+        weight: 0.20
+        direction: "desc"
+      - name: "roe"
+        weight: 0.15
+        direction: "desc"
+      - name: "gross_margin"
+        weight: 0.15
+        direction: "desc"
+      - name: "operating_margin"
+        weight: 0.15
+        direction: "desc"
+      - name: "debt_to_equity"
+        weight: 0.10
+        direction: "asc"
+      - name: "interest_coverage"
+        weight: 0.10
+        direction: "desc"
+      - name: "piotroski_f_score"
+        weight: 0.15
+        direction: "desc"
+
+  growth:
+    weight: 0.20
+    factors:
+      - name: "revenue_growth_yoy"
+        weight: 0.20
+        direction: "desc"
+      - name: "eps_growth_yoy"
+        weight: 0.20
+        direction: "desc"
+      - name: "revenue_growth_3y_cagr"
+        weight: 0.20
+        direction: "desc"
+      - name: "peg_ratio"
+        weight: 0.15
+        direction: "asc"
+      - name: "analyst_upside"
+        weight: 0.15
+        direction: "desc"
+      - name: "analyst_consensus"
+        weight: 0.10
+        direction: "asc"
+
+  risk:
+    weight: 0.20                       # KR은 변동성 높아 리스크 비중 확대
+    factors:
+      - name: "beta"
+        weight: 0.25
+        direction: "asc"
+      - name: "volatility_annual"
+        weight: 0.30
+        direction: "asc"
+      - name: "max_drawdown"
+        weight: 0.20
+        direction: "asc"
+      - name: "downside_volatility"
+        weight: 0.25
+        direction: "asc"

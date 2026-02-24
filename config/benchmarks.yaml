@@ -1,0 +1,207 @@
+# =============================================================================
+# 섹터/산업별 벤치마크 기본값 — holdings.py에서 로드
+# =============================================================================
+# 유니버스 중앙값으로 동적 갱신 가능 (auto_screener에서 갱신)
+# pe: P/E, roe: ROE(비율), margin: 영업이익률(비율), de: D/E(%), rev_g: 매출성장률, earn_g: 이익성장률
+# =============================================================================
+
+market_default:
+  pe: 22
+  roe: 0.14
+  margin: 0.12
+  de: 70
+  rev_g: 0.07
+  earn_g: 0.08
+
+sector:
+  Technology:
+    pe: 35
+    roe: 0.18
+    margin: 0.19
+    de: 45
+    rev_g: 0.10
+    earn_g: 0.12
+  Healthcare:
+    pe: 25
+    roe: 0.14
+    margin: 0.14
+    de: 55
+    rev_g: 0.08
+    earn_g: 0.10
+  Financial Services:
+    pe: 15
+    roe: 0.11
+    margin: 0.18
+    de: 90
+    rev_g: 0.06
+    earn_g: 0.08
+  Industrials:
+    pe: 25
+    roe: 0.13
+    margin: 0.08
+    de: 80
+    rev_g: 0.06
+    earn_g: 0.08
+  Consumer Cyclical:
+    pe: 25
+    roe: 0.14
+    margin: 0.08
+    de: 75
+    rev_g: 0.07
+    earn_g: 0.09
+  Consumer Defensive:
+    pe: 22
+    roe: 0.16
+    margin: 0.08
+    de: 80
+    rev_g: 0.05
+    earn_g: 0.06
+  Energy:
+    pe: 12
+    roe: 0.14
+    margin: 0.09
+    de: 45
+    rev_g: 0.04
+    earn_g: 0.05
+  Utilities:
+    pe: 18
+    roe: 0.09
+    margin: 0.12
+    de: 130
+    rev_g: 0.04
+    earn_g: 0.05
+  Real Estate:
+    pe: 35
+    roe: 0.07
+    margin: 0.18
+    de: 85
+    rev_g: 0.05
+    earn_g: 0.05
+  Communication Services:
+    pe: 20
+    roe: 0.13
+    margin: 0.14
+    de: 65
+    rev_g: 0.06
+    earn_g: 0.08
+  Basic Materials:
+    pe: 16
+    roe: 0.11
+    margin: 0.08
+    de: 50
+    rev_g: 0.05
+    earn_g: 0.05
+
+industry:
+  Aerospace & Defense:
+    pe: 45
+    roe: 0.12
+    margin: 0.09
+    de: 75
+    rev_g: 0.05
+    earn_g: 0.07
+  Semiconductors:
+    pe: 38
+    roe: 0.15
+    margin: 0.18
+    de: 30
+    rev_g: 0.12
+    earn_g: 0.15
+  Consumer Electronics:
+    pe: 30
+    roe: 0.25
+    margin: 0.20
+    de: 60
+    rev_g: 0.08
+    earn_g: 0.10
+  Software - Application:
+    pe: 45
+    roe: 0.15
+    margin: 0.18
+    de: 35
+    rev_g: 0.15
+    earn_g: 0.15
+  Software - Infrastructure:
+    pe: 50
+    roe: 0.12
+    margin: 0.15
+    de: 40
+    rev_g: 0.18
+    earn_g: 0.18
+  Drug Manufacturers - General:
+    pe: 22
+    roe: 0.18
+    margin: 0.20
+    de: 60
+    rev_g: 0.07
+    earn_g: 0.08
+  Biotechnology:
+    pe: 30
+    roe: 0.10
+    margin: 0.10
+    de: 50
+    rev_g: 0.10
+    earn_g: 0.12
+  Drug Manufacturers - Specialty & Generic:
+    pe: 15
+    roe: 0.12
+    margin: 0.12
+    de: 55
+    rev_g: 0.05
+    earn_g: 0.06
+  Insurance - Property & Casualty:
+    pe: 13
+    roe: 0.12
+    margin: 0.09
+    de: 30
+    rev_g: 0.06
+    earn_g: 0.08
+  Insurance - Diversified:
+    pe: 14
+    roe: 0.15
+    margin: 0.12
+    de: 50
+    rev_g: 0.06
+    earn_g: 0.08
+  Asset Management:
+    pe: 16
+    roe: 0.14
+    margin: 0.22
+    de: 40
+    rev_g: 0.06
+    earn_g: 0.08
+  Credit Services:
+    pe: 14
+    roe: 0.18
+    margin: 0.20
+    de: 60
+    rev_g: 0.08
+    earn_g: 0.10
+  Discount Stores:
+    pe: 30
+    roe: 0.25
+    margin: 0.03
+    de: 70
+    rev_g: 0.07
+    earn_g: 0.08
+  Entertainment:
+    pe: 30
+    roe: 0.15
+    margin: 0.12
+    de: 65
+    rev_g: 0.08
+    earn_g: 0.10
+  Specialty Retail:
+    pe: 18
+    roe: 0.20
+    margin: 0.06
+    de: 50
+    rev_g: 0.05
+    earn_g: 0.06
+  Furnishings, Fixtures & Appliances:
+    pe: 15
+    roe: 0.15
+    margin: 0.07
+    de: 50
+    rev_g: 0.05
+    earn_g: 0.06

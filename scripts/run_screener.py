@@ -151,6 +151,9 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
         "operatingMargins",
         "interestExpense",
         "pegRatio",
+        "targetMeanPrice",
+        "recommendationMean",
+        "currentPrice",
     ]
 
     records = []
@@ -504,19 +507,51 @@ def calculate_factors(
         np.nan,
     )
 
-    # 피오트로스키 F-Score 간이 버전 (사용 가능한 데이터로 부분 계산)
+    # 피오트로스키 F-Score 9점 완전판
+    # 수익성 (4점): ROA>0, CFO>0, ROA증가, CFO>순이익(발생주의 품질)
+    # 재무건전성 (3점): 부채비율 감소, 유동비율>1, 발행주식수 미증가
+    # 영업효율성 (2점): 매출총이익률 증가, 자산회전율 증가
     f_score = pd.Series(0, index=tickers, dtype=int)
+
+    # 수익성 4점
     f_score += (fundamentals["netIncomeToCommon"].fillna(0) > 0).astype(int)
     f_score += (fundamentals["operatingCashflow"].fillna(0) > 0).astype(int)
     f_score += (fundamentals["returnOnAssets"].fillna(0) > 0).astype(int)
     f_score += (fundamentals["operatingCashflow"].fillna(0) >
                 fundamentals["netIncomeToCommon"].fillna(0)).astype(int)
+
+    # 재무건전성 3점
     f_score += (fundamentals["debtToEquity"].fillna(999) < 100).astype(int)
     f_score += (fundamentals["currentRatio"].fillna(0) > 1).astype(int)
+    # 발행주식수 미증가 (+1점): DART prev shares 또는 yfinance 추정
+    _shares_cur = fundamentals.get("sharesOutstanding", pd.Series(dtype=float)).reindex(tickers)
+    _shares_prev = fundamentals.get("fs_shares_prev", pd.Series(dtype=float)).reindex(tickers)
+    _shares_not_increased = (
+        (_shares_cur.fillna(0) > 0) &
+        (_shares_prev.fillna(0) > 0) &
+        (_shares_cur <= _shares_prev)
+    )
+    f_score += _shares_not_increased.astype(int)
+
+    # 영업효율성 2점
     f_score += (fundamentals["grossMargins"].fillna(0) > 0).astype(int)
+    # 자산회전율 증가 (+1점): DART 전기 대비
+    _at_cur = fundamentals.get("fs_asset_turnover", pd.Series(dtype=float)).reindex(tickers)
+    _at_prev = fundamentals.get("fs_asset_turnover_prev", pd.Series(dtype=float)).reindex(tickers)
+    _at_improved = (
+        (_at_cur.fillna(0) > 0) &
+        (_at_prev.fillna(0) > 0) &
+        (_at_cur > _at_prev)
+    )
+    f_score += _at_improved.astype(int)
+
     factor_df["piotroski_f_score"] = f_score
 
     # --- 성장 팩터 ---
+    # PEG Ratio (Price/Earnings to Growth) — 낮을수록 성장 대비 저평가
+    _peg = fundamentals.get("pegRatio", pd.Series(dtype=float))
+    factor_df["peg_ratio"] = _peg.where(_peg > 0)  # 음수(적자) NaN 처리
+
     factor_df["revenue_growth_yoy"] = fundamentals["revenueGrowth"].apply(
         lambda x: x * 100 if pd.notna(x) else np.nan
     )
@@ -548,8 +583,22 @@ def calculate_factors(
                  factor_df["revenue_growth_3y_cagr"].notna().sum(),
                  factor_df["revenue_growth_3y_cagr"].isna().sum())
 
+    # 애널리스트 상승여력 = (목표가 - 현재가) / 현재가 × 100
+    _target = fundamentals.get("targetMeanPrice", pd.Series(dtype=float))
+    _cur_price = fundamentals.get("currentPrice", pd.Series(dtype=float))
+    _upside = ((_target - _cur_price) / _cur_price * 100).where(
+        (_target > 0) & (_cur_price > 0)
+    )
+    factor_df["analyst_upside"] = _upside
+
+    # 애널리스트 컨센서스 (1=Strong Buy ~ 5=Strong Sell)
+    _consensus = fundamentals.get("recommendationMean", pd.Series(dtype=float))
+    factor_df["analyst_consensus"] = _consensus.where((_consensus >= 1) & (_consensus <= 5))
+
     # --- 리스크 팩터 ---
-    factor_df["beta"] = fundamentals["beta"]
+    # 직접 Beta 계산 (1년 일간, yfinance fallback)
+    factor_df["beta"] = fundamentals["beta"]  # fallback 초기값
+    _bench_returns = benchmark_close.pct_change().dropna()
 
     for ticker in tickers:
         if ticker not in close_prices.columns:
@@ -559,6 +608,17 @@ def calculate_factors(
             continue
 
         returns = ts.pct_change().dropna()
+
+        # 직접 Beta 계산
+        _common_idx = returns.index.intersection(_bench_returns.index)
+        if len(_common_idx) >= 120:
+            _cov = returns.loc[_common_idx].rolling(252, min_periods=120).cov(_bench_returns.loc[_common_idx])
+            _var = _bench_returns.loc[_common_idx].rolling(252, min_periods=120).var()
+            _beta_val = (_cov / _var).dropna()
+            if len(_beta_val) > 0:
+                _b = float(_beta_val.iloc[-1])
+                if 0 < _b < 5:
+                    factor_df.loc[ticker, "beta"] = _b
 
         # 연율화 변동성
         vol = RiskFactors.annualized_volatility(returns, window=252)

@@ -117,6 +117,121 @@ def analyze_market_sentiment() -> dict[str, float]:
     return sector_scores
 
 
+def _update_dynamic_benchmarks(factor_df: pd.DataFrame, fundamentals: pd.DataFrame, output_dir: Path) -> None:
+    """유니버스 중앙값으로 동적 벤치마크를 갱신한다."""
+    if "sector" not in factor_df.columns:
+        return
+
+    sector_bench = {}
+    for sec in factor_df["sector"].dropna().unique():
+        mask = factor_df["sector"] == sec
+        sub = factor_df[mask]
+        fund_sub = fundamentals.reindex(sub.index)
+        bench = {}
+        if "pe_ratio" in sub.columns:
+            bench["pe"] = round(float(sub["pe_ratio"].median()), 1) if sub["pe_ratio"].notna().sum() >= 5 else None
+        if "roe" in sub.columns:
+            bench["roe"] = round(float(sub["roe"].median() / 100), 3) if sub["roe"].notna().sum() >= 5 else None
+        if "operating_margin" in sub.columns:
+            bench["margin"] = round(float(sub["operating_margin"].median() / 100), 3) if sub["operating_margin"].notna().sum() >= 5 else None
+        if "debt_to_equity" in sub.columns:
+            bench["de"] = round(float(sub["debt_to_equity"].median()), 1) if sub["debt_to_equity"].notna().sum() >= 5 else None
+        if "revenue_growth_yoy" in sub.columns:
+            bench["rev_g"] = round(float(sub["revenue_growth_yoy"].median() / 100), 3) if sub["revenue_growth_yoy"].notna().sum() >= 5 else None
+        if "eps_growth_yoy" in sub.columns:
+            bench["earn_g"] = round(float(sub["eps_growth_yoy"].median() / 100), 3) if sub["eps_growth_yoy"].notna().sum() >= 5 else None
+        # None 값 제거
+        bench = {k: v for k, v in bench.items() if v is not None}
+        if bench:
+            sector_bench[sec] = bench
+
+    # 시장 전체 중앙값
+    market_default = {}
+    if "pe_ratio" in factor_df.columns and factor_df["pe_ratio"].notna().sum() >= 20:
+        market_default["pe"] = round(float(factor_df["pe_ratio"].median()), 1)
+    if "roe" in factor_df.columns and factor_df["roe"].notna().sum() >= 20:
+        market_default["roe"] = round(float(factor_df["roe"].median() / 100), 3)
+    if "operating_margin" in factor_df.columns and factor_df["operating_margin"].notna().sum() >= 20:
+        market_default["margin"] = round(float(factor_df["operating_margin"].median() / 100), 3)
+
+    dyn = {"sector": sector_bench}
+    if market_default:
+        dyn["market_default"] = market_default
+
+    output_dir.mkdir(exist_ok=True)
+    with open(output_dir / "benchmarks_dynamic.json", "w", encoding="utf-8") as f:
+        json.dump(dyn, f, ensure_ascii=False, indent=2)
+    logger.info("동적 벤치마크 갱신 완료: %d섹터", len(sector_bench))
+
+
+def analyze_kr_market_sentiment() -> dict[str, float]:
+    """KRX 업종별 ETF 모멘텀으로 한국 섹터 센티멘트를 분석한다."""
+    _cfg_path = PROJECT_ROOT / "config" / "korean_sector_etfs.yaml"
+    if not _cfg_path.exists():
+        return {}
+
+    try:
+        with open(_cfg_path, encoding="utf-8") as f:
+            cfg = yaml.safe_load(f)
+    except Exception:
+        return {}
+
+    sectors = cfg.get("sectors", {})
+    if not sectors:
+        return {}
+
+    etf_map = {name: info["etf"] for name, info in sectors.items() if "etf" in info}
+    etf_tickers = list(etf_map.values())
+
+    logger.info("KR 섹터 ETF 모멘텀 분석 중... (%d섹터)", len(etf_tickers))
+
+    # 센티멘트 가중치 로드
+    _uni_path = PROJECT_ROOT / "config" / "universe.yaml"
+    _sent_cfg = {}
+    try:
+        with open(_uni_path, encoding="utf-8") as _f:
+            _sent_cfg = yaml.safe_load(_f).get("sector_sentiment", {})
+    except Exception:
+        pass
+    _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
+    _r1w = _sent_cfg.get("ret_1m_weight", 0.30)
+    _maw = _sent_cfg.get("above_ma_weight", 0.05)
+    _max_adj = _sent_cfg.get("max_adjustment", 0.10)
+
+    try:
+        data = yf.download(etf_tickers, period="6mo", auto_adjust=True, progress=False)["Close"]
+    except Exception as e:
+        logger.warning("KR 섹터 ETF 다운로드 실패: %s", e)
+        return {}
+
+    if isinstance(data, pd.Series):
+        data = data.to_frame(etf_tickers[0])
+
+    sector_scores = {}
+    for sector_name, etf_ticker in etf_map.items():
+        if etf_ticker not in data.columns:
+            sector_scores[sector_name] = 1.0
+            continue
+
+        ts = data[etf_ticker].dropna()
+        if len(ts) < 60:
+            sector_scores[sector_name] = 1.0
+            continue
+
+        ret_3m = (ts.iloc[-1] / ts.iloc[-63] - 1) if len(ts) >= 63 else 0
+        ret_1m = (ts.iloc[-1] / ts.iloc[-21] - 1) if len(ts) >= 21 else 0
+        ma_len = min(120, len(ts))
+        ma = ts.rolling(ma_len).mean().iloc[-1]
+        above_ma = 1.0 if ts.iloc[-1] > ma else -0.5
+
+        raw_score = ret_3m * _r3w + ret_1m * _r1w + above_ma * _maw
+        multiplier = 1.0 + max(-_max_adj, min(_max_adj, raw_score))
+        sector_scores[sector_name] = round(multiplier, 3)
+
+    logger.info("KR 섹터 전망: %s", {k: f"{v:.3f}" for k, v in sorted(sector_scores.items(), key=lambda x: -x[1])})
+    return sector_scores
+
+
 # =========================================================================
 # 2. 유니버스 수집 (run_screener.py에서 가져옴)
 # =========================================================================
@@ -413,9 +528,9 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
 
     # 1) 섹터 전망 분석
     if market == "KR":
-        # 한국 시장: 섹터 ETF 분석 없음 (MVP)
-        sector_outlook = {}
-        logger.info("한국 시장 — 섹터 가중치 기본값(1.0) 사용")
+        sector_outlook = analyze_kr_market_sentiment()
+        if not sector_outlook:
+            logger.info("한국 시장 — 섹터 가중치 기본값(1.0) 사용")
     else:
         sector_outlook = analyze_market_sentiment()
 
@@ -442,6 +557,21 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     from scripts.run_screener import fetch_fundamentals, calculate_factors, apply_universe_filter
     fundamentals = fetch_fundamentals(tickers)
 
+    # KR 시장: DART OpenAPI로 재무데이터 보완
+    if market == "KR":
+        try:
+            from src.data.fetcher_dart import DartFetcher, merge_dart_fundamentals
+            dart = DartFetcher()
+            if dart.available:
+                dart_df = dart.fetch_all_kr_fundamentals(tickers)
+                if not dart_df.empty:
+                    fundamentals = merge_dart_fundamentals(fundamentals, dart_df)
+                    logger.info("DART 재무데이터 보완 완료: %d종목", len(dart_df))
+            else:
+                logger.info("DART API 키 미설정 — yfinance 단독 사용")
+        except Exception as e:
+            logger.warning("DART 연동 오류 (yfinance fallback): %s", e)
+
     if fundamentals.empty:
         logger.warning("재무 데이터 0건 — yfinance rate limit 감지. 1분 간격으로 해제 대기 시작...")
         attempt = 0
@@ -461,10 +591,26 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
             except Exception:
                 logger.info("rate limit 아직 유지 중... (%d분 경과)", attempt)
 
+    # 4-2) KR 외국인/기관 수급 데이터
+    kr_flow_df = pd.DataFrame()
+    if market == "KR":
+        try:
+            from src.data.fetcher_kr import fetch_kr_investor_flow
+            kr_flow_df = fetch_kr_investor_flow(tickers, days=20)
+        except Exception as e:
+            logger.warning("KR 수급 데이터 수집 오류 (무시): %s", e)
+
     # 5) 팩터 계산
     factor_df = calculate_factors(fundamentals, close, spy, volume)
     factor_df.insert(0, "company_name", factor_df.index.map(lambda t: name_map.get(t, "")))
     factor_df = apply_universe_filter(factor_df, fundamentals, close, f"{config_dir}/universe.yaml", market=market)
+
+    # KR 수급 팩터 추가
+    if market == "KR" and not kr_flow_df.empty:
+        for col in ["foreign_net_flow", "inst_net_flow"]:
+            if col in kr_flow_df.columns:
+                factor_df[col] = kr_flow_df[col].reindex(factor_df.index)
+        logger.info("KR 수급 팩터 추가: %d종목", kr_flow_df.index.isin(factor_df.index).sum())
 
     # KR 섹터 보완: yfinance 누락분을 FDR 데이터로 채움
     if market == "KR" and kr_sector_map and "sector" in factor_df.columns:
@@ -484,6 +630,12 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     screening, portfolio = comprehensive_scoring(
         factor_df, trend, sector_outlook, config_dir, top_n=top_n, market=market,
     )
+
+    # 7-1) 동적 벤치마크 갱신 (유니버스 중앙값 → benchmarks_dynamic.json)
+    try:
+        _update_dynamic_benchmarks(factor_df, fundamentals, output_dir=PROJECT_ROOT / "output")
+    except Exception as e:
+        logger.warning("동적 벤치마크 갱신 오류 (무시): %s", e)
 
     # 8) 저장
     output_dir = PROJECT_ROOT / "output"

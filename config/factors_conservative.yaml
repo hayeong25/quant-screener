@@ -100,11 +100,20 @@ categories:
     weight: 0.10                       # 성장보다 안정
     factors:
       - name: "revenue_growth_yoy"
-        weight: 0.35
+        weight: 0.20
         direction: "desc"
       - name: "eps_growth_yoy"
-        weight: 0.35
+        weight: 0.20
         direction: "desc"
       - name: "revenue_growth_3y_cagr"
-        weight: 0.30
+        weight: 0.20
         direction: "desc"
+      - name: "peg_ratio"
+        weight: 0.15
+        direction: "asc"
+      - name: "analyst_upside"
+        weight: 0.15
+        direction: "desc"
+      - name: "analyst_consensus"
+        weight: 0.10
+        direction: "asc"

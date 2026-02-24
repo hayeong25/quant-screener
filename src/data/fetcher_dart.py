@@ -1,0 +1,273 @@
+"""DART OpenAPI 재무제표 수집 모듈.
+
+DART API: https://opendart.fss.or.kr/
+KR 종목의 재무데이터를 yfinance 대신 공시 데이터에서 직접 수집한다.
+환경변수: DART_API_KEY
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import time
+import zipfile
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+import pandas as pd
+import urllib.request
+import urllib.parse
+
+logger = logging.getLogger(__name__)
+
+DART_BASE = "https://opendart.fss.or.kr/api"
+CORP_CODE_CACHE = Path(__file__).resolve().parent.parent.parent / "output" / "dart_corp_codes.json"
+
+
+class DartFetcher:
+    """DART OpenAPI를 통해 한국 상장법인 재무제표를 수집한다."""
+
+    def __init__(self):
+        from dotenv import load_dotenv
+        load_dotenv()
+        self.api_key = os.getenv("DART_API_KEY", "")
+        if not self.api_key:
+            logger.warning("DART_API_KEY 미설정 — DART 재무데이터 수집 불가")
+
+    @property
+    def available(self) -> bool:
+        return bool(self.api_key)
+
+    # ── corp_code 매핑 ────────────────────────────────────────────────
+
+    def _load_corp_codes(self) -> dict[str, str]:
+        """DART 고유번호 파일(corpCode.xml)에서 종목코드→corp_code 매핑을 구축한다."""
+        if CORP_CODE_CACHE.exists():
+            age = time.time() - CORP_CODE_CACHE.stat().st_mtime
+            if age < 7 * 86400:  # 7일 캐시
+                with open(CORP_CODE_CACHE, encoding="utf-8") as f:
+                    return json.load(f)
+
+        url = f"{DART_BASE}/corpCode.xml?crtfc_key={self.api_key}"
+        try:
+            resp = urllib.request.urlopen(url, timeout=30)
+            data = resp.read()
+        except Exception as e:
+            logger.error("DART corpCode 다운로드 실패: %s", e)
+            return {}
+
+        mapping: dict[str, str] = {}
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as zf:
+                xml_data = zf.read(zf.namelist()[0])
+            root = ET.fromstring(xml_data)
+            for item in root.iter("list"):
+                stock_code = item.findtext("stock_code", "").strip()
+                corp_code = item.findtext("corp_code", "").strip()
+                if stock_code and corp_code:
+                    mapping[stock_code] = corp_code
+        except Exception as e:
+            logger.error("DART corpCode 파싱 오류: %s", e)
+            return {}
+
+        CORP_CODE_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        with open(CORP_CODE_CACHE, "w", encoding="utf-8") as f:
+            json.dump(mapping, f)
+        logger.info("DART corp_code 매핑 완료: %d건", len(mapping))
+        return mapping
+
+    def _ticker_to_corp_code(self, ticker: str, mapping: dict[str, str]) -> str | None:
+        """yfinance 티커 (005930.KS) → DART corp_code."""
+        stock_code = ticker.replace(".KS", "").replace(".KQ", "")
+        return mapping.get(stock_code)
+
+    # ── 재무제표 조회 ─────────────────────────────────────────────────
+
+    def _fetch_single_account(
+        self, corp_code: str, bsns_year: str, reprt_code: str = "11011", fs_div: str = "CFS",
+    ) -> list[dict]:
+        """단일 기업의 전체 재무제표 항목을 조회한다.
+        reprt_code: 11011(사업보고서), 11012(반기), 11013(1분기), 11014(3분기)
+        fs_div: CFS(연결), OFS(별도)
+        """
+        params = urllib.parse.urlencode({
+            "crtfc_key": self.api_key,
+            "corp_code": corp_code,
+            "bsns_year": bsns_year,
+            "reprt_code": reprt_code,
+            "fs_div": fs_div,
+        })
+        url = f"{DART_BASE}/fnlttSinglAcntAll.json?{params}"
+        try:
+            resp = urllib.request.urlopen(url, timeout=15)
+            data = json.loads(resp.read())
+            if data.get("status") == "000":
+                return data.get("list", [])
+        except Exception:
+            pass
+        return []
+
+    def _parse_amount(self, val: str | None) -> float | None:
+        """DART 금액 문자열 → float (쉼표 제거, 빈값 None)."""
+        if not val or val.strip() in ("", "-"):
+            return None
+        try:
+            return float(val.replace(",", ""))
+        except (ValueError, TypeError):
+            return None
+
+    def _extract_metrics(self, items: list[dict]) -> dict:
+        """DART 재무제표 항목 리스트에서 핵심 지표를 추출한다."""
+        result: dict = {}
+        account_map = {
+            "매출액": "revenue",
+            "영업이익": "operating_income",
+            "당기순이익": "net_income",
+            "자산총계": "total_assets",
+            "부채총계": "total_liabilities",
+            "자본총계": "total_equity",
+            "유동자산": "current_assets",
+            "유동부채": "current_liabilities",
+            "매출원가": "cost_of_goods",
+            "매출총이익": "gross_profit",
+        }
+        for item in items:
+            name = item.get("account_nm", "").strip()
+            if name in account_map:
+                key = account_map[name]
+                val = self._parse_amount(item.get("thstrm_amount"))
+                if val is not None and key not in result:
+                    result[key] = val
+                # 전기(전년도) 데이터도 추출
+                prev_val = self._parse_amount(item.get("frmtrm_amount"))
+                if prev_val is not None:
+                    prev_key = f"{key}_prev"
+                    if prev_key not in result:
+                        result[prev_key] = prev_val
+        return result
+
+    # ── 전체 KR 유니버스 재무데이터 수집 ──────────────────────────────
+
+    def fetch_all_kr_fundamentals(self, tickers: list[str]) -> pd.DataFrame:
+        """KR 유니버스 전체의 재무데이터를 DART에서 수집한다."""
+        if not self.available:
+            return pd.DataFrame()
+
+        mapping = self._load_corp_codes()
+        if not mapping:
+            return pd.DataFrame()
+
+        current_year = str(pd.Timestamp.now().year - 1)  # 최신 사업보고서 = 전년도
+
+        records = []
+        success = 0
+        for tk in tickers:
+            corp_code = self._ticker_to_corp_code(tk, mapping)
+            if not corp_code:
+                continue
+
+            # 연결(CFS) 우선, 없으면 별도(OFS)
+            items = self._fetch_single_account(corp_code, current_year, "11011", "CFS")
+            if not items:
+                items = self._fetch_single_account(corp_code, current_year, "11011", "OFS")
+            if not items:
+                continue
+
+            metrics = self._extract_metrics(items)
+            if metrics:
+                metrics["ticker"] = tk
+                records.append(metrics)
+                success += 1
+
+            # Rate limit: 분당 600건이지만 안전하게
+            if success % 50 == 0:
+                time.sleep(1.0)
+
+        if not records:
+            return pd.DataFrame()
+
+        df = pd.DataFrame(records).set_index("ticker")
+        logger.info("DART 재무데이터 수집 완료: %d/%d종목", success, len(tickers))
+        return df
+
+
+def merge_dart_fundamentals(fundamentals: pd.DataFrame, dart_df: pd.DataFrame) -> pd.DataFrame:
+    """DART 데이터로 yfinance fundamentals를 보완한다. DART 우선, yfinance fallback."""
+    if dart_df.empty:
+        return fundamentals
+
+    for tk in dart_df.index:
+        if tk not in fundamentals.index:
+            continue
+        d = dart_df.loc[tk]
+
+        # 매출액
+        if pd.notna(d.get("revenue")) and pd.isna(fundamentals.loc[tk, "totalRevenue"]):
+            fundamentals.loc[tk, "totalRevenue"] = d["revenue"]
+
+        # 순이익
+        if pd.notna(d.get("net_income")) and pd.isna(fundamentals.loc[tk, "netIncomeToCommon"]):
+            fundamentals.loc[tk, "netIncomeToCommon"] = d["net_income"]
+
+        # ROE = 순이익 / 자본총계
+        equity = d.get("total_equity")
+        net_income = d.get("net_income")
+        if equity and net_income and equity > 0 and pd.isna(fundamentals.loc[tk, "returnOnEquity"]):
+            fundamentals.loc[tk, "returnOnEquity"] = net_income / equity
+
+        # ROA = 순이익 / 자산총계
+        assets = d.get("total_assets")
+        if assets and net_income and assets > 0 and pd.isna(fundamentals.loc[tk, "returnOnAssets"]):
+            fundamentals.loc[tk, "returnOnAssets"] = net_income / assets
+
+        # 매출총이익률
+        revenue = d.get("revenue")
+        gross_profit = d.get("gross_profit")
+        if revenue and gross_profit and revenue > 0 and pd.isna(fundamentals.loc[tk, "grossMargins"]):
+            fundamentals.loc[tk, "grossMargins"] = gross_profit / revenue
+
+        # 영업이익률
+        op_income = d.get("operating_income")
+        if revenue and op_income and revenue > 0:
+            if pd.isna(fundamentals.loc[tk, "operatingMargins"]):
+                fundamentals.loc[tk, "operatingMargins"] = op_income / revenue
+
+        # 부채비율 = 부채총계 / 자본총계 × 100
+        liabilities = d.get("total_liabilities")
+        if liabilities is not None and equity and equity > 0:
+            if pd.isna(fundamentals.loc[tk, "debtToEquity"]):
+                fundamentals.loc[tk, "debtToEquity"] = liabilities / equity * 100
+
+        # 유동비율 = 유동자산 / 유동부채
+        ca = d.get("current_assets")
+        cl = d.get("current_liabilities")
+        if ca and cl and cl > 0 and pd.isna(fundamentals.loc[tk, "currentRatio"]):
+            fundamentals.loc[tk, "currentRatio"] = ca / cl
+
+        # EBIT (영업이익) → ROIC 계산용
+        if pd.notna(d.get("operating_income")):
+            fundamentals.loc[tk, "fs_ebit"] = d["operating_income"]
+        if pd.notna(d.get("total_equity")) and pd.notna(d.get("total_liabilities")):
+            fundamentals.loc[tk, "fs_invested_capital"] = d["total_equity"] + d.get("total_liabilities", 0)
+        if pd.notna(d.get("revenue")):
+            fundamentals.loc[tk, "fs_revenue_latest"] = d["revenue"]
+        if pd.notna(d.get("revenue_prev")):
+            fundamentals.loc[tk, "fs_revenue_3y_ago"] = d["revenue_prev"]
+            fundamentals.loc[tk, "fs_cagr_years"] = 1.0  # 전기 대비
+
+        # F-Score용 전년도 데이터
+        if pd.notna(d.get("total_assets")) and pd.notna(d.get("total_assets_prev")):
+            if d["total_assets"] > 0 and d.get("total_assets_prev", 0) > 0:
+                at = revenue / d["total_assets"] if revenue else 0
+                at_prev = d.get("revenue_prev", 0) / d["total_assets_prev"] if d.get("revenue_prev") else 0
+                fundamentals.loc[tk, "fs_asset_turnover"] = at
+                fundamentals.loc[tk, "fs_asset_turnover_prev"] = at_prev
+
+        shares = fundamentals.loc[tk, "sharesOutstanding"] if "sharesOutstanding" in fundamentals.columns else None
+        if pd.notna(shares):
+            fundamentals.loc[tk, "fs_shares_prev"] = shares  # 근사값 (DART에서 전기 주식수 미제공 시)
+
+    logger.info("DART → yfinance 보완 완료: %d종목", len(dart_df))
+    return fundamentals

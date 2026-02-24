@@ -70,3 +70,51 @@ def fetch_korean_universe(
 
     logger.info("유니버스: %d종목 (섹터 매핑: %d종목)", len(tickers), len(sector_map))
     return tickers, name_map, sector_map
+
+
+def fetch_kr_investor_flow(tickers: list[str], days: int = 20) -> pd.DataFrame:
+    """pykrx를 사용하여 KR 종목의 외국인/기관 순매수 데이터를 수집한다.
+
+    Returns:
+        DataFrame with columns: foreign_net_flow, inst_net_flow (20일 누적 순매수 금액, 억원)
+        Index: yfinance 티커 형식 (예: '005930.KS')
+    """
+    try:
+        from pykrx import stock as pykrx_stock
+    except ImportError:
+        logger.warning("pykrx 미설치 — KR 수급 데이터 수집 불가 (pip install pykrx)")
+        return pd.DataFrame()
+
+    from datetime import datetime, timedelta
+
+    end_date = datetime.now().strftime("%Y%m%d")
+    start_date = (datetime.now() - timedelta(days=days * 2)).strftime("%Y%m%d")  # 여유있게
+
+    records = []
+    for tk in tickers:
+        # yfinance 티커 → 종목코드
+        code = tk.replace(".KS", "").replace(".KQ", "")
+        try:
+            df = pykrx_stock.get_market_trading_value_by_date(
+                start_date, end_date, code
+            )
+            if df is None or df.empty:
+                continue
+            # 최근 N 거래일
+            df = df.tail(days)
+            foreign_net = df["외국인합계"].sum() / 1e8 if "외국인합계" in df.columns else 0
+            inst_net = df["기관합계"].sum() / 1e8 if "기관합계" in df.columns else 0
+            records.append({
+                "ticker": tk,
+                "foreign_net_flow": round(foreign_net, 1),
+                "inst_net_flow": round(inst_net, 1),
+            })
+        except Exception as e:
+            logger.debug("수급 데이터 수집 실패 (%s): %s", tk, e)
+
+    if not records:
+        return pd.DataFrame()
+
+    result = pd.DataFrame(records).set_index("ticker")
+    logger.info("KR 수급 데이터 수집 완료: %d종목 (%d일 누적)", len(result), days)
+    return result

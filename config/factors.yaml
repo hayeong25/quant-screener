@@ -84,14 +84,23 @@ categories:
     weight: 0.20                   # 기존 과소평가 보정 (15% → 20%)
     factors:
       - name: "revenue_growth_yoy"
-        weight: 0.35
+        weight: 0.20
         direction: "desc"
       - name: "eps_growth_yoy"
-        weight: 0.35
+        weight: 0.20
         direction: "desc"
       - name: "revenue_growth_3y_cagr"
-        weight: 0.30
+        weight: 0.20
         direction: "desc"
+      - name: "peg_ratio"
+        weight: 0.15
+        direction: "asc"           # 낮을수록 성장 대비 저평가
+      - name: "analyst_upside"
+        weight: 0.15
+        direction: "desc"          # 높을수록 상승여력 큼
+      - name: "analyst_consensus"
+        weight: 0.10
+        direction: "asc"           # 낮을수록 매수 추천 (1=Strong Buy)
 
   risk:
     weight: 0.15                   # 하방 보호 강화 (10% → 15%, 4팩터)

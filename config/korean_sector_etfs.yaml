@@ -1,0 +1,55 @@
+# =============================================================================
+# KRX 업종별 대표 ETF 매핑 — KR 섹터 센티멘트 분석용
+# =============================================================================
+# 각 섹터에 대해 KODEX/TIGER 등 대표 ETF를 지정한다.
+# yfinance 티커 형식: 코드.KS (KOSPI 상장 ETF)
+#
+# sector 이름은 fetcher_kr.py에서 부여하는 한국어 섹터명과 일치해야 한다.
+# =============================================================================
+
+sectors:
+  반도체:
+    etf: "091160.KS"      # KODEX 반도체
+    label: "Semiconductors"
+  자동차:
+    etf: "091180.KS"      # KODEX 자동차
+    label: "Automobiles"
+  2차전지:
+    etf: "305720.KS"      # KODEX 2차전지산업
+    label: "Secondary Battery"
+  바이오:
+    etf: "244580.KS"      # KODEX 바이오
+    label: "Bio/Healthcare"
+  은행:
+    etf: "091170.KS"      # KODEX 은행
+    label: "Banks"
+  철강:
+    etf: "117680.KS"      # KODEX 철강
+    label: "Steel"
+  건설:
+    etf: "117700.KS"      # KODEX 건설
+    label: "Construction"
+  IT:
+    etf: "261060.KS"      # KODEX IT
+    label: "IT"
+  화학:
+    etf: "117690.KS"      # KODEX 화학
+    label: "Chemicals"
+  에너지:
+    etf: "117460.KS"      # KODEX 에너지화학
+    label: "Energy"
+  미디어:
+    etf: "266360.KS"      # KODEX 미디어&엔터
+    label: "Media/Entertainment"
+  증권:
+    etf: "102970.KS"      # KODEX 증권
+    label: "Securities"
+  보험:
+    etf: "140700.KS"      # KODEX 보험
+    label: "Insurance"
+  운송:
+    etf: "140710.KS"      # KODEX 운송
+    label: "Transport"
+  기계:
+    etf: "102960.KS"      # KODEX 기계장비
+    label: "Machinery"
