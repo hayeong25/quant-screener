@@ -47,7 +47,7 @@ class RiskFactors:
         Returns:
             음수 값 (예: -0.30 = 30% 하락)
         """
-        rolling_max = close.expanding(min_periods=1).max()
+        rolling_max = close.rolling(window=window, min_periods=1).max()
         drawdown = (close - rolling_max) / rolling_max
         return drawdown.rolling(window=window, min_periods=1).min()
 
