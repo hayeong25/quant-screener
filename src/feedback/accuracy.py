@@ -55,6 +55,9 @@ def evaluate_accuracy(
     history_path = feedback_dir / f"recommendation_history_{market}.csv"
     accuracy_path = feedback_dir / f"accuracy_report_{market}.csv"
 
+    # 거래 비용 (루프 밖에서 1회만 로드)
+    _tc = _load_transaction_costs(market)
+
     if not history_path.exists():
         logger.info("추천 이력 없음 — 적중률 평가 건너뜀")
         return
@@ -139,7 +142,6 @@ def evaluate_accuracy(
 
             return_pct = (price_at_eval - price_at_rec) / price_at_rec * 100
             # 거래 비용 차감 (매수+매도 왕복)
-            _tc = _load_transaction_costs(market)
             return_pct_net = return_pct - _tc
             benchmark_return_pct = (spy_at_eval - spy_at_rec) / spy_at_rec * 100
             excess_return_pct = return_pct_net - benchmark_return_pct
