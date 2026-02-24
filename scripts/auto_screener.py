@@ -355,7 +355,12 @@ def comprehensive_scoring(
     logger.info("종합 스코어링 시작...")
 
     # 안정형 팩터 스코어 (최적화 가중치 override 포함)
-    registry = FactorRegistry(f"{config_dir}/factors_conservative.yaml")
+    # KR 시장은 수급 팩터 포함 전용 설정, US는 안정형 설정
+    _factor_cfg = "factors_kr.yaml" if _mkt == "KR" else "factors_conservative.yaml"
+    _factor_path = f"{config_dir}/{_factor_cfg}"
+    if not Path(_factor_path).exists():
+        _factor_path = f"{config_dir}/factors_conservative.yaml"
+    registry = FactorRegistry(_factor_path)
 
     # 자가개선 시스템: 최적화된 가중치가 있으면 override
     _mkt = kwargs.get("market", "US")
