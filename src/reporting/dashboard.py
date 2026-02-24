@@ -881,10 +881,20 @@ if my_holdings:
     st.subheader("매도 시그널")
     try:
         from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
+        # settings.yaml에서 매도 시그널 설정 로드
+        _sell_cfg = None
+        try:
+            _sell_cfg_path = ROOT / "config" / "settings.yaml"
+            if _sell_cfg_path.exists():
+                with open(_sell_cfg_path, encoding="utf-8") as _scf:
+                    _sell_cfg = (yaml.safe_load(_scf) or {}).get("sell_signals")
+        except Exception:
+            pass
+        # 매도 시그널용 FX: 이미 로드된 hold_fx 사용
+        _sell_fx = hold_fx if hold_fx > 0 else 1.0
         _sell_rows = []
         for h in my_holdings:
             _tk = h["ticker"]
-            _cost = h.get("cost_krw", 0) / h.get("shares", 1) if h.get("shares") else 0
             try:
                 import yfinance as _yf_sell
                 _sell_ts = _yf_sell.download(_tk, period="3mo", auto_adjust=True, progress=False)["Close"]
@@ -901,9 +911,16 @@ if my_holdings:
                 if _market_code == "KR":
                     _cost_per_unit = _cost_per
                 else:
-                    _cost_per_unit = _cost_per / 1400 if _cost_per > 1000 else _cost_per  # 원화→달러 추정
-
-                _sig = compute_sell_signals(_sell_ts, _cost_per_unit)
+                    _cost_per_unit = _cost_per / _sell_fx if _sell_fx > 1 else _cost_per
+                # 보유 일수 계산 (buy_date 있으면 사용)
+                _hold_days = 0
+                if h.get("buy_date"):
+                    try:
+                        _buy_dt = pd.Timestamp(h["buy_date"])
+                        _hold_days = (pd.Timestamp.now() - _buy_dt).days
+                    except Exception:
+                        pass
+                _sig = compute_sell_signals(_sell_ts, _cost_per_unit, hold_days=_hold_days, config=_sell_cfg)
                 _kr_name = get_korean_name(_tk, h.get("name", _tk))
                 _pnl = (_cur_price / _cost_per_unit - 1) * 100 if _cost_per_unit > 0 else 0
                 _sell_rows.append({
