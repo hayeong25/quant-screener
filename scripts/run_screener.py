@@ -498,13 +498,14 @@ def calculate_factors(
     )
 
     # 이자보상배율 = EBITDA / 이자비용
-    # 이자비용 0(무부채)이면 NaN (정규화에서 제외, 가중치 재분배)
+    # 이자비용 0(무부채 기업)이면 높은 값(100) 부여 — 재무건전성 최상
     _ebitda = fundamentals["ebitda"].fillna(0)
     _interest = fundamentals.get("interestExpense", pd.Series(dtype=float)).fillna(0).abs()
+    _has_ebitda = _ebitda != 0
     factor_df["interest_coverage"] = np.where(
         _interest > 0,
         _ebitda / _interest,
-        np.nan,
+        np.where(_has_ebitda, 100.0, np.nan),  # 무부채+EBITDA있음→100, 데이터없음→NaN
     )
 
     # 피오트로스키 F-Score 9점 완전판
@@ -521,7 +522,9 @@ def calculate_factors(
                 fundamentals["netIncomeToCommon"].fillna(0)).astype(int)
 
     # 재무건전성 3점
-    f_score += (fundamentals["debtToEquity"].fillna(999) < 100).astype(int)
+    # D/E 데이터 없으면 0점 (감점 아님), 있으면 < 100일 때 +1점
+    _de = fundamentals["debtToEquity"]
+    f_score += (_de.notna() & (_de < 100)).astype(int)
     f_score += (fundamentals["currentRatio"].fillna(0) > 1).astype(int)
     # 발행주식수 미증가 (+1점): DART prev shares 또는 yfinance 추정
     _shares_cur = fundamentals.get("sharesOutstanding", pd.Series(dtype=float)).reindex(tickers)
