@@ -324,12 +324,12 @@ def send_screening_alert(market: str = "US") -> bool:
             with open(names_path, encoding="utf-8") as f:
                 kr_names = yaml.safe_load(f) or {}
 
-    # 전체 분석 결과에서 상승 가능성 '매우 높음' (composite_score >= 65) 필터
-    very_high = screening[screening["composite_score"] >= 65]
-    logger.info("상승 가능성 '매우 높음': %d종목 → 매수 타이밍 분석 중...", len(very_high))
+    # 전체 분석 결과에서 상승 가능성 '높음' 이상 (composite_score >= 60) 필터
+    high_upside = screening[screening["composite_score"] >= 60]
+    logger.info("상승 가능성 '높음' 이상: %d종목 → 매수 타이밍 분석 중...", len(high_upside))
 
     # 해당 종목들의 가격 데이터로 매수 타이밍 계산
-    candidates = very_high.index.tolist()
+    candidates = high_upside.index.tolist()
     try:
         prices = yf.download(candidates, period="3mo", auto_adjust=True, progress=False)["Close"]
         if isinstance(prices, pd.Series):
@@ -337,35 +337,45 @@ def send_screening_alert(market: str = "US") -> bool:
     except Exception:
         prices = pd.DataFrame()
 
-    # '매우 높음' + '지금 매수' 필터 → 점수 높은 순 최대 10개
-    top_filtered = []
-    for ticker, row in very_high.iterrows():
+    # '높음 이상' + '지금 매수/매수 괜찮음' 필터 → 점수 높은 순 최대 10개
+    top_buy_now = []
+    top_buy_ok = []
+    for ticker, row in high_upside.iterrows():
         if not prices.empty and ticker in prices.columns:
             ts = prices[ticker].dropna()
             timing = _buy_timing_label(ts)
+            name = kr_names.get(ticker, ticker)
             if timing == "지금 매수":
-                name = kr_names.get(ticker, ticker)
-                top_filtered.append(name)
-        if len(top_filtered) >= 10:
+                top_buy_now.append(name)
+            elif timing == "매수 괜찮음":
+                top_buy_ok.append(name)
+        if len(top_buy_now) + len(top_buy_ok) >= 15:
             break
+    top_filtered = top_buy_now[:10] + top_buy_ok[:max(0, 10 - len(top_buy_now))]
 
     # ── 메시지 구성 ──
     updated = meta.get("last_updated", "알 수 없음")
 
-    # 배당 ETF 중 매수 타이밍 '지금 매수'만 필터
+    # 배당 ETF 중 매수 타이밍 '지금 매수' 또는 '매수 괜찮음'
     logger.info("배당 ETF 데이터 수집 중...")
     etf_results = _fetch_kr_etf_timings() if market == "KR" else _fetch_etf_timings()
-    etf_filtered = [
+    etf_buy_now = [
         name if market == "KR" else f"{name}({tk})"
         for name, tk, timing in etf_results
         if timing == "지금 매수"
     ]
+    etf_buy_ok = [
+        name if market == "KR" else f"{name}({tk})"
+        for name, tk, timing in etf_results
+        if timing == "매수 괜찮음"
+    ]
+    etf_filtered = etf_buy_now[:10] + etf_buy_ok[:max(0, 10 - len(etf_buy_now))]
 
     market_label = market
     lines = [
         f"📊 <b>Quant Screener {market_label}</b>  ({updated})",
         "",
-        f"<b>1. TOP 30</b> (상승 가능성 매우 높음 + 지금 매수)",
+        f"<b>1. TOP 추천</b> (상승 가능성 높음 + 매수 적기)",
     ]
 
     if top_filtered:
@@ -375,7 +385,7 @@ def send_screening_alert(market: str = "US") -> bool:
         lines.append("해당 종목 없음")
 
     lines.append("")
-    lines.append(f"<b>2. 배당 ETF</b> (지금 매수)")
+    lines.append(f"<b>2. 배당 ETF</b> (매수 적기)")
 
     if etf_filtered:
         for j, name in enumerate(etf_filtered[:10], 1):
@@ -444,13 +454,13 @@ def _hourly_alert(market: str) -> bool:
             with open(names_path, encoding="utf-8") as f:
                 names_map = yaml.safe_load(f) or {}
 
-    # 상승 가능성 '매우 높음' 필터
-    very_high = screening[screening["composite_score"] >= 65]
-    logger.info("[%s 장중] 상승 가능성 '매우 높음': %d종목 → 실시간 타이밍 분석...",
-                market, len(very_high))
+    # 상승 가능성 '높음' 이상 필터
+    high_upside = screening[screening["composite_score"] >= 60]
+    logger.info("[%s 장중] 상승 가능성 '높음' 이상: %d종목 → 실시간 타이밍 분석...",
+                market, len(high_upside))
 
     # 실시간 가격으로 매수 타이밍 재계산
-    candidates = very_high.index.tolist()
+    candidates = high_upside.index.tolist()
     try:
         prices = yf.download(candidates, period="3mo", auto_adjust=True, progress=False)["Close"]
         if isinstance(prices, pd.Series):
@@ -458,25 +468,35 @@ def _hourly_alert(market: str) -> bool:
     except Exception:
         prices = pd.DataFrame()
 
-    top_filtered = []
+    top_buy_now = []
+    top_buy_ok = []
     for ticker in candidates:
         if not prices.empty and ticker in prices.columns:
             ts = prices[ticker].dropna()
             timing = _buy_timing_label(ts)
+            name = names_map.get(ticker, ticker)
             if timing == "지금 매수":
-                name = names_map.get(ticker, ticker)
-                top_filtered.append(name)
-        if len(top_filtered) >= 10:
+                top_buy_now.append(name)
+            elif timing == "매수 괜찮음":
+                top_buy_ok.append(name)
+        if len(top_buy_now) + len(top_buy_ok) >= 15:
             break
+    top_filtered = top_buy_now[:10] + top_buy_ok[:max(0, 10 - len(top_buy_now))]
 
     # 배당 ETF 실시간 타이밍
     logger.info("[%s 장중] 배당 ETF 타이밍 분석...", market)
     etf_results = _fetch_kr_etf_timings() if market == "KR" else _fetch_etf_timings()
-    etf_filtered = [
+    etf_buy_now = [
         name if market == "KR" else f"{name}({tk})"
         for name, tk, timing in etf_results
         if timing == "지금 매수"
     ]
+    etf_buy_ok = [
+        name if market == "KR" else f"{name}({tk})"
+        for name, tk, timing in etf_results
+        if timing == "매수 괜찮음"
+    ]
+    etf_filtered = etf_buy_now[:10] + etf_buy_ok[:max(0, 10 - len(etf_buy_now))]
 
     # 보유 종목 알림
     logger.info("[%s 장중] 보유 종목 평가 중...", market)
@@ -486,7 +506,7 @@ def _hourly_alert(market: str) -> bool:
     lines = [
         f"📊 <b>Quant Screener {market}</b> 장중 ({now_str})",
         "",
-        f"<b>1. TOP 30</b> (상승 가능성 매우 높음 + 지금 매수)",
+        f"<b>1. TOP 추천</b> (상승 가능성 높음 + 매수 적기)",
     ]
 
     if top_filtered:
@@ -496,7 +516,7 @@ def _hourly_alert(market: str) -> bool:
         lines.append("해당 종목 없음")
 
     lines.append("")
-    lines.append(f"<b>2. 배당 ETF</b> (지금 매수)")
+    lines.append(f"<b>2. 배당 ETF</b> (매수 적기)")
 
     if etf_filtered:
         for j, name in enumerate(etf_filtered[:10], 1):
