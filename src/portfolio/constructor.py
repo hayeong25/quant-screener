@@ -126,7 +126,7 @@ class PortfolioConstructor:
 
         # 섹터 비중 제한 (sector_map 있을 때만)
         if sector_map is not None and not sector_map.empty:
-            sectors = sector_map.reindex(result.index)
+            sectors = sector_map.reindex(result.index).fillna("Unknown")
             for _ in range(5):  # 최대 5회 반복 수렴
                 sector_weights = result.groupby(sectors)["weight"].sum()
                 over = sector_weights[sector_weights > max_sector_weight]
