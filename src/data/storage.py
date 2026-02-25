@@ -17,7 +17,7 @@ class StorageManager:
 
     def __init__(self, config_path: str = "config/settings.yaml"):
         with open(config_path, encoding="utf-8") as f:
-            cfg = yaml.safe_load(f)["database"]
+            cfg = (yaml.safe_load(f) or {}).get("database", {"path": "output/quant.duckdb"})
         db_path = Path(cfg["path"])
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = duckdb.connect(str(db_path))
