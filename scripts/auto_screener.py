@@ -424,12 +424,12 @@ def comprehensive_scoring(
     combined["sector"] = factors.loc[common, "sector"]
     combined["sector_mult"] = combined["sector"].map(sector_outlook).fillna(1.0)
 
-    # 추세 품질 점수
+    # 추세 품질 점수 (NaN 방어: fillna(0) 후 rank)
     combined["trend_score"] = (
-        combined["r_squared"].rank(pct=True) * 40
-        + combined["trend_return"].rank(pct=True) * 25
-        + (1 - combined["smoothness"].rank(pct=True)) * 20
-        + combined["pos_months"].rank(pct=True) * 15
+        combined["r_squared"].fillna(0).rank(pct=True) * 40
+        + combined["trend_return"].fillna(0).rank(pct=True) * 25
+        + (1 - combined["smoothness"].fillna(1).rank(pct=True)) * 20
+        + combined["pos_months"].fillna(0).rank(pct=True) * 15
     )
 
     # 최종 종합 점수 — 추세 상태에 따라 보너스/감점 (하드 필터 X)

@@ -119,7 +119,7 @@ def detect_regime(
     x = np.arange(len(recent))
     y = recent.values.astype(float)
     y = y.flatten() if y.ndim > 1 else y
-    if len(y) < 5 or y.mean() == 0:
+    if len(y) < 5 or abs(y.mean()) < 1e-10:
         daily_return_trend = 0.0
     else:
         slope = float(np.polyfit(x, y, 1)[0])

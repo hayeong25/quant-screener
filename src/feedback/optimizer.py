@@ -246,6 +246,9 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     result = minimize(_evaluate_weights, x0, args=(windowed_train,), method="Nelder-Mead",
                       options={"maxiter": 500, "xatol": 1e-4, "fatol": 1e-4})
 
+    if not result.success:
+        logger.warning("최적화 미수렴: %s — baseline 유지", result.message)
+
     opt_cat_w = _softmax(result.x[:5])
     new_cat_weights = {c: float(round(opt_cat_w[i], 4)) for i, c in enumerate(CATEGORY_NAMES)}
 

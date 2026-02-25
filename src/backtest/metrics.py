@@ -26,7 +26,7 @@ class PerformanceMetrics:
     @staticmethod
     def sharpe_ratio(returns: pd.Series, risk_free: float | None = None) -> float:
         """샤프 비율 = (연환산 수익 - 무위험이자율) / 연환산 변동성."""
-        if returns.empty or returns.std() == 0:
+        if returns.empty or abs(returns.std()) < 1e-10:
             return 0.0
         rf = risk_free if risk_free is not None else PerformanceMetrics.RISK_FREE_RATE
         excess = returns.mean() - rf / PerformanceMetrics.TRADING_DAYS
@@ -40,7 +40,7 @@ class PerformanceMetrics:
         rf = risk_free if risk_free is not None else PerformanceMetrics.RISK_FREE_RATE
         excess = returns.mean() - rf / PerformanceMetrics.TRADING_DAYS
         downside = returns[returns < 0].std()
-        if downside == 0 or pd.isna(downside):
+        if pd.isna(downside) or abs(downside) < 1e-10:
             return 0.0
         return float(excess / downside * np.sqrt(PerformanceMetrics.TRADING_DAYS))
 
