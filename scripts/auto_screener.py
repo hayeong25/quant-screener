@@ -791,21 +791,29 @@ def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
     logger.info("KR 장중 파이프라인 스케줄러 시작 (KRX 09:00~15:30 KST, 1시간 간격)")
 
     was_open = False
+    run_count = 0
+    fail_count = 0
 
     while True:
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
         if cal.is_open_on_minute(now_utc):
             was_open = True
+            run_count += 1
             try:
+                _start = time.time()
                 run_pipeline(config_dir, top_n=top_n, market="KR")
-                logger.info("KR 장중 파이프라인 완료")
+                _elapsed = time.time() - _start
+                logger.info("KR 장중 파이프라인 완료 (실행 #%d, %.1f초)", run_count, _elapsed)
             except Exception as e:
-                logger.error("KR 장중 파이프라인 오류: %s", e, exc_info=True)
+                fail_count += 1
+                logger.error("KR 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
+                             run_count, fail_count, e, exc_info=True)
             logger.info("다음 실행: 1시간 후")
             time.sleep(3600)
         else:
             if was_open:
-                logger.info("KRX 장 마감 — KR 장중 스케줄러 종료")
+                logger.info("KRX 장 마감 — KR 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
+                            run_count, fail_count)
                 break
             time.sleep(60)
 
@@ -824,21 +832,29 @@ def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
     logger.info("US 장중 파이프라인 스케줄러 시작 (NYSE 09:30~16:00 ET, 1시간 간격)")
 
     was_open = False
+    run_count = 0
+    fail_count = 0
 
     while True:
         now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
         if cal.is_open_on_minute(now_utc):
             was_open = True
+            run_count += 1
             try:
+                _start = time.time()
                 run_pipeline(config_dir, top_n=top_n, market="US")
-                logger.info("US 장중 파이프라인 완료")
+                _elapsed = time.time() - _start
+                logger.info("US 장중 파이프라인 완료 (실행 #%d, %.1f초)", run_count, _elapsed)
             except Exception as e:
-                logger.error("US 장중 파이프라인 오류: %s", e, exc_info=True)
+                fail_count += 1
+                logger.error("US 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
+                             run_count, fail_count, e, exc_info=True)
             logger.info("다음 실행: 1시간 후")
             time.sleep(3600)
         else:
             if was_open:
-                logger.info("NYSE 장 마감 — US 장중 스케줄러 종료")
+                logger.info("NYSE 장 마감 — US 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
+                            run_count, fail_count)
                 break
             time.sleep(60)
 

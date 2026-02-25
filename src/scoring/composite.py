@@ -77,6 +77,8 @@ class CompositeScorer:
         if sector_neutral and sectors is None:
             logger.warning("sector_neutral=true이나 'sector' 컬럼 없음 — 전체 기준 정규화")
             sector_neutral = False
+        if sectors is not None:
+            sectors = sectors.fillna("Unknown")
 
         result = pd.DataFrame(index=factor_df.index)
 
