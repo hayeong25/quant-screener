@@ -173,18 +173,18 @@ def parse_usd_trades(pages_text: list[str]) -> list[dict]:
         # fee
         fee_krw = 0
         if i < len(lines):
-            fn = re.findall(r"[\d,]+", lines[i].strip())
+            fn = re.findall(r"[\d,]+(?:\.\d+)?", lines[i].strip())
             if fn:
-                fee_krw = int(fn[0].replace(",", ""))
+                fee_krw = int(round(float(fn[0].replace(",", ""))))
             i += 1
         fee_usd = read_val_and_usd()
 
         # tax
         tax_krw = 0
         if i < len(lines):
-            tn = re.findall(r"[\d,]+", lines[i].strip())
+            tn = re.findall(r"[\d,]+(?:\.\d+)?", lines[i].strip())
             if tn:
-                tax_krw = int(tn[0].replace(",", ""))
+                tax_krw = int(round(float(tn[0].replace(",", ""))))
             i += 1
         tax_usd = read_val_and_usd()
 
