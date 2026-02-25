@@ -204,7 +204,7 @@ def apply_risk_constraints(
 
     # 재정규화
     total = result["weight"].sum()
-    if total > 0:
+    if total > 1e-10:
         result["weight"] = result["weight"] / total
 
     return result

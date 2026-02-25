@@ -896,8 +896,9 @@ if _accuracy_path.exists():
             if _acc_strong.empty:
                 st.info("강력 매수 적중률 데이터가 아직 없습니다.")
             else:
-                _rec_dates = sorted(_acc_strong["rec_date"].unique())
-                st.caption(f"평가 기간: {_rec_dates[0]} ~ {_rec_dates[-1]} ({len(_rec_dates)}일)")
+                _rec_dates = sorted(_acc_strong["rec_date"].dropna().unique()) if "rec_date" in _acc_strong.columns else []
+                if _rec_dates:
+                    st.caption(f"평가 기간: {_rec_dates[0]} ~ {_rec_dates[-1]} ({len(_rec_dates)}일)")
                 if not _render_accuracy_cards(_acc_strong, [7, 14, 30]):
                     st.info("7일 이상 경과한 데이터가 축적되면 적중률이 표시됩니다.")
                 with st.expander("단기 참고 (1~5일)", expanded=False):
@@ -908,8 +909,9 @@ if _accuracy_path.exists():
             if _acc_top30.empty:
                 st.info("적중률 데이터 축적 중...")
             else:
-                _rec_dates_all = sorted(_acc_top30["rec_date"].unique())
-                st.caption(f"평가 기간: {_rec_dates_all[0]} ~ {_rec_dates_all[-1]} ({len(_rec_dates_all)}일)")
+                _rec_dates_all = sorted(_acc_top30["rec_date"].dropna().unique()) if "rec_date" in _acc_top30.columns else []
+                if _rec_dates_all:
+                    st.caption(f"평가 기간: {_rec_dates_all[0]} ~ {_rec_dates_all[-1]} ({len(_rec_dates_all)}일)")
                 if not _render_accuracy_cards(_acc_top30, [7, 14, 30]):
                     st.info("7일 이상 경과한 데이터가 축적되면 적중률이 표시됩니다.")
                 with st.expander("단기 참고 (1~5일)", expanded=False):

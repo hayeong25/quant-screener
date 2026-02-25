@@ -15,9 +15,11 @@ class PerformanceMetrics:
     @staticmethod
     def cagr(returns: pd.Series) -> float:
         """연평균 복합 성장률 (CAGR)."""
-        if returns.empty:
+        if returns.empty or returns.isna().all():
             return 0.0
         total_return = (1 + returns).prod()
+        if pd.isna(total_return) or total_return <= 0:
+            return 0.0
         years = len(returns) / PerformanceMetrics.TRADING_DAYS
         if years <= 0:
             return 0.0
@@ -26,7 +28,8 @@ class PerformanceMetrics:
     @staticmethod
     def sharpe_ratio(returns: pd.Series, risk_free: float | None = None) -> float:
         """샤프 비율 = (연환산 수익 - 무위험이자율) / 연환산 변동성."""
-        if returns.empty or abs(returns.std()) < 1e-10:
+        _std = returns.std()
+        if returns.empty or pd.isna(_std) or abs(_std) < 1e-10:
             return 0.0
         rf = risk_free if risk_free is not None else PerformanceMetrics.RISK_FREE_RATE
         excess = returns.mean() - rf / PerformanceMetrics.TRADING_DAYS
@@ -47,12 +50,13 @@ class PerformanceMetrics:
     @staticmethod
     def max_drawdown(returns: pd.Series) -> float:
         """최대 낙폭 (MDD) — 음수 값으로 반환."""
-        if returns.empty:
+        if returns.empty or returns.isna().all():
             return 0.0
         cumulative = (1 + returns).cumprod()
         peak = cumulative.cummax()
         drawdown = (cumulative - peak) / peak
-        return float(drawdown.min())
+        mdd = drawdown.min()
+        return float(mdd) if pd.notna(mdd) else 0.0
 
     @staticmethod
     def calmar_ratio(returns: pd.Series) -> float:
@@ -75,8 +79,8 @@ class PerformanceMetrics:
             "sortino_ratio": cls.sortino_ratio(returns),
             "max_drawdown": cls.max_drawdown(returns),
             "calmar_ratio": cls.calmar_ratio(returns),
-            "volatility": float(returns.std() * np.sqrt(cls.TRADING_DAYS)) if not returns.empty else 0.0,
-            "total_return": float((1 + returns).prod() - 1) if not returns.empty else 0.0,
+            "volatility": float(returns.std() * np.sqrt(cls.TRADING_DAYS)) if not returns.empty and not returns.isna().all() else 0.0,
+            "total_return": float((1 + returns).prod() - 1) if not returns.empty and not returns.isna().all() else 0.0,
         }
 
         if benchmark_returns is not None and not benchmark_returns.empty:
