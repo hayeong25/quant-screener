@@ -283,8 +283,8 @@ def classify_buy_style(
         long_term_score += 2
         reasons.append("저평가+성장")
 
-    # 8) 모멘텀 강하지만 펀더멘탈 약함 → 단타
-    if m >= 65 and fundamental_strength < 50:
+    # 8) 모멘텀 강하지만 펀더멘탈(quality+value+growth) 약함 → 단타
+    if m >= 60 and fundamental_strength < 50:
         short_term_score += 2
         reasons.append("모멘텀만 강함")
 

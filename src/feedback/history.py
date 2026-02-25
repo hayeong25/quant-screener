@@ -179,6 +179,11 @@ def save_recommendations(
     # 중복 방지: (date, ticker, source) 기존 존재 시 스킵
     if history_path.exists():
         existing = pd.read_csv(history_path)
+        # 스키마 마이그레이션: 기존 CSV에 buy_style 컬럼 없으면 추가
+        if not existing.empty and "buy_style" not in existing.columns:
+            existing["buy_style"] = ""
+            existing.to_csv(history_path, index=False)
+            logger.info("추천 이력 CSV 마이그레이션: buy_style 컬럼 추가")
         if not existing.empty:
             existing_keys = set(
                 zip(existing["date"].astype(str), existing["ticker"], existing["source"])
