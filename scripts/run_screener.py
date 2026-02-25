@@ -477,7 +477,7 @@ def calculate_factors(
     _nopat = _ebit_s * (1 - _eff_tax_rate)
     _roic = np.where(
         (_inv_cap_s.fillna(0) > 0) & (_ebit_s.fillna(0) > 0),
-        (_nopat / _inv_cap_s) * 100,
+        (_nopat / _inv_cap_s.replace(0, np.nan)) * 100,
         np.nan,
     )
     factor_df["roic"] = pd.Series(_roic, index=tickers)
@@ -581,7 +581,7 @@ def calculate_factors(
 
     _cagr = np.where(
         (_rev_latest.fillna(0) > 0) & (_rev_3y.fillna(0) > 0) & (_cagr_years_series > 0),
-        (np.power(_rev_latest / _rev_3y, 1.0 / _cagr_years_series) - 1) * 100,
+        (np.power(_rev_latest / _rev_3y.replace(0, np.nan), 1.0 / _cagr_years_series.replace(0, np.nan)) - 1) * 100,
         np.nan,
     )
     factor_df["revenue_growth_3y_cagr"] = pd.Series(_cagr, index=tickers)
@@ -593,7 +593,7 @@ def calculate_factors(
     # 애널리스트 상승여력 = (목표가 - 현재가) / 현재가 × 100
     _target = fundamentals.get("targetMeanPrice", pd.Series(dtype=float))
     _cur_price = fundamentals.get("currentPrice", pd.Series(dtype=float))
-    _upside = ((_target - _cur_price) / _cur_price * 100).where(
+    _upside = ((_target - _cur_price) / _cur_price.replace(0, np.nan) * 100).where(
         (_target > 0) & (_cur_price > 0)
     )
     factor_df["analyst_upside"] = _upside
