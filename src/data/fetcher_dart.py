@@ -238,36 +238,36 @@ def merge_dart_fundamentals(fundamentals: pd.DataFrame, dart_df: pd.DataFrame) -
         # ROE = 순이익 / 자본총계
         equity = d.get("total_equity")
         net_income = d.get("net_income")
-        if equity and net_income and equity > 0 and pd.isna(fundamentals.loc[tk, "returnOnEquity"]):
+        if pd.notna(equity) and pd.notna(net_income) and equity > 0 and pd.isna(fundamentals.loc[tk, "returnOnEquity"]):
             fundamentals.loc[tk, "returnOnEquity"] = net_income / equity
 
         # ROA = 순이익 / 자산총계
         assets = d.get("total_assets")
-        if assets and net_income and assets > 0 and pd.isna(fundamentals.loc[tk, "returnOnAssets"]):
+        if pd.notna(assets) and pd.notna(net_income) and assets > 0 and pd.isna(fundamentals.loc[tk, "returnOnAssets"]):
             fundamentals.loc[tk, "returnOnAssets"] = net_income / assets
 
         # 매출총이익률
         revenue = d.get("revenue")
         gross_profit = d.get("gross_profit")
-        if revenue and gross_profit and revenue > 0 and pd.isna(fundamentals.loc[tk, "grossMargins"]):
+        if pd.notna(revenue) and pd.notna(gross_profit) and revenue > 0 and pd.isna(fundamentals.loc[tk, "grossMargins"]):
             fundamentals.loc[tk, "grossMargins"] = gross_profit / revenue
 
         # 영업이익률
         op_income = d.get("operating_income")
-        if revenue and op_income and revenue > 0:
+        if pd.notna(revenue) and pd.notna(op_income) and revenue > 0:
             if pd.isna(fundamentals.loc[tk, "operatingMargins"]):
                 fundamentals.loc[tk, "operatingMargins"] = op_income / revenue
 
         # 부채비율 = 부채총계 / 자본총계 × 100
         liabilities = d.get("total_liabilities")
-        if liabilities is not None and equity and equity > 0:
+        if pd.notna(liabilities) and pd.notna(equity) and equity > 0:
             if pd.isna(fundamentals.loc[tk, "debtToEquity"]):
                 fundamentals.loc[tk, "debtToEquity"] = liabilities / equity * 100
 
         # 유동비율 = 유동자산 / 유동부채
         ca = d.get("current_assets")
         cl = d.get("current_liabilities")
-        if ca and cl and cl > 0 and pd.isna(fundamentals.loc[tk, "currentRatio"]):
+        if pd.notna(ca) and pd.notna(cl) and cl > 0 and pd.isna(fundamentals.loc[tk, "currentRatio"]):
             fundamentals.loc[tk, "currentRatio"] = ca / cl
 
         # EBIT (영업이익) → ROIC 계산용

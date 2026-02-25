@@ -579,13 +579,20 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     # 3) 가격 데이터
     logger.info("가격 데이터 다운로드...")
     _raw = yf.download(tickers, period="2y", auto_adjust=True, progress=False)
+    if _raw.empty:
+        logger.error("가격 데이터 다운로드 실패 (빈 DataFrame)")
+        return
     close = _raw["Close"]
     volume = _raw["Volume"]
     logger.info("가격 데이터: %d일 × %d종목", *close.shape)
 
     # 벤치마크: US → SPY, KR → ^KS11 (KOSPI)
     benchmark_ticker = "^KS11" if market == "KR" else "SPY"
-    spy = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False)["Close"]
+    _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False)
+    if _bm_raw.empty:
+        logger.error("벤치마크(%s) 다운로드 실패", benchmark_ticker)
+        return
+    spy = _bm_raw["Close"]
 
     # 4) 재무 데이터 (rate limit 시 1분 간격 재시도)
     from scripts.run_screener import fetch_fundamentals, calculate_factors, apply_universe_filter
