@@ -500,7 +500,9 @@ def calculate_factors(
     # 이자보상배율 = EBITDA / 이자비용
     # 이자비용 0(무부채 기업)이면 높은 값(100) 부여 — 재무건전성 최상
     _ebitda = fundamentals["ebitda"].fillna(0)
-    _interest = fundamentals.get("interestExpense", pd.Series(dtype=float)).fillna(0).abs()
+    _interest = pd.to_numeric(
+        fundamentals.get("interestExpense", pd.Series(dtype=float)), errors="coerce"
+    ).fillna(0).abs()
     _has_ebitda = _ebitda != 0
     factor_df["interest_coverage"] = np.where(
         _interest > 0,
