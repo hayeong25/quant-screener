@@ -68,5 +68,11 @@ class DataFetcher:
     # ------------------------------------------------------------------
     def fetch_sp500_tickers(self) -> list[str]:
         """S&P 500 구성 종목 티커 리스트를 반환한다."""
-        table = pd.read_html("https://en.wikipedia.org/wiki/List_of_S%26P_500_companies")
+        import io
+        import urllib.request
+        url = "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            html = resp.read().decode("utf-8")
+        table = pd.read_html(io.StringIO(html))
         return table[0]["Symbol"].str.replace(".", "-", regex=False).tolist()

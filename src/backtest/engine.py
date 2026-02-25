@@ -128,6 +128,8 @@ class BacktestEngine:
                 continue
 
             top_stocks = day_scores.nlargest(top_n, "composite_score")
+            if top_stocks.empty:
+                continue
             new_holdings = {
                 tk: 1.0 / len(top_stocks) for tk in top_stocks.index
             }

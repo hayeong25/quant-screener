@@ -473,7 +473,7 @@ def calculate_factors(
     _default_tax = pd.Series(_us_tax, index=tickers)
     _kr_mask = pd.Series(tickers).str.endswith((".KS", ".KQ")).values
     _default_tax[_kr_mask] = _kr_tax
-    _eff_tax_rate = (_tax_s / _ebit_s).clip(0, 0.5).fillna(_default_tax)
+    _eff_tax_rate = (_tax_s / _ebit_s.replace(0, np.nan)).clip(0, 0.5).fillna(_default_tax)
     _nopat = _ebit_s * (1 - _eff_tax_rate)
     _roic = np.where(
         (_inv_cap_s.fillna(0) > 0) & (_ebit_s.fillna(0) > 0),
@@ -621,7 +621,7 @@ def calculate_factors(
         if len(_common_idx) >= 120:
             _cov = returns.loc[_common_idx].rolling(252, min_periods=120).cov(_bench_returns.loc[_common_idx])
             _var = _bench_returns.loc[_common_idx].rolling(252, min_periods=120).var()
-            _beta_val = (_cov / _var).dropna()
+            _beta_val = (_cov / _var.replace(0, np.nan)).dropna()
             if len(_beta_val) > 0:
                 _b = _beta_val.iloc[-1].item() if hasattr(_beta_val.iloc[-1], 'item') else float(_beta_val.iloc[-1])
                 if 0 < _b < 5:
