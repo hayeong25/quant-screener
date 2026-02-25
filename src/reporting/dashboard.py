@@ -848,34 +848,6 @@ if _weights_path.exists():
             use_container_width=True,
         )
 
-st.markdown("---")
-
-# ── 시장 레짐 ──
-_regime_data = _meta.get("regime")
-if _regime_data:
-    st.subheader("시장 레짐")
-    _regime_label = _regime_data.get("label", "알 수 없음")
-    _regime_type = _regime_data.get("regime", "sideways")
-    _regime_conf = _regime_data.get("confidence", 0)
-    _regime_emoji = {"bull": "\U0001f7e2", "bear": "\U0001f534", "sideways": "\U0001f7e1"}.get(_regime_type, "\U0001f7e1")
-
-    _rc1, _rc2 = st.columns([1, 2])
-    with _rc1:
-        st.markdown(
-            f"<div style='text-align:center; padding:20px; border-radius:12px; "
-            f"border:1px solid #333; background:#1a1a2e;'>"
-            f"<div style='font-size:48px;'>{_regime_emoji}</div>"
-            f"<div style='font-size:24px; font-weight:bold; margin:8px 0;'>{_regime_label}</div>"
-            f"<div style='font-size:14px; color:#888;'>확신도 {_regime_conf*100:.0f}%</div>"
-            f"</div>",
-            unsafe_allow_html=True,
-        )
-    with _rc2:
-        _regime_signals = _regime_data.get("signals", {})
-        _sig_rows = [{"시그널": k, "상태": v} for k, v in _regime_signals.items() if k != "종합점수"]
-        if _sig_rows:
-            st.dataframe(pd.DataFrame(_sig_rows).set_index("시그널"), use_container_width=True)
-
 # ── 매도 시그널 (보유 종목) ──
 if my_holdings:
     st.markdown("---")
