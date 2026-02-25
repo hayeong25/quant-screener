@@ -96,3 +96,9 @@ class StorageManager:
     def close(self) -> None:
         """DB 연결을 종료한다."""
         self._conn.close()
+
+    def __enter__(self) -> StorageManager:
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        self.close()

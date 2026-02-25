@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from .timing import compute_rsi, compute_macd, compute_bollinger
+from .timing import compute_rsi, compute_macd_crossover, compute_bollinger
 
 logger = logging.getLogger(__name__)
 
@@ -108,15 +108,9 @@ def compute_sell_signals(
             reasons.append(f"RSI 과매수 ({rsi:.0f})")
             urgency += 1
 
-        # MACD 데드크로스 (히스토그램 시리즈로 1회 계산)
+        # MACD 데드크로스
         if len(ts) >= 36:
-            ema_fast = ts.ewm(span=12, adjust=False).mean()
-            ema_slow = ts.ewm(span=26, adjust=False).mean()
-            macd_line = ema_fast - ema_slow
-            signal_line = macd_line.ewm(span=9, adjust=False).mean()
-            hist = macd_line - signal_line
-            hist_now = float(hist.iloc[-1])
-            hist_prev = float(hist.iloc[-2])
+            hist_now, hist_prev = compute_macd_crossover(ts)
             if hist_now < 0 and hist_prev >= 0:
                 reasons.append("MACD 데드크로스")
                 urgency += 1

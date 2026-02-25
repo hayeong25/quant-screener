@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from .timing import compute_rsi, compute_timing_score, compute_macd, compute_bollinger
+from .timing import compute_rsi, compute_timing_score, compute_macd_crossover, compute_bollinger
 
 logger = logging.getLogger(__name__)
 
@@ -215,8 +215,7 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
 
         # MACD 시그널
         if len(ts) >= 35:
-            _, _, hist_now = compute_macd(ts)
-            _, _, hist_prev = compute_macd(ts.iloc[:-1])
+            hist_now, hist_prev = compute_macd_crossover(ts)
             if hist_now > 0 and hist_prev <= 0:
                 score += 1
             elif hist_now < 0 and hist_prev >= 0:

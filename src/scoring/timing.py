@@ -37,6 +37,23 @@ def compute_macd(
     return float(macd_line.iloc[-1]), float(signal_line.iloc[-1]), float(histogram.iloc[-1])
 
 
+def compute_macd_crossover(
+    ts: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9,
+) -> tuple[float, float]:
+    """MACD 히스토그램의 현재/이전 값을 반환한다 (크로스오버 감지용).
+
+    compute_macd(ts) + compute_macd(ts.iloc[:-1]) 대신 1회 계산으로 동일 결과.
+    """
+    if len(ts) < slow + signal + 1:
+        return 0.0, 0.0
+    ema_fast = ts.ewm(span=fast, adjust=False).mean()
+    ema_slow = ts.ewm(span=slow, adjust=False).mean()
+    macd_line = ema_fast - ema_slow
+    signal_line = macd_line.ewm(span=signal, adjust=False).mean()
+    histogram = macd_line - signal_line
+    return float(histogram.iloc[-1]), float(histogram.iloc[-2])
+
+
 # ── 볼린저 밴드 계산 ──────────────────────────────────────────────────
 
 def compute_bollinger(
@@ -129,8 +146,7 @@ def compute_timing_score(
 
     # MACD 시그널 (골든크로스/데드크로스)
     if len(ts) >= 35:
-        _, _, hist_now = compute_macd(ts)
-        _, _, hist_prev = compute_macd(ts.iloc[:-1])
+        hist_now, hist_prev = compute_macd_crossover(ts)
         if hist_now > 0 and hist_prev <= 0:
             score += 1  # MACD 골든크로스
         elif hist_now < 0 and hist_prev >= 0:
