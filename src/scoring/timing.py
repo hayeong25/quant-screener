@@ -81,7 +81,7 @@ def timing_score_to_label(score: int) -> str:
         return "매수 괜찮음"
     elif score == 0:
         return "중립"
-    elif score >= -1:
+    elif score == -1:
         return "조금 대기"
     return "대기 권장"
 
@@ -188,7 +188,7 @@ def compute_target_price(
         return None
     elif timing_score == 0:
         return int(round(ma20 * fx))
-    elif timing_score >= -1:
+    elif timing_score == -1:
         return int(round(ma20 * 0.98 * fx))
     return int(round(ma20 * 0.95 * fx))
 

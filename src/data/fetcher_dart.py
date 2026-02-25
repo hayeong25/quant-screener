@@ -108,8 +108,8 @@ class DartFetcher:
             data = json.loads(resp.read())
             if data.get("status") == "000":
                 return data.get("list", [])
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("DART API 호출 실패 (%s/%s): %s", corp_code, bsns_year, e)
         return []
 
     def _parse_amount(self, val: str | None) -> float | None:

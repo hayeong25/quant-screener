@@ -124,9 +124,10 @@ def compute_sell_signals(
                 urgency += 1
 
         # MA20 하향 이탈 (기존 상승 추세에서)
-        ma20 = float(ts.rolling(20).mean().iloc[-1])
+        _ma20_series = ts.rolling(20).mean()
+        ma20 = float(_ma20_series.iloc[-1])
         if pd.notna(ma20) and len(ts) >= 25:
-            prev_ma20 = float(ts.rolling(20).mean().iloc[-5])
+            prev_ma20 = float(_ma20_series.iloc[-5])
             if pd.notna(prev_ma20):
                 was_above = float(ts.iloc[-5]) > prev_ma20
                 now_below = current < ma20
