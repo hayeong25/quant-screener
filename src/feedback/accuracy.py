@@ -77,6 +77,10 @@ def evaluate_accuracy(
 
     new_rows: list[dict] = []
 
+    # SPY 타입 변환 (루프 밖에서 1회만)
+    spy_series = spy_prices if isinstance(spy_prices, pd.Series) else spy_prices.squeeze()
+    spy_valid = spy_series.dropna()
+
     for _, rec in history.iterrows():
         rec_date_str = str(rec["date"])
         ticker = rec["ticker"]
@@ -109,8 +113,6 @@ def evaluate_accuracy(
             continue
 
         # SPY 추천일 가격
-        spy_series = spy_prices if isinstance(spy_prices, pd.Series) else spy_prices.squeeze()
-        spy_valid = spy_series.dropna()
         spy_rec_dates = spy_valid.index[spy_valid.index <= rec_dt]
         if spy_rec_dates.empty:
             continue
