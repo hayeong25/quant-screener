@@ -31,8 +31,8 @@ class RiskReport:
 # ── 기본 제약 ──────────────────────────────────────────────────────────
 
 DEFAULT_CONSTRAINTS = {
-    "max_sector_weight": 0.30,     # 섹터 최대 30%
-    "max_single_position": 0.10,   # 단일 종목 최대 10%
+    "max_sector_weight": 0.25,     # 섹터 최대 25% (config/universe.yaml 동기화)
+    "max_single_position": 0.05,   # 단일 종목 최대 5% (config/universe.yaml 동기화)
     "max_correlation": 0.70,       # 평균 상관계수 경고 기준
     "max_portfolio_vol": 0.30,     # 포트폴리오 최대 연환산 변동성 30%
     "max_portfolio_beta": 1.3,     # 포트폴리오 최대 베타
@@ -172,8 +172,8 @@ def analyze_portfolio_risk(
 def apply_risk_constraints(
     portfolio: pd.DataFrame,
     sector_map: pd.Series | None = None,
-    max_sector: float = 0.30,
-    max_position: float = 0.10,
+    max_sector: float = 0.25,
+    max_position: float = 0.05,
 ) -> pd.DataFrame:
     """리스크 제약을 적용하여 포트폴리오 비중을 조정한다.
 

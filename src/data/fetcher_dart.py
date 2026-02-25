@@ -47,8 +47,11 @@ class DartFetcher:
         if CORP_CODE_CACHE.exists():
             age = time.time() - CORP_CODE_CACHE.stat().st_mtime
             if age < 7 * 86400:  # 7일 캐시
-                with open(CORP_CODE_CACHE, encoding="utf-8") as f:
-                    return json.load(f)
+                try:
+                    with open(CORP_CODE_CACHE, encoding="utf-8") as f:
+                        return json.load(f)
+                except (json.JSONDecodeError, OSError) as e:
+                    logger.warning("캐시 파일 손상, 재다운로드: %s", e)
 
         url = f"{DART_BASE}/corpCode.xml?crtfc_key={self.api_key}"
         try:

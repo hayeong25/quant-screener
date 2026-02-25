@@ -490,6 +490,10 @@ def comprehensive_scoring(
     n_dip = top_n - min(n_uptrend, len(uptrend))
 
     top = pd.concat([uptrend.head(n_uptrend), dip_buy.head(n_dip)])
+    if top.empty:
+        logger.warning("필터 통과 종목 없음 — 빈 결과 반환")
+        empty = pd.DataFrame(columns=["composite_score", "rank"])
+        return empty, pd.DataFrame(columns=["weight", "composite_score"])
     # 최종 점수순 재정렬
     top = top.sort_values("final_score", ascending=False)
 
