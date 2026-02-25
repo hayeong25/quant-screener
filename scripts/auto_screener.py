@@ -688,10 +688,14 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     today = pd.Timestamp.now().strftime("%Y%m%d")
 
     suffix = f"{market}_{today}"
-    screening.to_csv(output_dir / f"screening_{suffix}.csv")
-    portfolio.to_csv(output_dir / f"portfolio_{suffix}.csv")
-    factor_df.to_csv(output_dir / f"factors_{suffix}.csv")
-    trend.to_csv(output_dir / f"trend_analysis_{suffix}.csv")
+    try:
+        screening.to_csv(output_dir / f"screening_{suffix}.csv")
+        portfolio.to_csv(output_dir / f"portfolio_{suffix}.csv")
+        factor_df.to_csv(output_dir / f"factors_{suffix}.csv")
+        trend.to_csv(output_dir / f"trend_analysis_{suffix}.csv")
+    except OSError as e:
+        logger.error("CSV 저장 실패: %s — 파이프라인 중단", e)
+        raise
 
     # 메타 정보 저장 (대시보드에서 표시용)
     meta = {
@@ -709,8 +713,11 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
             "confidence": round(regime_info.confidence, 3),
             "signals": regime_info.signals,
         }
-    with open(output_dir / f"meta_{market}.json", "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=2)
+    try:
+        with open(output_dir / f"meta_{market}.json", "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=2)
+    except OSError as e:
+        logger.error("메타 정보 저장 실패: %s", e)
 
     # 9) 추천 이력 저장
     try:

@@ -71,9 +71,13 @@ def load_data(market: str = "US") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFr
     else:
         tag = latest
 
-    screening = pd.read_csv(output / f"screening_{tag}.csv", index_col=0)
-    factors = pd.read_csv(output / f"factors_{tag}.csv", index_col=0)
-    portfolio = pd.read_csv(output / f"portfolio_{tag}.csv", index_col=0)
+    try:
+        screening = pd.read_csv(output / f"screening_{tag}.csv", index_col=0)
+        factors = pd.read_csv(output / f"factors_{tag}.csv", index_col=0)
+        portfolio = pd.read_csv(output / f"portfolio_{tag}.csv", index_col=0)
+    except (FileNotFoundError, pd.errors.ParserError) as e:
+        st.error(f"스크리닝 결과 로드 실패: {e}. 파이프라인을 다시 실행하세요.")
+        st.stop()
 
     return screening, factors, portfolio
 
@@ -517,6 +521,7 @@ def _upside_label(score):
 
 rows = []
 for ticker in top30_tickers:
+  try:
     row_s = top30.loc[ticker]
     name_kr = name_map.get(ticker, "")
     sector_kr = sector_map.get(ticker, "")
@@ -569,6 +574,9 @@ for ticker in top30_tickers:
     # 분야를 맨 앞에 배치
     row_dict = {"분야": row_dict.pop("분야"), **row_dict}
     rows.append(row_dict)
+  except Exception as _row_err:
+    logger.warning("종목 %s 처리 오류: %s", ticker, _row_err)
+    continue
 
 display_df = pd.DataFrame(rows)
 
