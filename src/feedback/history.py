@@ -177,28 +177,31 @@ def save_recommendations(
     new_df = pd.DataFrame(rows, columns=HISTORY_COLS)
 
     # 중복 방지: (date, ticker, source) 기존 존재 시 스킵
-    if history_path.exists():
-        existing = pd.read_csv(history_path)
-        # 스키마 마이그레이션: 기존 CSV에 buy_style 컬럼 없으면 추가
-        if not existing.empty and "buy_style" not in existing.columns:
-            existing["buy_style"] = ""
-            existing.to_csv(history_path, index=False)
-            logger.info("추천 이력 CSV 마이그레이션: buy_style 컬럼 추가")
-        if not existing.empty:
-            existing_keys = set(
-                zip(existing["date"].astype(str), existing["ticker"], existing["source"])
-            )
-            new_df = new_df[
-                ~new_df.apply(
-                    lambda r: (str(r["date"]), r["ticker"], r["source"]) in existing_keys,
-                    axis=1,
+    try:
+        if history_path.exists():
+            existing = pd.read_csv(history_path)
+            # 스키마 마이그레이션: 기존 CSV에 buy_style 컬럼 없으면 추가
+            if not existing.empty and "buy_style" not in existing.columns:
+                existing["buy_style"] = ""
+                existing.to_csv(history_path, index=False)
+                logger.info("추천 이력 CSV 마이그레이션: buy_style 컬럼 추가")
+            if not existing.empty:
+                existing_keys = set(
+                    zip(existing["date"].astype(str), existing["ticker"], existing["source"])
                 )
-            ]
-        if new_df.empty:
-            logger.info("추천 이력: 중복 — 새 기록 없음 (%s)", date)
-            return
-        new_df.to_csv(history_path, mode="a", header=False, index=False)
-    else:
-        new_df.to_csv(history_path, index=False)
+                new_df = new_df[
+                    ~new_df.apply(
+                        lambda r: (str(r["date"]), r["ticker"], r["source"]) in existing_keys,
+                        axis=1,
+                    )
+                ]
+            if new_df.empty:
+                logger.info("추천 이력: 중복 — 새 기록 없음 (%s)", date)
+                return
+            new_df.to_csv(history_path, mode="a", header=False, index=False)
+        else:
+            new_df.to_csv(history_path, index=False)
 
-    logger.info("추천 이력 저장: %d건 (%s)", len(new_df), date)
+        logger.info("추천 이력 저장: %d건 (%s)", len(new_df), date)
+    except OSError as e:
+        logger.error("추천 이력 저장 실패: %s", e)

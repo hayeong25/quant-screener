@@ -177,9 +177,11 @@ def evaluate_accuracy(
 
     new_df = pd.DataFrame(new_rows, columns=ACCURACY_COLS)
 
-    if accuracy_path.exists():
-        new_df.to_csv(accuracy_path, mode="a", header=False, index=False)
-    else:
-        new_df.to_csv(accuracy_path, index=False)
-
-    logger.info("적중률 평가 완료: %d건 추가", len(new_rows))
+    try:
+        if accuracy_path.exists():
+            new_df.to_csv(accuracy_path, mode="a", header=False, index=False)
+        else:
+            new_df.to_csv(accuracy_path, index=False)
+        logger.info("적중률 평가 완료: %d건 추가", len(new_rows))
+    except OSError as e:
+        logger.error("적중률 평가 저장 실패: %s", e)

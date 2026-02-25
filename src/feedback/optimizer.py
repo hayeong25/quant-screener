@@ -300,10 +300,12 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         "accepted": True,
     })
 
-    with open(weights_path, "w", encoding="utf-8") as f:
-        json.dump(result_data, f, ensure_ascii=False, indent=2)
-
-    logger.info("가중치 자동 조정 완료: %s", new_cat_weights)
+    try:
+        with open(weights_path, "w", encoding="utf-8") as f:
+            json.dump(result_data, f, ensure_ascii=False, indent=2)
+        logger.info("가중치 자동 조정 완료: %s", new_cat_weights)
+    except OSError as e:
+        logger.error("가중치 저장 실패: %s", e)
 
 
 def _save_log(
@@ -336,5 +338,8 @@ def _save_log(
         "accepted": accepted,
     })
 
-    with open(weights_path, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    try:
+        with open(weights_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+    except OSError as e:
+        logger.error("최적화 로그 저장 실패: %s", e)
