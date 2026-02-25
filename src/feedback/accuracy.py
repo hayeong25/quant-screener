@@ -24,7 +24,7 @@ def _load_transaction_costs(market: str = "US") -> float:
         tc = cfg.get("transaction_costs", {}).get(market.lower(), {})
         # 매수 + 매도 왕복 비용
         commission = tc.get("commission_pct", 0)
-        tax = tc.get("tax_pct", 0)
+        tax = tc.get("tax_pct", 0) + tc.get("sec_fee_pct", 0)
         slippage = tc.get("slippage_pct", 0)
         fx = tc.get("fx_conversion_pct", 0)
         # 매수: commission + slippage + fx, 매도: commission + tax + slippage
