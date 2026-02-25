@@ -725,7 +725,7 @@ if my_holdings:
     with col_h4:
         st.metric("보유 종목 수", f"{len(my_holdings)}종목")
 
-    st.dataframe(hold_df, width="stretch", height=500)
+    st.dataframe(hold_df, width="stretch", height=500, hide_index=True)
 
     # ── 포트폴리오 리스크 모니터링 ──
     with st.expander("포트폴리오 리스크 분석", expanded=False):
@@ -883,7 +883,7 @@ if _accuracy_path.exists():
         )
 
         # 데이터 성숙도 경고
-        _all_rec_dates = sorted(_acc_top30["rec_date"].unique()) if "rec_date" in _acc_top30.columns else []
+        _all_rec_dates = sorted(_acc_top30["rec_date"].dropna().unique()) if "rec_date" in _acc_top30.columns else []
         _n_days = len(_all_rec_dates)
         if _n_days < 30:
             st.warning(
