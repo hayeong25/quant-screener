@@ -22,6 +22,7 @@ from dotenv import load_dotenv
 from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import compute_holding_score, upside_label
 from src.scoring.etf_scoring import compute_etf_score
+from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +280,82 @@ def _fetch_holdings_alerts(market: str = "US") -> tuple[list[str], list[str]]:
     return aggressive_buy, stop_loss
 
 
+def _fetch_sell_signals(market: str = "US") -> list[dict]:
+    """보유 종목의 매도 시그널을 분석하여 긴급도 높은 순으로 반환한다."""
+    import yfinance as yf
+
+    holdings_path = PROJECT_ROOT / "config" / "my_holdings.yaml"
+    if not holdings_path.exists():
+        return []
+
+    _key = "holdings_kr" if market == "KR" else "holdings"
+    with open(holdings_path, encoding="utf-8") as f:
+        holdings = (yaml.safe_load(f) or {}).get(_key, [])
+    if not holdings:
+        return []
+
+    # 매도 설정 로드
+    settings_path = PROJECT_ROOT / "config" / "settings.yaml"
+    sell_cfg = None
+    if settings_path.exists():
+        with open(settings_path, encoding="utf-8") as f:
+            sell_cfg = (yaml.safe_load(f) or {}).get("sell_signals")
+
+    tickers = [h["ticker"] for h in holdings]
+    try:
+        prices = yf.download(tickers, period="1y", auto_adjust=True, progress=False)["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(name=tickers[0])
+    except Exception:
+        return []
+
+    if market == "KR":
+        fx = 1.0
+    else:
+        try:
+            fx = float(yf.Ticker("USDKRW=X").history(period="1d")["Close"].iloc[-1])
+        except Exception:
+            fx = 1400.0
+
+    alerts = []
+    for h in holdings:
+        tk = h["ticker"]
+        nm = h["name"]
+        shares = h["shares"]
+        cost_krw = h.get("cost_krw", 0)
+
+        if tk not in prices.columns:
+            continue
+        ts = prices[tk].dropna()
+        if len(ts) < 5:
+            continue
+
+        cost_per_share = cost_krw / shares / fx if shares > 0 and fx > 0 and cost_krw > 0 else float(ts.iloc[-1])
+
+        hold_days = 0
+        buy_date = h.get("buy_date")
+        if buy_date:
+            try:
+                hold_days = (pd.Timestamp.now() - pd.Timestamp(buy_date)).days
+            except Exception:
+                pass
+
+        sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg)
+        if sig.urgency >= 1:
+            alerts.append({
+                "name": nm,
+                "ticker": tk,
+                "action": sig.action,
+                "urgency": sig.urgency,
+                "label": sell_urgency_label(sig.urgency),
+                "pnl_pct": sig.pnl_pct,
+                "reasons": sig.reasons[:3],
+            })
+
+    alerts.sort(key=lambda x: -x["urgency"])
+    return alerts
+
+
 def send_screening_alert(market: str = "US") -> bool:
     """파이프라인 완료 후 TOP 30 + 배당 ETF + 보유 종목 알림을 텔레그램으로 전송한다."""
     import yfinance as yf
@@ -427,6 +504,22 @@ def send_screening_alert(market: str = "US") -> bool:
                 lines.append(f"{k}. {item}")
         else:
             lines.append("해당 종목 없음")
+
+    # 매도 시그널 상세
+    logger.info("매도 시그널 분석 중...")
+    sell_alerts = _fetch_sell_signals(market)
+    if sell_alerts:
+        lines.append("")
+        lines.append("⚠️ <b>4. 매도 시그널</b>")
+        for sa in sell_alerts[:10]:
+            _esc_name = html_mod.escape(sa["name"])
+            _reasons = " / ".join(sa["reasons"])
+            _icon = "🔴" if sa["urgency"] >= 4 else "🟡" if sa["urgency"] >= 2 else "⚪"
+            lines.append(
+                f"{_icon} {_esc_name}({sa['ticker']}) — "
+                f"<b>{sa['label']}</b> ({sa['pnl_pct']:+.1f}%)"
+            )
+            lines.append(f"   └ {_reasons}")
 
     msg = "\n".join(lines)
     logger.info("텔레그램 알림 전송 중... (%d자)", len(msg))
