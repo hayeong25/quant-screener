@@ -25,8 +25,8 @@ holdings:
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.134308
-    cost_krw: 515647
+    shares: 1.156535
+    cost_krw: 525680
     buy_date: "2025-12-01"
 
   - ticker: "GOOG"
@@ -37,8 +37,8 @@ holdings:
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.557049
-    cost_krw: 3094122
+    shares: 8.582477
+    cost_krw: 3104155
     buy_date: "2025-12-01"
 
   - ticker: "INCY"
