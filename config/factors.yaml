@@ -113,7 +113,7 @@ categories:
         direction: "asc"
       - name: "max_drawdown"
         weight: 0.20
-        direction: "asc"           # 절대값 기준 낮을수록 양호
+        direction: "desc"          # 음수값: -0.10 > -0.63 이므로 desc가 정확
       - name: "downside_volatility"
         weight: 0.25
         direction: "asc"           # 하방 변동성
