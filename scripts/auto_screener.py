@@ -696,6 +696,12 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     today = pd.Timestamp.now().strftime("%Y%m%d")
 
     suffix = f"{market}_{today}"
+
+    # 빈 포트폴리오 경고 (극한 상황: 폭락, 데이터 블랙아웃, 전종목 필터 제거)
+    if screening.empty or portfolio.empty:
+        logger.warning("⚠️ 포트폴리오 결과가 비어있습니다! "
+                       "(필터 통과 종목 0개 — 시장 폭락 또는 데이터 부재 확인 필요)")
+
     try:
         screening.to_csv(output_dir / f"screening_{suffix}.csv")
         portfolio.to_csv(output_dir / f"portfolio_{suffix}.csv")
