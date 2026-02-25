@@ -653,8 +653,9 @@ if my_holdings:
             if len(ts) >= 5:
                 avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
 
-            pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
-            add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
+            if len(ts) > 0:
+                pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
+                add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
 
         total_value += current_val
         pnl = current_val - cost
