@@ -215,29 +215,38 @@ def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
     return compute_holding_score(ts, pnl_pct, fund_info)
 
 
-def _fetch_holdings_alerts(market: str = "US") -> tuple[list[str], list[str]]:
-    """보유 종목 평가 → (적극 추가 매수 목록, 손절 검토 목록)."""
+def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], list[dict]]:
+    """보유 종목 통합 분석 → (적극 추가 매수, 손절 검토, 매도 시그널).
+
+    가격 데이터를 1회만 다운로드하여 추가 매수 평가와 매도 시그널을 동시에 분석한다.
+    """
     import yfinance as yf
 
     holdings_path = PROJECT_ROOT / "config" / "my_holdings.yaml"
     if not holdings_path.exists():
-        return [], []
+        return [], [], []
 
     _key = "holdings_kr" if market == "KR" else "holdings"
     with open(holdings_path, encoding="utf-8") as f:
         holdings = (yaml.safe_load(f) or {}).get(_key, [])
     if not holdings:
-        return [], []
+        return [], [], []
+
+    # 매도 설정 로드
+    settings_path = PROJECT_ROOT / "config" / "settings.yaml"
+    sell_cfg = None
+    if settings_path.exists():
+        with open(settings_path, encoding="utf-8") as f:
+            sell_cfg = (yaml.safe_load(f) or {}).get("sell_signals")
 
     tickers = [h["ticker"] for h in holdings]
     try:
-        prices = yf.download(tickers, period="6mo", auto_adjust=True, progress=False)["Close"]
+        prices = yf.download(tickers, period="1y", auto_adjust=True, progress=False)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(name=tickers[0])
     except Exception:
-        return [], []
+        return [], [], []
 
-    # 환율 (KR 시장은 환율 변환 불필요)
     if market == "KR":
         fx = 1.0
     else:
@@ -246,8 +255,9 @@ def _fetch_holdings_alerts(market: str = "US") -> tuple[list[str], list[str]]:
         except Exception:
             fx = 1400.0
 
-    aggressive_buy = []  # score >= 5
-    stop_loss = []       # score <= -3
+    aggressive_buy = []
+    stop_loss_list = []
+    sell_alerts = []
 
     for h in holdings:
         tk = h["ticker"]
@@ -265,73 +275,19 @@ def _fetch_holdings_alerts(market: str = "US") -> tuple[list[str], list[str]]:
         cost_per_share = cost_krw / shares / fx if shares > 0 and fx > 0 and cost_krw > 0 else current
         pnl_pct = (current / cost_per_share - 1) * 100
 
+        # 추가 매수 평가
         try:
             fund_info = yf.Ticker(tk).info
         except Exception:
             fund_info = {}
 
         s = _holding_score(ts, pnl_pct, fund_info)
-
         if s >= 5:
             aggressive_buy.append(f"{nm}({tk})")
         elif s <= -3:
-            stop_loss.append(f"{nm}({tk})")
+            stop_loss_list.append(f"{nm}({tk})")
 
-    return aggressive_buy, stop_loss
-
-
-def _fetch_sell_signals(market: str = "US") -> list[dict]:
-    """보유 종목의 매도 시그널을 분석하여 긴급도 높은 순으로 반환한다."""
-    import yfinance as yf
-
-    holdings_path = PROJECT_ROOT / "config" / "my_holdings.yaml"
-    if not holdings_path.exists():
-        return []
-
-    _key = "holdings_kr" if market == "KR" else "holdings"
-    with open(holdings_path, encoding="utf-8") as f:
-        holdings = (yaml.safe_load(f) or {}).get(_key, [])
-    if not holdings:
-        return []
-
-    # 매도 설정 로드
-    settings_path = PROJECT_ROOT / "config" / "settings.yaml"
-    sell_cfg = None
-    if settings_path.exists():
-        with open(settings_path, encoding="utf-8") as f:
-            sell_cfg = (yaml.safe_load(f) or {}).get("sell_signals")
-
-    tickers = [h["ticker"] for h in holdings]
-    try:
-        prices = yf.download(tickers, period="1y", auto_adjust=True, progress=False)["Close"]
-        if isinstance(prices, pd.Series):
-            prices = prices.to_frame(name=tickers[0])
-    except Exception:
-        return []
-
-    if market == "KR":
-        fx = 1.0
-    else:
-        try:
-            fx = float(yf.Ticker("USDKRW=X").history(period="1d")["Close"].iloc[-1])
-        except Exception:
-            fx = 1400.0
-
-    alerts = []
-    for h in holdings:
-        tk = h["ticker"]
-        nm = h["name"]
-        shares = h["shares"]
-        cost_krw = h.get("cost_krw", 0)
-
-        if tk not in prices.columns:
-            continue
-        ts = prices[tk].dropna()
-        if len(ts) < 5:
-            continue
-
-        cost_per_share = cost_krw / shares / fx if shares > 0 and fx > 0 and cost_krw > 0 else float(ts.iloc[-1])
-
+        # 매도 시그널 분석
         hold_days = 0
         buy_date = h.get("buy_date")
         if buy_date:
@@ -342,7 +298,7 @@ def _fetch_sell_signals(market: str = "US") -> list[dict]:
 
         sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg)
         if sig.urgency >= 1:
-            alerts.append({
+            sell_alerts.append({
                 "name": nm,
                 "ticker": tk,
                 "action": sig.action,
@@ -352,8 +308,8 @@ def _fetch_sell_signals(market: str = "US") -> list[dict]:
                 "reasons": sig.reasons[:3],
             })
 
-    alerts.sort(key=lambda x: -x["urgency"])
-    return alerts
+    sell_alerts.sort(key=lambda x: -x["urgency"])
+    return aggressive_buy, stop_loss_list, sell_alerts
 
 
 def send_screening_alert(market: str = "US") -> bool:
@@ -482,9 +438,9 @@ def send_screening_alert(market: str = "US") -> bool:
     else:
         lines.append("해당 종목 없음")
 
-    # 보유 종목 알림
-    logger.info("보유 종목 평가 중...")
-    agg_buy, stop = _fetch_holdings_alerts(market)
+    # 보유 종목 통합 분석 (가격 데이터 1회 다운로드)
+    logger.info("보유 종목 통합 분석 중...")
+    agg_buy, stop, sell_alerts = _fetch_holdings_combined(market)
     if agg_buy or stop:
 
         lines.append("")
@@ -504,10 +460,6 @@ def send_screening_alert(market: str = "US") -> bool:
                 lines.append(f"{k}. {item}")
         else:
             lines.append("해당 종목 없음")
-
-    # 매도 시그널 상세
-    logger.info("매도 시그널 분석 중...")
-    sell_alerts = _fetch_sell_signals(market)
     if sell_alerts:
         lines.append("")
         lines.append("⚠️ <b>4. 매도 시그널</b>")
