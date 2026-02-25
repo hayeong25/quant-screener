@@ -21,10 +21,18 @@ class SellSignal:
     """매도 시그널 결과."""
 
     action: str           # "보유", "일부 매도", "전량 매도"
-    urgency: int          # -3(강력 보유) ~ +3(즉시 매도)
+    urgency: int          # 0(안전) ~ 7+(즉시 매도)
     reasons: list[str]    # 매도 사유 리스트
     stop_loss_price: float | None = None
     trailing_stop_price: float | None = None
+    pnl_pct: float = 0.0  # 현재 손익률 (%)
+
+    @property
+    def summary(self) -> str:
+        """한 줄 요약 문자열."""
+        label = sell_urgency_label(self.urgency)
+        reason_str = ", ".join(self.reasons[:3])
+        return f"[{label}] {self.action} | {reason_str}"
 
 
 # ── 기본 설정 ──────────────────────────────────────────────────────────
@@ -127,16 +135,65 @@ def compute_sell_signals(
                     reasons.append("MA20 하향 이탈")
                     urgency += 1
 
-    # ── 5) 보유 기간 경고 ──
+    # ── 5) 거래량 급증 (매도 압력) ──
+    if len(ts) >= 20:
+        try:
+            # ts가 price series인 경우 volume은 별도로 전달되지 않으므로
+            # 가격 변동폭으로 매도 압력 대용 (가격 하락 + 변동성 확대)
+            daily_ret = ts.pct_change().dropna()
+            if len(daily_ret) >= 5:
+                recent_vol = float(daily_ret.iloc[-5:].std())
+                avg_vol = float(daily_ret.std())
+                last_ret = float(daily_ret.iloc[-1])
+                # 최근 5일 변동성이 평균의 2배 이상 + 하락 중
+                if avg_vol > 0 and recent_vol / avg_vol > 2.0 and last_ret < -0.01:
+                    reasons.append(f"변동성 급등 (최근 {recent_vol/avg_vol:.1f}배)")
+                    urgency += 1
+        except Exception:
+            pass
+
+    # ── 6) 연속 하락일 ──
+    if len(ts) >= 5:
+        consecutive_down = 0
+        for i in range(1, min(8, len(ts))):
+            if float(ts.iloc[-i]) < float(ts.iloc[-i - 1]):
+                consecutive_down += 1
+            else:
+                break
+        if consecutive_down >= 5:
+            reasons.append(f"연속 {consecutive_down}일 하락")
+            urgency += 2
+        elif consecutive_down >= 3:
+            reasons.append(f"연속 {consecutive_down}일 하락")
+            urgency += 1
+
+    # ── 7) 데스크로스 (MA50 < MA200) ──
+    if len(ts) >= 200:
+        ma50 = ts.rolling(50).mean()
+        ma200 = ts.rolling(200).mean()
+        if pd.notna(ma50.iloc[-1]) and pd.notna(ma200.iloc[-1]):
+            ma50_now = float(ma50.iloc[-1])
+            ma200_now = float(ma200.iloc[-1])
+            # 5일 전 비교로 최근 크로스 감지
+            if pd.notna(ma50.iloc[-5]) and pd.notna(ma200.iloc[-5]):
+                ma50_prev = float(ma50.iloc[-5])
+                ma200_prev = float(ma200.iloc[-5])
+                if ma50_prev >= ma200_prev and ma50_now < ma200_now:
+                    reasons.append("데스크로스 (MA50 < MA200)")
+                    urgency += 2
+
+    # ── 8) 보유 기간 경고 ──
     if hold_days >= cfg["max_hold_days"] and pnl_pct < 5:
         reasons.append(f"장기 보유 ({hold_days}일), 수익 미미")
         urgency += 1
 
-    # ── 판정 ──
-    if urgency >= 4:
+    # ── 판정 ── (시그널 추가로 범위 확대)
+    if urgency >= 5:
         action = "전량 매도"
-    elif urgency >= 2:
+    elif urgency >= 3:
         action = "일부 매도"
+    elif urgency >= 1:
+        action = "주의 관찰"
     else:
         action = "보유"
 
@@ -146,16 +203,17 @@ def compute_sell_signals(
         reasons=reasons if reasons else ["매도 시그널 없음"],
         stop_loss_price=stop_loss_price,
         trailing_stop_price=trailing_stop_price,
+        pnl_pct=round(pnl_pct, 2),
     )
 
 
 def sell_urgency_label(urgency: int) -> str:
     """매도 긴급도를 한글 라벨로 변환."""
-    if urgency >= 4:
+    if urgency >= 6:
         return "즉시 매도"
-    elif urgency >= 3:
+    elif urgency >= 4:
         return "매도 권장"
-    elif urgency >= 2:
+    elif urgency >= 3:
         return "매도 검토"
     elif urgency >= 1:
         return "주의 관찰"
