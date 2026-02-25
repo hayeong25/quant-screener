@@ -63,8 +63,8 @@ transaction_costs:
 sell_signals:
   profit_target_pct: 20.0          # 목표 수익률 (%)
   partial_profit_pct: 10.0         # 부분 익절 기준 (%)
-  stop_loss_pct: -15.0             # 손절 기준 (%)
-  trailing_stop_pct: 10.0          # 트레일링 스톱 (고점 대비 %)
+  stop_loss_pct: -8.0              # 손절 기준 (%) — 거래내역 분석 결과 -15%에서 큰 손실 발생, 강화
+  trailing_stop_pct: 7.0           # 트레일링 스톱 (고점 대비 %) — 수익 보호 강화
   rsi_overbought: 75               # RSI 과매수 경고
   max_hold_days: 90                # 장기 보유 경고 (일)
 
