@@ -90,11 +90,15 @@ def detect_regime(
         ma200 = float(benchmark_prices.rolling(200).mean().iloc[-1])
         ma50 = float(benchmark_prices.rolling(50).mean().iloc[-1])
 
+        if abs(ma200) > 1e-10:
+            pct_from_ma200 = (current / ma200 - 1) * 100
+        else:
+            pct_from_ma200 = 0.0
         if current > ma200:
-            signals["MA200"] = f"상방 ({(current/ma200-1)*100:+.1f}%)"
+            signals["MA200"] = f"상방 ({pct_from_ma200:+.1f}%)"
             bull_score += 2
         else:
-            signals["MA200"] = f"하방 ({(current/ma200-1)*100:+.1f}%)"
+            signals["MA200"] = f"하방 ({pct_from_ma200:+.1f}%)"
             bull_score -= 2
 
         # 골든크로스 / 데드크로스
@@ -135,8 +139,10 @@ def detect_regime(
         signals["추세"] = f"횡보 ({daily_return_trend:.3f}%/일)"
 
     # ── 3) 모멘텀 — 최근 수익률 (가중치: 2) ──
-    ret_1m = float(benchmark_prices.iloc[-1] / benchmark_prices.iloc[-min(21, len(benchmark_prices))] - 1) * 100
-    ret_3m = float(benchmark_prices.iloc[-1] / benchmark_prices.iloc[-min(63, len(benchmark_prices))] - 1) * 100
+    _base_1m = float(benchmark_prices.iloc[-min(21, len(benchmark_prices))])
+    _base_3m = float(benchmark_prices.iloc[-min(63, len(benchmark_prices))])
+    ret_1m = (current / _base_1m - 1) * 100 if abs(_base_1m) > 1e-10 else 0.0
+    ret_3m = (current / _base_3m - 1) * 100 if abs(_base_3m) > 1e-10 else 0.0
 
     if ret_1m > 3 and ret_3m > 5:
         signals["모멘텀"] = f"강세 (1M:{ret_1m:+.1f}%, 3M:{ret_3m:+.1f}%)"
@@ -181,7 +187,7 @@ def detect_regime(
     # ── 6) MDD 확인 — 고점 대비 하락폭 (가중치: 2) ──
     if len(benchmark_prices) >= 252:
         high_1y = float(benchmark_prices.iloc[-252:].max())
-        dd_pct = (current / high_1y - 1) * 100
+        dd_pct = (current / high_1y - 1) * 100 if abs(high_1y) > 1e-10 else 0.0
         if dd_pct < -20:
             signals["낙폭"] = f"약세장 ({dd_pct:+.1f}%)"
             bull_score -= 3
