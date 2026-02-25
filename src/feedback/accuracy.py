@@ -30,7 +30,8 @@ def _load_transaction_costs(market: str = "US") -> float:
         # 매수: commission + slippage + fx, 매도: commission + tax + slippage
         round_trip = commission * 2 + tax + slippage * 2 + fx
         return round_trip
-    except Exception:
+    except Exception as e:
+        logger.warning("거래 비용 로드 실패 — 기본값(0%%) 사용: %s", e)
         return 0.0
 
 ACCURACY_COLS = [
