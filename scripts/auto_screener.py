@@ -85,6 +85,9 @@ def analyze_market_sentiment() -> dict[str, float]:
         logger.warning("섹터 ETF 다운로드 실패: %s — 기본 가중치 사용", e)
         return {s: 1.0 for s in sector_etfs}
 
+    if isinstance(data, pd.Series):
+        data = data.to_frame(etf_tickers[0])
+
     sector_scores = {}
     for sector, etf in sector_etfs.items():
         if etf not in data.columns:
