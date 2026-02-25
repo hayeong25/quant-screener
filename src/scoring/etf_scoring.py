@@ -20,7 +20,7 @@ def compute_etf_score(
     - 저베타 가산 / 고베타 감점 (±10점)
     """
     score = 0.0
-    score += min(div_yield * 100 * 5, 30)
+    score += min(max(div_yield * 100 * 5, 0), 30)
     score += max(0, 30 - vol * 100)
     score += min(max(ret_3m, 0) * 2, 20)
     if beta is not None:

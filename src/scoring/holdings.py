@@ -186,7 +186,7 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
         _base_5d = (float(ts.iloc[-5])
                     if len(ts) >= 5 and pd.notna(ts.iloc[-5]) and abs(float(ts.iloc[-5])) > 1e-10
                     else current)
-        recent_trend = (current / _base_5d - 1) * 100
+        recent_trend = (current / _base_5d - 1) * 100 if abs(_base_5d) > 1e-10 else 0.0
 
         avg_1w = float(ts.iloc[-5:].mean()) if len(ts) >= 5 else current
         pct_from_1w = (current / avg_1w - 1) * 100 if abs(avg_1w) > 1e-10 else 0.0
