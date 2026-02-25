@@ -85,7 +85,7 @@ def save_recommendations(
         _fs = {}
         for _fk in ("score_risk", "score_quality", "score_value", "score_momentum", "score_growth"):
             _fs[_fk] = _safe_float(row.get(_fk, 0))
-        _buy_style = ""
+        _buy_style = "판단 불가"
         if ticker in prices.columns:
             _ts = prices[ticker].dropna()
             if len(_ts) >= 20:
@@ -142,7 +142,7 @@ def save_recommendations(
             qty = recommend_qty(comp, t_score)
 
             # 투자 스타일 분류 (보유종목은 팩터 없이 기술적만)
-            _buy_style_h = ""
+            _buy_style_h = "판단 불가"
             if ticker in prices.columns:
                 _ts_h = prices[ticker].dropna()
                 if len(_ts_h) >= 20:

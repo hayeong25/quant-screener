@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import html as html_mod
 import json
 import logging
 import os
@@ -69,7 +70,8 @@ def _split_and_send(text: str) -> bool:
     current = ""
     for line in lines:
         if len(current) + len(line) + 1 > MAX_MSG_LEN:
-            chunks.append(current)
+            if current:
+                chunks.append(current)
             current = line
         else:
             current = current + "\n" + line if current else line
@@ -354,7 +356,7 @@ def send_screening_alert(market: str = "US") -> bool:
             style, _ = classify_buy_style(ts, _fs)
             style_tag = f"[{style}]" if style and style != "판단 불가" else ""
 
-            display_name = f"{name} {style_tag}" if style_tag else name
+            display_name = f"{html_mod.escape(name)} {style_tag}" if style_tag else html_mod.escape(name)
             if timing == "지금 매수":
                 top_buy_now.append(display_name)
             elif timing == "매수 괜찮음":

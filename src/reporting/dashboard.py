@@ -521,7 +521,6 @@ for ticker in top30_tickers:
     name_kr = name_map.get(ticker, "")
     sector_kr = sector_map.get(ticker, "")
     upside = _upside_label(row_s["composite_score"])
-    rank_val = int(row_s["rank"]) if "rank" in row_s else 0
 
     # 가격 계산 (원화 환산)
     current_krw = avg_1w = avg_1m = avg_3m = None
@@ -540,7 +539,7 @@ for ticker in top30_tickers:
             avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate))
         if len(ts) >= 21:
             avg_1m = int(round(ts.iloc[-21:].mean() * fx_rate))
-        if len(ts) >= 1:
+        if len(ts) >= 20:
             avg_3m = int(round(ts.mean() * fx_rate))
         buy_timing, _t_score, _, _ = compute_timing_score(ts)
         target_krw = compute_target_price(ts, _t_score, fx_rate)

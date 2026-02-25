@@ -138,7 +138,11 @@ class PortfolioConstructor:
                     result.loc[mask, "weight"] *= scale
 
         # 비중 합계 1로 재정규화
-        result["weight"] = result["weight"] / result["weight"].sum()
+        _total = result["weight"].sum()
+        if _total > 1e-10:
+            result["weight"] = result["weight"] / _total
+        else:
+            result["weight"] = 1.0 / len(result)
 
         logger.info("제약 적용 후: max=%.2f%%, min=%.2f%%",
                      result["weight"].max() * 100, result["weight"].min() * 100)
