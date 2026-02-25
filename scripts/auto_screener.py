@@ -72,8 +72,8 @@ def analyze_market_sentiment() -> dict[str, float]:
     try:
         with open(_uni_path, encoding="utf-8") as _f:
             _sent_cfg = (yaml.safe_load(_f) or {}).get("sector_sentiment", {})
-    except Exception:
-        pass
+    except Exception as _cfg_err:
+        logger.debug("섹터 센티멘트 설정 로드 실패 (기본값 사용): %s", _cfg_err)
     _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
     _r1w = _sent_cfg.get("ret_1m_weight", 0.30)
     _maw = _sent_cfg.get("above_ma_weight", 0.05)
@@ -193,8 +193,8 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
     try:
         with open(_uni_path, encoding="utf-8") as _f:
             _sent_cfg = (yaml.safe_load(_f) or {}).get("sector_sentiment", {})
-    except Exception:
-        pass
+    except Exception as _cfg_err:
+        logger.debug("섹터 센티멘트 설정 로드 실패 (기본값 사용): %s", _cfg_err)
     _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
     _r1w = _sent_cfg.get("ret_1m_weight", 0.30)
     _maw = _sent_cfg.get("above_ma_weight", 0.05)
@@ -379,8 +379,8 @@ def comprehensive_scoring(
             _uni_all = yaml.safe_load(_f) or {}
         _scoring_cfg = _uni_all.get("scoring", {})
         _trend_bonus_cfg = _uni_all.get("trend_bonuses", {})
-    except Exception:
-        pass
+    except Exception as _cfg_err:
+        logger.debug("스코어링 설정 로드 실패 (기본값 사용): %s", _cfg_err)
     factor_w = _scoring_cfg.get("factor_weight", 0.40)
     trend_w = _scoring_cfg.get("trend_weight", 0.40)
     _uptrend_ratio = _scoring_cfg.get("uptrend_ratio", 0.80)
@@ -458,8 +458,8 @@ def comprehensive_scoring(
     try:
         with open(_uni_cfg_path, encoding="utf-8") as _f:
             _stab = (yaml.safe_load(_f) or {}).get("stability_filter", {})
-    except Exception:
-        pass
+    except Exception as _cfg_err:
+        logger.debug("안정성 필터 설정 로드 실패 (기본값 사용): %s", _cfg_err)
     _max_beta = _stab.get("max_beta", 1.5)
     _max_vol = _stab.get("max_volatility", 0.42)
     _max_mdd = _stab.get("max_drawdown", -0.45)
@@ -534,8 +534,8 @@ def comprehensive_scoring(
     try:
         with open(Path(config_dir) / "universe.yaml", encoding="utf-8") as _f:
             _port_cfg = (yaml.safe_load(_f) or {}).get("portfolio", {})
-    except Exception:
-        pass
+    except Exception as _cfg_err:
+        logger.debug("포트폴리오 설정 로드 실패 (기본값 사용): %s", _cfg_err)
     _max_pos = _port_cfg.get("max_position", round(1.0 / top_n + 0.005, 3))
     _max_sec = _port_cfg.get("max_sector_weight", 0.25)
     _sec_map = factors["sector"] if "sector" in factors.columns else None

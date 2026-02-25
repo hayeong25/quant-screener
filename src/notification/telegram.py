@@ -122,7 +122,8 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
     tickers = list(etf_list.keys())
     try:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
-    except Exception:
+    except Exception as e:
+        logger.warning("US 배당 ETF 가격 수집 실패: %s", e)
         return []
 
     results = []
@@ -170,7 +171,8 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
 
     try:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
-    except Exception:
+    except Exception as e:
+        logger.warning("KR 배당 ETF 가격 수집 실패: %s", e)
         return []
 
     # 배당수익률 직접 계산 (info에 yield/dividendYield 없는 한국 ETF 대응)
