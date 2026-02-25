@@ -77,7 +77,7 @@ def save_recommendations(
             ts = prices[ticker].dropna()
             if len(ts) > 0:
                 price_local = float(ts.iloc[-1])
-            timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts)
+                timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts)
 
         qty = recommend_qty(comp, t_score)
 
