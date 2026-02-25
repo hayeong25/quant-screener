@@ -12,8 +12,8 @@ holdings:
 
   - ticker: "MRK"
     name: "머크"
-    shares: 1.121142
-    cost_krw: 182886
+    shares: 1.232828
+    cost_krw: 202759
 
   - ticker: "MLI"
     name: "뮬러 인더스트리스"
@@ -27,18 +27,18 @@ holdings:
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.112015
-    cost_krw: 505741
+    shares: 1.134308
+    cost_krw: 515647
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 1.111838
-    cost_krw: 505740
+    shares: 1.13412
+    cost_krw: 515646
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.531983
-    cost_krw: 3084216
+    shares: 8.557049
+    cost_krw: 3094122
 
   - ticker: "INCY"
     name: "인사이트"
@@ -82,13 +82,18 @@ holdings:
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 0.893685
-    cost_krw: 803282
+    shares: 0.905036
+    cost_krw: 813187
 
   - ticker: "QYLD"
     name: "글로벌엑스 나스닥100 커버드콜 ETF"
     shares: 3.0
     cost_krw: 75908
+
+  - ticker: "RTX"
+    name: "RTX"
+    shares: 1.0
+    cost_krw: 285429
 
 # 한국 보유 종목
 # ticker: yfinance 기준 (.KS/.KQ 접미사 포함)
