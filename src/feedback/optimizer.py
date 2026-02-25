@@ -126,8 +126,12 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
 
     # 마지막 최적화로부터 간격 확인
     if weights_path.exists():
-        with open(weights_path, encoding="utf-8") as f:
-            existing = json.load(f)
+        try:
+            with open(weights_path, encoding="utf-8") as f:
+                existing = json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            logger.warning("가중치 파일 손상, 재생성 예정: %s", e)
+            existing = {}
         last_opt = existing.get("current_weights", {}).get("effective_date", "")
         if last_opt:
             try:
@@ -265,7 +269,7 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     logger.info("최적화 결과: baseline %.4f → optimized %.4f (개선 %.4f%%)",
                 old_val_score, new_val_score, improvement)
 
-    if improvement < MIN_IMPROVEMENT:
+    if pd.isna(improvement) or improvement < MIN_IMPROVEMENT:
         logger.info("개선 %.4f%% < %.1f%% — 기존 가중치 유지", improvement, MIN_IMPROVEMENT)
         # 로그만 기록
         _save_log(weights_path, baseline, new_cat_weights, improvement, len(window_data), accepted=False)
@@ -287,9 +291,12 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
 
     # 기존 이력 유지
     if weights_path.exists():
-        with open(weights_path, encoding="utf-8") as f:
-            old_data = json.load(f)
-        result_data["history"] = old_data.get("history", [])
+        try:
+            with open(weights_path, encoding="utf-8") as f:
+                old_data = json.load(f)
+            result_data["history"] = old_data.get("history", [])
+        except (json.JSONDecodeError, OSError):
+            pass  # 손상 시 이력 초기화
 
     result_data["history"].append({
         "date": today,

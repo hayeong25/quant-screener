@@ -185,7 +185,7 @@ def save_recommendations(
                 existing["buy_style"] = ""
                 existing.to_csv(history_path, index=False)
                 logger.info("추천 이력 CSV 마이그레이션: buy_style 컬럼 추가")
-            if not existing.empty:
+            if not existing.empty and all(c in existing.columns for c in ("date", "ticker", "source")):
                 existing_keys = set(
                     zip(existing["date"].astype(str), existing["ticker"], existing["source"])
                 )

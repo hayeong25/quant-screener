@@ -144,7 +144,8 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
         beta = info.get("beta3Year") or info.get("beta") or 0
         daily_ret = ts.pct_change().dropna()
         vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-        ret_3m = (float(ts.iloc[-1]) / float(ts.iloc[0]) - 1) * 100
+        _base_price = float(ts.iloc[0])
+        ret_3m = (float(ts.iloc[-1]) / _base_price - 1) * 100 if abs(_base_price) > 1e-10 else 0.0
 
         etf_score = compute_etf_score(div_yield, vol, ret_3m, beta or None)
 
@@ -164,7 +165,7 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
         return []
 
     with open(etf_path, encoding="utf-8") as f:
-        etf_cfg = yaml.safe_load(f)
+        etf_cfg = yaml.safe_load(f) or {}
 
     etf_list = {e["ticker"]: e["name"] for e in etf_cfg.get("etfs", [])}
     tickers = list(etf_list.keys())
@@ -201,7 +202,8 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
         div_yield = div_yield_map.get(tk, 0)
         daily_ret = ts.pct_change().dropna()
         vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-        ret_3m = (float(ts.iloc[-1]) / float(ts.iloc[0]) - 1) * 100
+        _base_price_kr = float(ts.iloc[0])
+        ret_3m = (float(ts.iloc[-1]) / _base_price_kr - 1) * 100 if abs(_base_price_kr) > 1e-10 else 0.0
 
         etf_score = compute_etf_score(div_yield, vol, ret_3m, None)
 
