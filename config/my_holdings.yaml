@@ -2,98 +2,116 @@
 # ticker: 티커 심볼 (yfinance 기준)
 # shares: 보유 수량
 # cost_krw: 투자 원금 (원화)
-# buy_date: (선택) 매수일 (YYYY-MM-DD) — 입력 시 장기 보유 경고 활성화
+# buy_date: (선택) 매수일 (YYYY-MM-DD) — 거래내역서 PDF 기반 실제 첫 매수일
 
 holdings:
   - ticker: "MCY"
     name: "머큐리 제너럴"
     shares: 3.0
     cost_krw: 382305
+    buy_date: "2026-02-19"
 
   - ticker: "MRK"
     name: "머크"
     shares: 1.232828
     cost_krw: 202759
+    buy_date: "2026-02-06"    # 2026.02.05 전량 매도 후 재매수
 
   - ticker: "MLI"
     name: "뮬러 인더스트리스"
     shares: 5.0
     cost_krw: 856503
+    buy_date: "2026-02-19"
 
   - ticker: "BRK-B"
     name: "버크셔 해서웨이 B"
     shares: 1.0
     cost_krw: 748803
+    buy_date: "2025-12-01"
 
   - ticker: "GOOGL"
     name: "알파벳 A"
     shares: 1.134308
     cost_krw: 515647
+    buy_date: "2025-12-01"
 
   - ticker: "GOOG"
     name: "알파벳 C"
     shares: 1.13412
     cost_krw: 515646
+    # buy_date 미확인 — 거래내역서 PDF에 없음
 
   - ticker: "AAPL"
     name: "애플"
     shares: 8.557049
     cost_krw: 3094122
+    buy_date: "2025-12-01"
 
   - ticker: "INCY"
     name: "인사이트"
     shares: 2.0
     cost_krw: 290338
+    buy_date: "2026-02-19"
 
   - ticker: "LLY"
     name: "일라이 릴리"
     shares: 1.0
     cost_krw: 1620363
+    buy_date: "2025-12-01"
 
   - ticker: "GD"
     name: "제너럴 다이내믹스"
     shares: 2.0
     cost_krw: 999380
+    buy_date: "2026-02-19"
 
   - ticker: "COLL"
     name: "콜레지움 파마슈티컬"
     shares: 1.0
     cost_krw: 66093
+    buy_date: "2026-02-19"
 
   - ticker: "FHI"
     name: "페더레이티드 헤르메스"
     shares: 1.0
     cost_krw: 80469
+    buy_date: "2026-02-19"
 
   - ticker: "AMD"
     name: "AMD"
     shares: 3.286536
     cost_krw: 1040064
+    buy_date: "2025-12-01"
 
   - ticker: "JEPQ"
     name: "JP모건 나스닥 프리미엄 인컴 ETF"
     shares: 1.0
     cost_krw: 82923
+    buy_date: "2026-02-19"
 
   - ticker: "LHX"
     name: "L3 해리스"
     shares: 1.0
     cost_krw: 498694
+    buy_date: "2026-02-19"
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
     shares: 0.905036
     cost_krw: 813187
+    buy_date: "2025-12-01"
 
   - ticker: "QYLD"
     name: "글로벌엑스 나스닥100 커버드콜 ETF"
     shares: 3.0
     cost_krw: 75908
+    buy_date: "2026-02-19"
 
   - ticker: "RTX"
     name: "RTX"
     shares: 1.0
     cost_krw: 285429
+    # buy_date 미확인 — 거래내역서 PDF에 없음
 
 # 한국 보유 종목
 # ticker: yfinance 기준 (.KS/.KQ 접미사 포함)
