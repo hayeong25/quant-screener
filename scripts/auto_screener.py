@@ -529,7 +529,12 @@ def comprehensive_scoring(
     except Exception:
         pass
     _max_pos = _port_cfg.get("max_position", round(1.0 / top_n + 0.005, 3))
-    portfolio = constructor.apply_constraints(portfolio, max_position=_max_pos)
+    _max_sec = _port_cfg.get("max_sector_weight", 0.25)
+    _sec_map = factors["sector"] if "sector" in factors.columns else None
+    portfolio = constructor.apply_constraints(
+        portfolio, max_position=_max_pos,
+        max_sector_weight=_max_sec, sector_map=_sec_map,
+    )
 
     logger.info("종합 스코어링 완료: TOP %d 선별 (필터 통과 %d종목 중)", len(top), len(filtered))
     return result[save_cols], portfolio

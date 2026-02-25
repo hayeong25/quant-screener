@@ -74,3 +74,4 @@ tax_rates:
 # 포트폴리오 제약
 portfolio:
   max_position: 0.05            # 개별 종목 최대 비중
+  max_sector_weight: 0.25       # 섹터 최대 비중

@@ -124,6 +124,19 @@ class PortfolioConstructor:
         # 개별 종목 비중 제한
         result["weight"] = result["weight"].clip(upper=max_position)
 
+        # 섹터 비중 제한 (sector_map 있을 때만)
+        if sector_map is not None and not sector_map.empty:
+            sectors = sector_map.reindex(result.index)
+            for _ in range(5):  # 최대 5회 반복 수렴
+                sector_weights = result.groupby(sectors)["weight"].sum()
+                over = sector_weights[sector_weights > max_sector_weight]
+                if over.empty:
+                    break
+                for sec, sw in over.items():
+                    mask = sectors == sec
+                    scale = max_sector_weight / sw
+                    result.loc[mask, "weight"] *= scale
+
         # 비중 합계 1로 재정규화
         result["weight"] = result["weight"] / result["weight"].sum()
 
