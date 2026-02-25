@@ -175,3 +175,136 @@ def compute_target_price(
     elif timing_score >= -1:
         return int(round(ma20 * 0.98 * fx))
     return int(round(ma20 * 0.95 * fx))
+
+
+# ── 투자 스타일 분류 (단타 vs 장기보유) ────────────────────────────────
+
+def classify_buy_style(
+    ts: pd.Series,
+    factor_scores: dict | None = None,
+) -> tuple[str, str]:
+    """매수 추천 시 투자 스타일을 분류한다.
+
+    기술적 패턴(모멘텀·변동성·반등 속도)과 펀더멘탈 점수(quality·value·growth)를
+    종합하여 단타/스윙/장기보유를 구분한다.
+
+    Args:
+        ts: 최근 3개월 이상의 가격 시계열
+        factor_scores: {'score_quality', 'score_value', 'score_momentum',
+                        'score_growth', 'score_risk'} 각 0~100
+
+    Returns:
+        (스타일 라벨, 근거 설명)
+        스타일: "단타" | "스윙(1~4주)" | "장기보유"
+    """
+    if len(ts) < 20:
+        return "판단 불가", "데이터 부족"
+
+    fs = factor_scores or {}
+
+    # ── 기술적 지표 계산 ──
+    current = float(ts.iloc[-1])
+    rsi = compute_rsi(ts)
+
+    daily_ret = ts.pct_change().dropna()
+    vol_annual = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0.0
+
+    # 5일 모멘텀 (단기 반등/급등)
+    base_5d = float(ts.iloc[-5]) if len(ts) >= 5 else current
+    mom_5d = (current / base_5d - 1) * 100 if abs(base_5d) > 1e-10 else 0.0
+
+    # 20일 모멘텀 (중기)
+    base_20d = float(ts.iloc[-20]) if len(ts) >= 20 else current
+    mom_20d = (current / base_20d - 1) * 100 if abs(base_20d) > 1e-10 else 0.0
+
+    # 볼린저 밴드 폭 (변동성 프록시)
+    bb_upper, bb_mid, bb_lower = compute_bollinger(ts)
+    bb_width = (bb_upper - bb_lower) / bb_mid * 100 if bb_mid > 0 else 0.0
+
+    # ── 펀더멘탈 점수 ──
+    q = fs.get("score_quality", 50)
+    v = fs.get("score_value", 50)
+    g = fs.get("score_growth", 50)
+    m = fs.get("score_momentum", 50)
+    r = fs.get("score_risk", 50)
+
+    # 펀더멘탈 강도: quality + value + growth 평균
+    fundamental_strength = (q + v + g) / 3
+
+    # ── 분류 로직 ──
+    short_term_score = 0  # 단타 성향 점수
+    long_term_score = 0   # 장기 성향 점수
+    reasons = []
+
+    # 1) 변동성 높음 → 단타 유리
+    if vol_annual > 0.40:
+        short_term_score += 2
+        reasons.append(f"고변동성({vol_annual:.0%})")
+    elif vol_annual > 0.30:
+        short_term_score += 1
+    elif vol_annual < 0.20:
+        long_term_score += 1
+        reasons.append(f"저변동성({vol_annual:.0%})")
+
+    # 2) RSI 극단 → 단타 반등/과열
+    if rsi <= 30:
+        short_term_score += 2
+        reasons.append(f"RSI 과매도({rsi:.0f})")
+    elif rsi <= 40:
+        short_term_score += 1
+
+    # 3) 볼린저 밴드 폭 큼 → 단타 기회
+    if bb_width > 12:
+        short_term_score += 1
+
+    # 4) 5일 급등/급락 → 단타 모멘텀
+    if abs(mom_5d) > 5:
+        short_term_score += 1
+        reasons.append(f"5일 {mom_5d:+.1f}%")
+
+    # 5) 펀더멘탈 강함 → 장기보유
+    if fundamental_strength >= 65:
+        long_term_score += 3
+        reasons.append("펀더멘탈 우수")
+    elif fundamental_strength >= 55:
+        long_term_score += 2
+    elif fundamental_strength < 40:
+        short_term_score += 1
+
+    # 6) 퀄리티 높음 → 장기보유
+    if q >= 70:
+        long_term_score += 2
+        reasons.append(f"품질점수 상위({q:.0f})")
+    elif q >= 60:
+        long_term_score += 1
+
+    # 7) 밸류 좋음 → 장기보유 (저평가 + 꾸준한 성장)
+    if v >= 65 and g >= 55:
+        long_term_score += 2
+        reasons.append("저평가+성장")
+
+    # 8) 모멘텀 강하지만 펀더멘탈 약함 → 단타
+    if m >= 65 and fundamental_strength < 50:
+        short_term_score += 2
+        reasons.append("모멘텀만 강함")
+
+    # 9) 리스크 점수 높음(=저위험) → 장기보유
+    if r >= 70:
+        long_term_score += 1
+
+    # ── 최종 판정 ──
+    diff = long_term_score - short_term_score
+
+    if diff >= 3:
+        style = "장기보유"
+    elif diff <= -2:
+        style = "단타"
+    else:
+        style = "스윙(1~4주)"
+
+    # 근거 문자열 (최대 3개)
+    if not reasons:
+        reasons.append("종합 판단")
+    reason_str = ", ".join(reasons[:3])
+
+    return style, reason_str

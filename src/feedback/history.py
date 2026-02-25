@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from src.scoring.timing import compute_timing_score
+from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import recommend_qty
 
 logger = logging.getLogger(__name__)
@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 HISTORY_COLS = [
     "date", "run_time", "source", "ticker",
     "composite_score", "factor_score", "trend_score", "sector_mult",
-    "buy_timing", "timing_score", "recommended_qty",
+    "buy_timing", "timing_score", "buy_style", "recommended_qty",
     "price_local", "rsi_14", "ma20_distance_pct",
     "score_risk", "score_quality", "score_value",
     "score_momentum", "score_growth",
@@ -81,6 +81,16 @@ def save_recommendations(
 
         qty = recommend_qty(comp, t_score)
 
+        # 투자 스타일 분류
+        _fs = {}
+        for _fk in ("score_risk", "score_quality", "score_value", "score_momentum", "score_growth"):
+            _fs[_fk] = _safe_float(row.get(_fk, 0))
+        _buy_style = ""
+        if ticker in prices.columns:
+            _ts = prices[ticker].dropna()
+            if len(_ts) >= 20:
+                _buy_style, _ = classify_buy_style(_ts, _fs)
+
         rows.append({
             "date": date,
             "run_time": run_time,
@@ -92,6 +102,7 @@ def save_recommendations(
             "sector_mult": round(sector_m, 3),
             "buy_timing": timing_label,
             "timing_score": t_score,
+            "buy_style": _buy_style,
             "recommended_qty": qty,
             "price_local": round(price_local, 4),
             "rsi_14": round(rsi_val, 1),
@@ -130,6 +141,13 @@ def save_recommendations(
 
             qty = recommend_qty(comp, t_score)
 
+            # 투자 스타일 분류 (보유종목은 팩터 없이 기술적만)
+            _buy_style_h = ""
+            if ticker in prices.columns:
+                _ts_h = prices[ticker].dropna()
+                if len(_ts_h) >= 20:
+                    _buy_style_h, _ = classify_buy_style(_ts_h)
+
             rows.append({
                 "date": date,
                 "run_time": run_time,
@@ -141,6 +159,7 @@ def save_recommendations(
                 "sector_mult": 1.0,
                 "buy_timing": timing_label,
                 "timing_score": t_score,
+                "buy_style": _buy_style_h,
                 "recommended_qty": qty,
                 "price_local": round(price_local, 4),
                 "rsi_14": round(rsi_val, 1),

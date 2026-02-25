@@ -18,7 +18,7 @@ import pandas as pd
 import yaml
 from dotenv import load_dotenv
 
-from src.scoring.timing import compute_timing_score
+from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import compute_holding_score, upside_label
 from src.scoring.etf_scoring import compute_etf_score
 
@@ -345,10 +345,20 @@ def send_screening_alert(market: str = "US") -> bool:
             ts = prices[ticker].dropna()
             timing = _buy_timing_label(ts)
             name = kr_names.get(ticker, ticker)
+
+            # 투자 스타일 분류
+            _fs = {}
+            for _fk in ("score_quality", "score_value", "score_momentum", "score_growth", "score_risk"):
+                if _fk in row.index:
+                    _fs[_fk] = float(row[_fk])
+            style, _ = classify_buy_style(ts, _fs)
+            style_tag = f"[{style}]" if style and style != "판단 불가" else ""
+
+            display_name = f"{name} {style_tag}" if style_tag else name
             if timing == "지금 매수":
-                top_buy_now.append(name)
+                top_buy_now.append(display_name)
             elif timing == "매수 괜찮음":
-                top_buy_ok.append(name)
+                top_buy_ok.append(display_name)
         if len(top_buy_now) + len(top_buy_ok) >= 15:
             break
     top_filtered = top_buy_now[:10] + top_buy_ok[:max(0, 10 - len(top_buy_now))]

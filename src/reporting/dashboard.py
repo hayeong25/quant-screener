@@ -19,7 +19,7 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.scoring.timing import compute_timing_score, compute_target_price
+from src.scoring.timing import compute_timing_score, compute_target_price, classify_buy_style
 from src.scoring.holdings import (
     upside_label as _upside_label_fn,
     recommend_qty as _recommend_qty_fn,
@@ -528,6 +528,8 @@ for ticker in top30_tickers:
     buy_timing = "판단 불가"
     target_krw = None
     rec_qty = "-"
+    buy_style = ""
+    buy_style_reason = ""
     if not prices_3m.empty and ticker in prices_3m.columns:
         ts = prices_3m[ticker].dropna()
         if len(ts) > 0:
@@ -545,9 +547,17 @@ for ticker in top30_tickers:
         _comp_score = screening.loc[ticker, "composite_score"] if ticker in screening.index else 0
         rec_qty = _recommend_qty_fn(_comp_score, _t_score)
 
+        # 투자 스타일 분류 (팩터 점수 전달)
+        _factor_scores = {}
+        for _fk in ("score_quality", "score_value", "score_momentum", "score_growth", "score_risk"):
+            if ticker in screening.index and _fk in screening.columns:
+                _factor_scores[_fk] = float(screening.loc[ticker, _fk])
+        buy_style, buy_style_reason = classify_buy_style(ts, _factor_scores)
+
     row_dict = {
         "기업명": name_kr,
         "상승 가능성": upside,
+        "투자 스타일": buy_style if buy_style and buy_style != "판단 불가" else "-",
         "매수 타이밍": buy_timing,
         "추천 수량": rec_qty,
         "매수 목표가(원)": f"₩{target_krw:,}" if target_krw else "-",
@@ -585,9 +595,10 @@ st.dataframe(display_df, use_container_width=True, height=_table_height, hide_in
 st.markdown(
     """<small>
 <b>상승 가능성</b> — 장기 전망 (팩터 점수 + 추세 품질 + 시장 전망 종합). 향후 수개월~1년 관점의 상승 여력.<br>
+<b>투자 스타일</b> — <b>단타</b>: 고변동성·기술적 반등, 단기 수익 후 정리 | <b>스윙(1~4주)</b>: 중기 모멘텀 | <b>장기보유</b>: 펀더멘탈 우수, 장기 성장 기대.<br>
 <b>매수 타이밍</b> — 단기 기술적 진입 시점 (RSI·이동평균·최근 추세 기반). '대기'는 단기 과열이니 며칠~몇 주 눌림목을 기다리라는 의미.
 <br><b>매수 목표가(원)</b> — 타이밍이 '중립/대기'인 경우, 20일 이동평균선 기반 추천 매수가 (중립: 20MA, 조금 대기: 20MA×0.98, 대기 권장: 20MA×0.95).
-<br>예) 상승 가능성 '높음' + 매수 타이밍 '조금 대기' = <i>"좋은 주식이지만 단기 과열이니 살짝 빠질 때 사면 더 유리"</i>
+<br>예) 상승 가능성 '높음' + 투자 스타일 '장기보유' + 매수 타이밍 '지금 매수' = <i>"펀더멘탈이 좋고 지금이 좋은 진입점, 장기 보유 추천"</i>
 </small>""",
     unsafe_allow_html=True,
 )
