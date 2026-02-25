@@ -97,12 +97,14 @@ def analyze_market_sentiment() -> dict[str, float]:
             continue
 
         # 3개월 수익률
-        ret_3m = (ts.iloc[-1] / ts.iloc[-63] - 1) if len(ts) >= 63 else 0
+        _base_3m = float(ts.iloc[-63]) if len(ts) >= 63 else 0
+        ret_3m = (ts.iloc[-1] / _base_3m - 1) if abs(_base_3m) > 1e-10 else 0
         # 1개월 수익률
-        ret_1m = (ts.iloc[-1] / ts.iloc[-21] - 1) if len(ts) >= 21 else 0
+        _base_1m = float(ts.iloc[-21]) if len(ts) >= 21 else 0
+        ret_1m = (ts.iloc[-1] / _base_1m - 1) if abs(_base_1m) > 1e-10 else 0
         # 200MA 위/아래
         ma200 = ts.rolling(min(200, len(ts))).mean().iloc[-1]
-        above_ma = 1.0 if ts.iloc[-1] > ma200 else -0.5
+        above_ma = 1.0 if (pd.notna(ma200) and ts.iloc[-1] > ma200) else -0.5
 
         raw_score = ret_3m * _r3w + ret_1m * _r1w + above_ma * _maw
         multiplier = 1.0 + max(-_max_adj, min(_max_adj, raw_score))
@@ -218,11 +220,13 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
             sector_scores[sector_name] = 1.0
             continue
 
-        ret_3m = (ts.iloc[-1] / ts.iloc[-63] - 1) if len(ts) >= 63 else 0
-        ret_1m = (ts.iloc[-1] / ts.iloc[-21] - 1) if len(ts) >= 21 else 0
+        _base_3m = float(ts.iloc[-63]) if len(ts) >= 63 else 0
+        ret_3m = (ts.iloc[-1] / _base_3m - 1) if abs(_base_3m) > 1e-10 else 0
+        _base_1m = float(ts.iloc[-21]) if len(ts) >= 21 else 0
+        ret_1m = (ts.iloc[-1] / _base_1m - 1) if abs(_base_1m) > 1e-10 else 0
         ma_len = min(120, len(ts))
         ma = ts.rolling(ma_len).mean().iloc[-1]
-        above_ma = 1.0 if ts.iloc[-1] > ma else -0.5
+        above_ma = 1.0 if (pd.notna(ma) and ts.iloc[-1] > ma) else -0.5
 
         raw_score = ret_3m * _r3w + ret_1m * _r1w + above_ma * _maw
         multiplier = 1.0 + max(-_max_adj, min(_max_adj, raw_score))
