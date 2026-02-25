@@ -14,8 +14,8 @@ import yaml
 logger = logging.getLogger(__name__)
 
 # 최적화 상수
-MIN_HISTORY_DAYS = 30       # 최소 이력 일수
-MIN_UNIQUE_DATES = 20       # 최소 고유 추천 날짜 수
+MIN_HISTORY_DAYS = 3        # 최소 이력 일수 (단기 horizon 지원)
+MIN_UNIQUE_DATES = 2        # 최소 고유 추천 날짜 수 (초기 데이터 허용)
 OPTIMIZE_INTERVAL_DAYS = 7  # 최적화 간격
 ROLLING_WINDOW_DAYS = 60    # 롤링 윈도우
 LAMBDA_REG = 0.5            # 정규화 강도
@@ -27,9 +27,14 @@ TOP_N = 30                  # TOP N 선택
 CATEGORY_NAMES = ["risk", "quality", "value", "momentum", "growth"]
 
 
-def _load_baseline_weights(config_dir: str) -> dict:
-    """factors_conservative.yaml에서 baseline 가중치를 로드한다."""
-    path = Path(config_dir) / "factors_conservative.yaml"
+def _load_baseline_weights(config_dir: str, market: str = "US") -> dict:
+    """시장에 맞는 factors YAML에서 baseline 가중치를 로드한다."""
+    if market == "KR":
+        path = Path(config_dir) / "factors_kr.yaml"
+        if not path.exists():
+            path = Path(config_dir) / "factors_conservative.yaml"
+    else:
+        path = Path(config_dir) / "factors_conservative.yaml"
     with open(path, encoding="utf-8") as f:
         raw = yaml.safe_load(f)
 
@@ -87,9 +92,9 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     if accuracy.empty:
         return
 
-    # 다중 horizon 블렌드: 30일(50%) + 60일(30%) + 14일(20%)
-    # 가치/퀄리티 팩터의 중장기 알파를 반영하기 위해 단일 14일 대신 블렌드 사용
-    HORIZON_BLEND = {30: 0.50, 60: 0.30, 14: 0.20}
+    # 다중 horizon 블렌드 — 사용 가능한 가장 긴 horizon 우선
+    # 초기(데이터 부족): 단기(7일) 기반, 데이터 축적 시 중장기(30/60일)로 자동 전환
+    HORIZON_BLEND = {60: 0.35, 30: 0.30, 14: 0.15, 7: 0.10, 5: 0.05, 3: 0.05}
 
     # 각 horizon 데이터 준비
     horizon_dfs = {}
@@ -153,12 +158,13 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     # window_data 합치기 (train/validate 분할용 — primary horizon 기준)
     window_data = windowed[max(windowed, key=lambda h: len(windowed[h]))]
 
-    if len(window_data) < TOP_N:
-        logger.info("윈도우 내 데이터 부족 (%d건) — 건너뜀", len(window_data))
+    min_required = min(TOP_N, 15)  # 초기에는 15건으로도 허용
+    if len(window_data) < min_required:
+        logger.info("윈도우 내 데이터 부족 (%d/%d건) — 건너뜀", len(window_data), min_required)
         return
 
     # baseline 가중치 로드
-    baseline = _load_baseline_weights(config_dir)
+    baseline = _load_baseline_weights(config_dir, market=market)
     baseline_cat = baseline["category_weights"]
 
     # Train/Validate 분할 (시간 순)
@@ -167,7 +173,7 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     train = window_data.iloc[:split_idx]
     validate = window_data.iloc[split_idx:]
 
-    if len(train) < 20 or len(validate) < 10:
+    if len(train) < 10 or len(validate) < 5:
         logger.info("학습/검증 데이터 부족 (train=%d, validate=%d) — 건너뜀",
                      len(train), len(validate))
         return
