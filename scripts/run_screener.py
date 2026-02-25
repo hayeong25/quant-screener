@@ -437,7 +437,7 @@ def calculate_factors(
             if len(vol_ts) >= 60:
                 vol_20 = vol_ts.iloc[-20:].mean()
                 vol_60 = vol_ts.iloc[-60:].mean()
-                if vol_60 > 0:
+                if pd.notna(vol_20) and pd.notna(vol_60) and vol_60 > 0:
                     factor_df.loc[ticker, "volume_momentum"] = vol_20 / vol_60
 
     # --- 퀄리티 팩터 ---
@@ -578,7 +578,7 @@ def calculate_factors(
     ).reindex(tickers).fillna(3.0)
 
     _cagr = np.where(
-        (_rev_latest.fillna(0) > 0) & (_rev_3y.fillna(0) > 0),
+        (_rev_latest.fillna(0) > 0) & (_rev_3y.fillna(0) > 0) & (_cagr_years_series > 0),
         (np.power(_rev_latest / _rev_3y, 1.0 / _cagr_years_series) - 1) * 100,
         np.nan,
     )
