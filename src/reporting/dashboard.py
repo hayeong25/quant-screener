@@ -716,6 +716,75 @@ if my_holdings:
 
     st.dataframe(hold_df, use_container_width=True, height=500)
 
+    # ── 포트폴리오 리스크 모니터링 ──
+    with st.expander("포트폴리오 리스크 분석", expanded=False):
+        try:
+            # 섹터 집중도 분석
+            _sector_values = {}
+            for _h in my_holdings:
+                _tk = _h["ticker"]
+                _finfo = fund_data.get(_tk, {})
+                _sec = _finfo.get("sector", "Unknown")
+                if not _sec or pd.isna(_sec):
+                    _sec = "Unknown"
+                _val = 0
+                if not hold_prices.empty and _tk in hold_prices.columns:
+                    _ts_tmp = hold_prices[_tk].dropna()
+                    if len(_ts_tmp) > 0:
+                        _val = float(hold_latest.get(_tk, _ts_tmp.iloc[-1])) * hold_fx * _h["shares"]
+                _sector_values[_sec] = _sector_values.get(_sec, 0) + _val
+
+            if total_value > 0 and _sector_values:
+                _sec_pct = {k: v / total_value * 100 for k, v in _sector_values.items() if v > 0}
+                _sec_sorted = sorted(_sec_pct.items(), key=lambda x: -x[1])
+
+                _risk_cols = st.columns(3)
+                # 최대 섹터 비중
+                _max_sec_name, _max_sec_pct = _sec_sorted[0]
+                _sec_warn = _max_sec_pct > 25
+                _risk_cols[0].metric(
+                    "최대 섹터 비중",
+                    f"{_max_sec_pct:.1f}%",
+                    f"{_max_sec_name}",
+                    delta_color="inverse" if _sec_warn else "off",
+                )
+                if _sec_warn:
+                    _risk_cols[0].caption("25% 초과 — 분산 필요")
+
+                # 섹터 수
+                _risk_cols[1].metric("섹터 분산", f"{len(_sec_pct)}개 섹터")
+
+                # 종목 당 평균 비중
+                _avg_pos = 100 / len(my_holdings) if my_holdings else 0
+                _max_pos = max((h_val / total_value * 100 for h_val in [
+                    float(hold_latest.get(h["ticker"], 0)) * hold_fx * h["shares"]
+                    for h in my_holdings
+                ] if h_val > 0), default=0)
+                _pos_warn = _max_pos > 15
+                _risk_cols[2].metric(
+                    "최대 종목 비중",
+                    f"{_max_pos:.1f}%",
+                    delta_color="inverse" if _pos_warn else "off",
+                )
+
+                # 섹터 비중 바 차트
+                import altair as alt
+                _sec_chart_data = pd.DataFrame(
+                    [{"섹터": k, "비중(%)": v} for k, v in _sec_sorted]
+                )
+                _chart = alt.Chart(_sec_chart_data).mark_bar().encode(
+                    x=alt.X("비중(%):Q"),
+                    y=alt.Y("섹터:N", sort="-x"),
+                    color=alt.condition(
+                        alt.datum["비중(%)"] > 25,
+                        alt.value("#f44336"),
+                        alt.value("#4caf50"),
+                    ),
+                ).properties(height=max(len(_sec_sorted) * 30, 100))
+                st.altair_chart(_chart, use_container_width=True)
+        except Exception as _risk_err:
+            st.caption(f"리스크 분석 오류: {_risk_err}")
+
 st.markdown("---")
 
 # ── 적중률 ──
