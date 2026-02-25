@@ -32,8 +32,8 @@ class SellSignal:
 DEFAULT_CONFIG = {
     "profit_target_pct": 20.0,       # 목표 수익률 (%)
     "partial_profit_pct": 10.0,      # 부분 익절 기준 (%)
-    "stop_loss_pct": -8.0,           # 손절 기준 (%) — 거래내역 분석 기반 강화
-    "trailing_stop_pct": 7.0,        # 트레일링 스톱 (고점 대비 %) — 수익 보호 강화
+    "stop_loss_pct": -5.0,           # 손절 기준 (%) — 사용자 기준: 손실 최소화
+    "trailing_stop_pct": 5.0,        # 트레일링 스톱 (고점 대비 %) — 손절과 비례 조정
     "rsi_overbought": 75,            # RSI 과매수
     "max_hold_days": 90,             # 최대 보유 기간 (일)
 }
