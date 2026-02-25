@@ -598,7 +598,8 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     if fundamentals.empty:
         logger.warning("재무 데이터 0건 — yfinance rate limit 감지. 1분 간격으로 해제 대기 시작...")
         attempt = 0
-        while fundamentals.empty:
+        max_wait_attempts = 120  # 최대 2시간
+        while fundamentals.empty and attempt < max_wait_attempts:
             attempt += 1
             time.sleep(60)
             try:
@@ -613,6 +614,10 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
                     logger.info("rate limit 아직 유지 중... (%d분 경과)", attempt)
             except Exception:
                 logger.info("rate limit 아직 유지 중... (%d분 경과)", attempt)
+
+        if fundamentals.empty:
+            logger.error("rate limit 대기 시간 초과 (%d분) — 파이프라인 중단", max_wait_attempts)
+            raise RuntimeError("yfinance rate limit 미해제 — 스크리닝 불가")
 
     # 4-2) KR 외국인/기관 수급 데이터
     kr_flow_df = pd.DataFrame()
