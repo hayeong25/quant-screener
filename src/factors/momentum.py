@@ -44,7 +44,10 @@ class MomentumFactors:
         avg_loss = loss.ewm(span=period, min_periods=period).mean()
 
         rs = avg_gain / avg_loss.replace(0, float("nan"))
-        return 100 - (100 / (1 + rs))
+        rsi = 100 - (100 / (1 + rs))
+        # avg_loss=0 (완벽한 상승 추세) → RSI=100
+        rsi = rsi.fillna(100)
+        return rsi
 
     @staticmethod
     def high_52w_proximity(close: pd.Series) -> pd.Series:

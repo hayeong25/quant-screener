@@ -58,7 +58,7 @@ class PerformanceMetrics:
     def calmar_ratio(returns: pd.Series) -> float:
         """칼마 비율 = CAGR / |MDD|."""
         mdd = PerformanceMetrics.max_drawdown(returns)
-        if mdd == 0:
+        if abs(mdd) < 1e-10:
             return 0.0
         return PerformanceMetrics.cagr(returns) / abs(mdd)
 

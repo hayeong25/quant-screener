@@ -875,13 +875,15 @@ if _accuracy_path.exists():
             else pd.DataFrame()
         )
 
+        _n_strong = len(_acc_strong["ticker"].unique()) if not _acc_strong.empty and "ticker" in _acc_strong.columns else 0
+        _n_top30 = len(_acc_top30["ticker"].unique()) if not _acc_top30.empty and "ticker" in _acc_top30.columns else 0
         _tab_strong, _tab_all = st.tabs(
-            [f"강력 매수 [{len(_acc_strong['ticker'].unique()) if not _acc_strong.empty else 0}종목]",
-             f"전체 추천 (TOP 30) [{len(_acc_top30['ticker'].unique()) if not _acc_top30.empty else 0}종목]"]
+            [f"강력 매수 [{_n_strong}종목]",
+             f"전체 추천 (TOP 30) [{_n_top30}종목]"]
         )
 
         # 데이터 성숙도 경고
-        _all_rec_dates = sorted(_acc_top30["rec_date"].unique())
+        _all_rec_dates = sorted(_acc_top30["rec_date"].unique()) if "rec_date" in _acc_top30.columns else []
         _n_days = len(_all_rec_dates)
         if _n_days < 30:
             st.warning(
@@ -961,8 +963,8 @@ if my_holdings:
                     _sell_cfg = (yaml.safe_load(_scf) or {}).get("sell_signals")
         except Exception:
             pass
-        # 매도 시그널용 FX: 이미 로드된 hold_fx 사용
-        _sell_fx = hold_fx if hold_fx > 0 else 1.0
+        # 매도 시그널용 FX: 이미 로드된 hold_fx 사용 (미정의 시 fallback)
+        _sell_fx = hold_fx if "hold_fx" in dir() and hold_fx > 0 else 1.0
         _sell_rows = []
         for h in my_holdings:
             _tk = h["ticker"]

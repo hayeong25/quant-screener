@@ -140,7 +140,7 @@ def analyze_portfolio_risk(
             br = bench_ret.reindex(common_idx)
             cov_pb = float(pr.cov(br))
             var_b = float(br.var())
-            if var_b > 0:
+            if abs(var_b) > 1e-10:
                 portfolio_beta = cov_pb / var_b
 
     if portfolio_beta > cfg["max_portfolio_beta"]:

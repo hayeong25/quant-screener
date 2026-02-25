@@ -465,11 +465,12 @@ def send_screening_alert(market: str = "US") -> bool:
         lines.append("⚠️ <b>4. 매도 시그널</b>")
         for sa in sell_alerts[:10]:
             _esc_name = html_mod.escape(sa["name"])
-            _reasons = " / ".join(sa["reasons"])
+            _esc_tk = html_mod.escape(sa.get("ticker", ""))
+            _reasons = " / ".join(html_mod.escape(r) for r in (sa.get("reasons") or []))
             _icon = "🔴" if sa["urgency"] >= 4 else "🟡" if sa["urgency"] >= 2 else "⚪"
             lines.append(
-                f"{_icon} {_esc_name}({sa['ticker']}) — "
-                f"<b>{sa['label']}</b> ({sa['pnl_pct']:+.1f}%)"
+                f"{_icon} {_esc_name}({_esc_tk}) — "
+                f"<b>{sa['label']}</b> ({sa.get('pnl_pct', 0):+.1f}%)"
             )
             lines.append(f"   └ {_reasons}")
 
