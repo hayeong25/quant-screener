@@ -465,7 +465,7 @@ def calculate_factors(
     _tax_cfg = {}
     try:
         with open(PROJECT_ROOT / "config" / "universe.yaml", encoding="utf-8") as _f:
-            _tax_cfg = yaml.safe_load(_f).get("tax_rates", {})
+            _tax_cfg = (yaml.safe_load(_f) or {}).get("tax_rates", {})
     except Exception:
         pass
     _us_tax = _tax_cfg.get("us_corporate", 0.21)
@@ -658,7 +658,7 @@ def apply_universe_filter(
 ) -> pd.DataFrame:
     """universe.yaml 설정에 따라 유니버스를 필터링한다."""
     with open(config_path, encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
+        cfg = yaml.safe_load(f) or {}
 
     filters = cfg.get("filters", {})
     before = len(factor_df)

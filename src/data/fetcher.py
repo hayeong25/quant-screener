@@ -18,7 +18,7 @@ class DataFetcher:
 
     def __init__(self, config_path: str = "config/settings.yaml"):
         with open(config_path, encoding="utf-8") as f:
-            self._cfg = yaml.safe_load(f)["api"]
+            self._cfg = (yaml.safe_load(f) or {}).get("api", {})
 
     # ------------------------------------------------------------------
     # 가격 데이터

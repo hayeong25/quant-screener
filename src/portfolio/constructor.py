@@ -16,7 +16,7 @@ class PortfolioConstructor:
 
     def __init__(self, config_path: str = "config/universe.yaml"):
         with open(config_path, encoding="utf-8") as f:
-            cfg = yaml.safe_load(f)
+            cfg = yaml.safe_load(f) or {}
         self._top_n = cfg.get("top_n", 30)
 
     def equal_weight(self, scored_df: pd.DataFrame) -> pd.DataFrame:

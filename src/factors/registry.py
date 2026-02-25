@@ -35,7 +35,7 @@ class FactorRegistry:
 
     def __init__(self, config_path: str = "config/factors.yaml"):
         with open(config_path, encoding="utf-8") as f:
-            raw = yaml.safe_load(f)
+            raw = yaml.safe_load(f) or {}
 
         self.normalization = raw.get("normalization", {})
         self.categories: list[CategoryDef] = []

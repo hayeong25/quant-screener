@@ -21,7 +21,7 @@ screening = pd.read_csv(_screening_files[0], index_col=0)
 print(f"데이터: {_factor_files[0].name}, {_screening_files[0].name}")
 
 with open(ROOT / "config/my_holdings.yaml", encoding="utf-8") as f:
-    holdings = yaml.safe_load(f)["holdings"]
+    holdings = (yaml.safe_load(f) or {}).get("holdings", [])
 
 fx = yf.download("KRW=X", period="5d", progress=False)["Close"]
 fx_rate = float(fx.iloc[-1]) if len(fx) > 0 else 1450

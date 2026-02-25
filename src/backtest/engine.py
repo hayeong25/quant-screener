@@ -45,7 +45,7 @@ class BacktestEngine:
 
     def __init__(self, config_path: str = "config/settings.yaml"):
         with open(config_path, encoding="utf-8") as f:
-            cfg = yaml.safe_load(f)["backtest"]
+            cfg = (yaml.safe_load(f) or {}).get("backtest", {})
         self._transaction_cost = cfg.get("transaction_cost", 0.1) / 100  # 편도
         self._slippage = cfg.get("slippage", 0.05) / 100
         self._benchmark = cfg.get("benchmark", "SPY")

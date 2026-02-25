@@ -109,7 +109,7 @@ def load_my_holdings(_file_mtime: float = 0, market: str = "US") -> list[dict]:
     path = ROOT / "config" / "my_holdings.yaml"
     if path.exists():
         with open(path, encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+            data = yaml.safe_load(f) or {}
         key = "holdings_kr" if market == "KR" else "holdings"
         return data.get(key, [])
     return []
@@ -332,7 +332,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         return pd.DataFrame()
 
     with open(etf_path, encoding="utf-8") as f:
-        etf_cfg = yaml.safe_load(f)
+        etf_cfg = yaml.safe_load(f) or {}
 
     etf_list = {e["ticker"]: e["name"] for e in etf_cfg.get("etfs", [])}
     tickers = list(etf_list.keys())

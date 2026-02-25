@@ -36,7 +36,7 @@ def _load_baseline_weights(config_dir: str, market: str = "US") -> dict:
     else:
         path = Path(config_dir) / "factors_conservative.yaml"
     with open(path, encoding="utf-8") as f:
-        raw = yaml.safe_load(f)
+        raw = yaml.safe_load(f) or {}
 
     cat_weights = {}
     for cat_name, cat_cfg in raw.get("categories", {}).items():
