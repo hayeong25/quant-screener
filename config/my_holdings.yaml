@@ -23,12 +23,6 @@ holdings:
     cost_krw: 856503
     buy_date: "2026-02-19"
 
-  - ticker: "BRK-B"
-    name: "버크셔 해서웨이 B"
-    shares: 1.0
-    cost_krw: 748803
-    buy_date: "2025-12-01"
-
   - ticker: "GOOGL"
     name: "알파벳 A"
     shares: 1.134308
