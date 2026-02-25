@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 from pathlib import Path
 
@@ -14,6 +15,8 @@ import pandas as pd
 import streamlit as st
 from streamlit_autorefresh import st_autorefresh
 import yaml
+
+logger = logging.getLogger(__name__)
 
 # 프로젝트 루트
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -970,6 +973,14 @@ if my_holdings:
                     _sell_ts = _sell_ts.iloc[:, 0]
                 _sell_ts = _sell_ts.dropna()
                 if len(_sell_ts) < 5:
+                    _kr_name = get_korean_name(_tk, h.get("name", _tk))
+                    _sell_rows.append({
+                        "종목": _kr_name,
+                        "매도 판단": "-",
+                        "긴급도": "분석 불가",
+                        "수익률": "-",
+                        "사유": "가격 데이터 부족",
+                    })
                     continue
                 _cur_price = float(_sell_ts.iloc[-1])
                 # KR 시장: cost_krw는 총 투자금, 주당 단가 계산
@@ -998,8 +1009,16 @@ if my_holdings:
                     "수익률": f"{_pnl:+.1f}%",
                     "사유": " / ".join(_sig.reasons[:3]),
                 })
-            except Exception:
-                continue
+            except Exception as _sell_err:
+                _kr_name = get_korean_name(_tk, h.get("name", _tk))
+                _sell_rows.append({
+                    "종목": _kr_name,
+                    "매도 판단": "-",
+                    "긴급도": "분석 불가",
+                    "수익률": "-",
+                    "사유": f"데이터 로드 오류",
+                })
+                logger.warning("매도 시그널 분석 실패 (%s): %s", _tk, _sell_err)
         if _sell_rows:
             _sell_df = pd.DataFrame(_sell_rows)
             st.dataframe(_sell_df, use_container_width=True, hide_index=True)

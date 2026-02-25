@@ -82,11 +82,11 @@ def compute_sell_signals(
         reasons.append(f"부분 익절 구간 ({pnl_pct:+.1f}%)")
         urgency += 1
 
-    # ── 2) 손절 (Stop-Loss) ──
+    # ── 2) 손절 (Stop-Loss) — 즉시 전량 매도 ──
     stop_loss_price = cost_price * (1 + cfg["stop_loss_pct"] / 100)
     if pnl_pct <= cfg["stop_loss_pct"]:
         reasons.append(f"손절 기준 도달 ({pnl_pct:+.1f}%)")
-        urgency += 3
+        urgency += 5  # 전량 매도 보장 (사용자 기준: 손실 최소화)
 
     # ── 3) 트레일링 스톱 (고점 대비 하락, breakeven 포함) ──
     trailing_stop_price = None
