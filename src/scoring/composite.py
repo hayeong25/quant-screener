@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+import numpy as np
 import pandas as pd
 
 from src.factors.registry import FactorRegistry
@@ -123,7 +124,8 @@ class CompositeScorer:
                 valid_weight += has_value.astype(float) * factor.weight
 
             # NaN 팩터 가중치 재분배: 유효 팩터의 가중치 합으로 나눠서 1.0 기준으로 스케일링
-            scale = valid_weight.replace(0, pd.NA)
+            scale = valid_weight.copy()
+            scale[scale == 0] = np.nan
             cat_score = cat_score / scale
 
             result[f"score_{category.name}"] = cat_score
@@ -134,7 +136,8 @@ class CompositeScorer:
             cat_weight_sum += cat_valid.astype(float) * category.weight
 
         # NaN 카테고리 가중치 재분배
-        cat_scale = cat_weight_sum.replace(0, pd.NA)
+        cat_scale = cat_weight_sum.copy()
+        cat_scale[cat_scale == 0] = np.nan
         result["composite_score"] = composite / cat_scale
         result["rank"] = result["composite_score"].rank(ascending=False, na_option="bottom").astype(int)
         result = result.sort_values("rank")
