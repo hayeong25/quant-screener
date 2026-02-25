@@ -652,7 +652,11 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
             logger.info("KR 섹터 보완: %d종목 (FDR)", filled)
 
     # 6) 추세 분석
-    trend = analyze_trend_quality(close)
+    try:
+        trend = analyze_trend_quality(close)
+    except Exception as e:
+        logger.warning("추세 분석 오류 (기본값 사용): %s", e)
+        trend = pd.DataFrame(index=close.columns)
 
     # 6-1) 시장 레짐 감지
     regime_info = None

@@ -69,11 +69,11 @@ sell_signals:
   max_hold_days: 90                # 장기 보유 경고 (일)
 
 # =============================================================================
-# 포트폴리오 리스크 제약
+# 포트폴리오 리스크 제약 (참고용 — 실제 제약은 config/universe.yaml portfolio 섹션 사용)
 # =============================================================================
 risk_constraints:
-  max_sector_weight: 0.30          # 섹터 최대 30%
-  max_single_position: 0.10        # 단일 종목 최대 10%
+  max_sector_weight: 0.25          # 섹터 최대 25% (universe.yaml과 동기화)
+  max_single_position: 0.05        # 단일 종목 최대 5% (universe.yaml과 동기화)
   max_correlation: 0.70            # 평균 상관계수 경고
   max_portfolio_vol: 0.30          # 최대 포트폴리오 변동성 30%
   max_portfolio_beta: 1.3          # 최대 포트폴리오 베타
