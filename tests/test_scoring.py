@@ -6,6 +6,8 @@ import pytest
 
 from src.scoring.normalizer import Normalizer
 from src.scoring.holdings import compute_holding_score, assess_holding
+from src.factors.registry import FactorDef, CategoryDef, FactorRegistry
+from src.scoring.composite import CompositeScorer
 
 
 class TestNormalizer:
@@ -31,6 +33,96 @@ class TestNormalizer:
         extreme = pd.Series([1, 2, 3, 4, 5, 6, 7, 8, 9, 1000])
         result = self.normalizer.winsorize(extreme, lower=0.1, upper=0.9)
         assert result.max() < 1000
+
+
+class TestCompositeScorer:
+    """복합 점수 계산 테스트."""
+
+    @pytest.fixture
+    def mini_registry(self):
+        """최소 팩터 레지스트리 (2 카테고리 × 2 팩터)."""
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False}, "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(
+                name="value", weight=0.5,
+                factors=[
+                    FactorDef(name="pe_ratio", category="value", weight=0.5, direction="asc"),
+                    FactorDef(name="fcf_yield", category="value", weight=0.5, direction="desc"),
+                ],
+            ),
+            CategoryDef(
+                name="quality", weight=0.5,
+                factors=[
+                    FactorDef(name="roe", category="quality", weight=0.5, direction="desc"),
+                    FactorDef(name="debt_to_equity", category="quality", weight=0.5, direction="asc"),
+                ],
+            ),
+        ]
+        return reg
+
+    def test_score_returns_rank_column(self, mini_registry):
+        scorer = CompositeScorer(mini_registry)
+        df = pd.DataFrame({
+            "pe_ratio": [10, 20, 30, 40, 50],
+            "fcf_yield": [0.08, 0.06, 0.04, 0.02, 0.01],
+            "roe": [0.20, 0.15, 0.10, 0.05, 0.02],
+            "debt_to_equity": [30, 50, 80, 120, 200],
+        }, index=["A", "B", "C", "D", "E"])
+        result = scorer.score(df)
+        assert "composite_score" in result.columns
+        assert "rank" in result.columns
+        assert result["rank"].iloc[0] == 1  # best rank first
+
+    def test_best_stock_ranks_first(self, mini_registry):
+        """저PE, 고FCF, 고ROE, 저부채 종목이 1위여야 한다."""
+        scorer = CompositeScorer(mini_registry)
+        df = pd.DataFrame({
+            "pe_ratio": [5, 50],  # A: 저평가
+            "fcf_yield": [0.10, 0.01],  # A: 고수익
+            "roe": [0.25, 0.03],  # A: 고품질
+            "debt_to_equity": [20, 300],  # A: 저부채
+        }, index=["A", "B"])
+        result = scorer.score(df)
+        assert result.loc["A", "rank"] == 1
+
+    def test_nan_factor_redistributes_weight(self, mini_registry):
+        """NaN 팩터가 있을 때 나머지 팩터로 가중치가 재분배되어야 한다."""
+        scorer = CompositeScorer(mini_registry)
+        df = pd.DataFrame({
+            "pe_ratio": [10, 20, 30],
+            "fcf_yield": [float("nan"), 0.06, 0.04],  # A: NaN
+            "roe": [0.20, 0.15, 0.10],
+            "debt_to_equity": [30, 50, 80],
+        }, index=["A", "B", "C"])
+        result = scorer.score(df)
+        # A의 composite_score가 NaN이 아니어야 함 (나머지 팩터로 계산)
+        assert pd.notna(result.loc["A", "composite_score"])
+
+    def test_all_nan_returns_nan_score(self, mini_registry):
+        """모든 팩터가 NaN이면 composite_score도 NaN이어야 한다."""
+        scorer = CompositeScorer(mini_registry)
+        df = pd.DataFrame({
+            "pe_ratio": [float("nan")],
+            "fcf_yield": [float("nan")],
+            "roe": [float("nan")],
+            "debt_to_equity": [float("nan")],
+        }, index=["A"])
+        result = scorer.score(df)
+        assert pd.isna(result.loc["A", "composite_score"])
+
+    def test_direction_asc_inverts_score(self, mini_registry):
+        """direction='asc' 팩터는 낮은 값이 높은 점수를 받아야 한다."""
+        scorer = CompositeScorer(mini_registry)
+        # PE만 다름 (asc: 낮을수록 좋음), 나머지 동일
+        df = pd.DataFrame({
+            "pe_ratio": [5, 50],
+            "fcf_yield": [0.05, 0.05],
+            "roe": [0.15, 0.15],
+            "debt_to_equity": [50, 50],
+        }, index=["LOW_PE", "HIGH_PE"])
+        result = scorer.score(df)
+        assert result.loc["LOW_PE", "score_value"] > result.loc["HIGH_PE", "score_value"]
 
 
 class TestHoldingsScoring:
