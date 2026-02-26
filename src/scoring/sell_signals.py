@@ -186,9 +186,13 @@ def compute_sell_signals(
                     urgency += 2
 
     # ── 8) 보유 기간 경고 ──
-    if hold_days >= cfg["max_hold_days"] and pnl_pct < 5:
-        reasons.append(f"장기 보유 ({hold_days}일), 수익 미미")
-        urgency += 1
+    if hold_days >= cfg["max_hold_days"]:
+        if pnl_pct < -5:
+            reasons.append(f"장기 보유 ({hold_days}일), 손실 지속 ({pnl_pct:+.1f}%)")
+            urgency += 2
+        elif pnl_pct < 5:
+            reasons.append(f"장기 보유 ({hold_days}일), 수익 미미")
+            urgency += 1
 
     # ── 판정 ── (시그널 추가로 범위 확대)
     if urgency >= 5:
