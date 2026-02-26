@@ -413,12 +413,15 @@ def send_screening_alert(market: str = "US") -> bool:
 
     # 해당 종목들의 가격 데이터로 매수 타이밍 계산
     candidates = high_upside.index.tolist()
-    try:
-        prices = yf.download(candidates, period="3mo", auto_adjust=True, progress=False)["Close"]
-        if isinstance(prices, pd.Series):
-            prices = prices.to_frame(name=candidates[0])
-    except Exception:
+    if not candidates:
         prices = pd.DataFrame()
+    else:
+        try:
+            prices = yf.download(candidates, period="3mo", auto_adjust=True, progress=False)["Close"]
+            if isinstance(prices, pd.Series):
+                prices = prices.to_frame(name=candidates[0])
+        except Exception:
+            prices = pd.DataFrame()
 
     # '높음 이상' + '지금 매수/매수 괜찮음' 필터 → 점수 높은 순 최대 10개
     top_buy_now = []

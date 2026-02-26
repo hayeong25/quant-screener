@@ -148,7 +148,8 @@ class BacktestEngine:
                 continue
 
             # 포트폴리오 일별 수익률 = 종목별 수익률의 가중 평균
-            avail_tickers = [t for t in new_holdings if t in period_ret.columns]
+            avail_tickers = [t for t in new_holdings
+                           if t in period_ret.columns and period_ret[t].notna().any()]
             if not avail_tickers:
                 prev_holdings = new_holdings
                 continue
