@@ -1,4 +1,5 @@
 """거래내역서 PDF 파싱 및 수익률 분석 스크립트."""
+import os
 import pypdf
 import re
 import csv
@@ -281,12 +282,16 @@ def main():
     pdf1 = PROJECT_ROOT / "거래내역서_20241201~20251130.pdf"
     pdf2 = PROJECT_ROOT / "거래내역서_20251201~20260225.pdf"
 
+    pdf_password = os.environ.get("PDF_PASSWORD", "")
+    if not pdf_password:
+        raise SystemExit("환경변수 PDF_PASSWORD를 설정하세요. (예: set PDF_PASSWORD=xxxx)")
+
     reader1 = pypdf.PdfReader(str(pdf1))
-    reader1.decrypt("970624")
+    reader1.decrypt(pdf_password)
     pages1 = [p.extract_text() for p in reader1.pages]
 
     reader2 = pypdf.PdfReader(str(pdf2))
-    reader2.decrypt("970624")
+    reader2.decrypt(pdf_password)
     pages2 = [p.extract_text() for p in reader2.pages]
 
     krw_trades = parse_krw_trades(pages1)
