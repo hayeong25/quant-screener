@@ -188,7 +188,7 @@ def evaluate_accuracy(
 
     try:
         if accuracy_path.exists():
-            new_df.to_csv(accuracy_path, mode="a", header=False, index=False, encoding="utf-8-sig")
+            new_df.to_csv(accuracy_path, mode="a", header=False, index=False, encoding="utf-8")
         else:
             new_df.to_csv(accuracy_path, index=False, encoding="utf-8-sig")
         logger.info("적중률 평가 완료: %d건 추가", len(new_rows))
