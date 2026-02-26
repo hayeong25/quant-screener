@@ -136,7 +136,7 @@ class BacktestEngine:
 
             # 거래비용 계산: 회전율 × (커미션 + 슬리피지) × 2 (매수+매도)
             turnover = self._calc_turnover(prev_holdings, new_holdings)
-            round_trip_cost = turnover * (self._transaction_cost + self._slippage)
+            round_trip_cost = turnover * (self._transaction_cost + self._slippage) * 2
 
             # 리밸런싱 ~ 다음 리밸런싱 구간의 일별 수익률
             mask = (daily_returns.index > reb_date) & (daily_returns.index <= next_date)
