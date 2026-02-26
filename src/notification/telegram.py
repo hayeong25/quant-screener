@@ -122,6 +122,8 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
     tickers = list(etf_list.keys())
     try:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(tickers[0])
     except Exception as e:
         logger.warning("US 배당 ETF 가격 수집 실패: %s", e)
         return []
@@ -172,6 +174,8 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
 
     try:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(tickers[0])
     except Exception as e:
         logger.warning("KR 배당 ETF 가격 수집 실패: %s", e)
         return []

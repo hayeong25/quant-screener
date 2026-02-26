@@ -165,6 +165,8 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
             list(tickers), period="1d", interval="1m",
             auto_adjust=True, progress=False, timeout=15, threads=True,
         )["Close"]
+        if isinstance(intraday, pd.Series):
+            intraday = intraday.to_frame(list(tickers)[0])
         if not intraday.empty:
             for tk in tickers:
                 if tk in intraday.columns:
@@ -236,6 +238,8 @@ def load_dividend_etfs() -> pd.DataFrame:
     try:
         _intra = yf.download(tickers, period="1d", interval="1m",
                              auto_adjust=True, progress=False, threads=True)["Close"]
+        if isinstance(_intra, pd.Series):
+            _intra = _intra.to_frame(tickers[0])
         if not _intra.empty:
             for _tk in tickers:
                 if _tk in _intra.columns:
@@ -350,6 +354,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     try:
         _intra = yf.download(tickers, period="1d", interval="1m",
                              auto_adjust=True, progress=False, threads=True)["Close"]
+        if isinstance(_intra, pd.Series):
+            _intra = _intra.to_frame(tickers[0])
         if not _intra.empty:
             for _tk in tickers:
                 if _tk in _intra.columns:
