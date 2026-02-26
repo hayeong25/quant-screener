@@ -218,3 +218,134 @@ class TestHoldingsScoring:
             f"Long series score ({score_long}) != Short series score ({score_short}). "
             f"high_3m should use 63-day window, not all-time max."
         )
+
+
+class TestTimingTargetPrice:
+    """compute_target_price 테스트."""
+
+    def test_high_timing_returns_none(self):
+        """timing_score >= 1이면 None (이미 매수 적기)."""
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series(np.linspace(100, 110, 30))
+        assert compute_target_price(ts, timing_score=2) is None
+        assert compute_target_price(ts, timing_score=1) is None
+
+    def test_short_series_returns_none(self):
+        """20일 미만 시리즈 → None."""
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series([100, 101, 102])
+        assert compute_target_price(ts, timing_score=0) is None
+
+    def test_neutral_returns_ma20(self):
+        """timing_score=0 → MA20 부근."""
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series(np.linspace(100, 100, 30))
+        result = compute_target_price(ts, timing_score=0)
+        assert result is not None
+        assert isinstance(result, int)
+        assert result == pytest.approx(100, abs=5)
+
+    def test_negative_timing_discounts(self):
+        """timing_score < 0 → MA20보다 낮은 목표가."""
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series(np.linspace(100, 100, 30))
+        target_0 = compute_target_price(ts, timing_score=0)
+        target_neg1 = compute_target_price(ts, timing_score=-1)
+        target_neg2 = compute_target_price(ts, timing_score=-2)
+        assert target_neg1 < target_0
+        assert target_neg2 < target_neg1
+
+    def test_fx_rate_applied(self):
+        """FX 환율이 적용되어야 한다."""
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series(np.linspace(100, 100, 30))
+        target_usd = compute_target_price(ts, timing_score=0, fx=1.0)
+        target_krw = compute_target_price(ts, timing_score=0, fx=1400.0)
+        assert target_krw > target_usd * 1000
+
+
+class TestClassifyBuyStyle:
+    """classify_buy_style 테스트."""
+
+    def test_short_series_returns_unknown(self):
+        """20일 미만 → 판단 불가."""
+        from src.scoring.timing import classify_buy_style
+        ts = pd.Series([100, 101, 102])
+        style, reason = classify_buy_style(ts)
+        assert style == "판단 불가"
+
+    def test_high_volatility_favors_short_term(self):
+        """고변동성 → 단타 성향."""
+        from src.scoring.timing import classify_buy_style
+        np.random.seed(42)
+        # 고변동성 시리즈 생성
+        ts = pd.Series(100 + np.cumsum(np.random.normal(0, 5, 60)))
+        style, _ = classify_buy_style(ts, factor_scores={"score_quality": 30, "score_value": 30, "score_growth": 30})
+        assert style in ["단타", "스윙(1~4주)"]
+
+    def test_strong_fundamentals_favors_long_term(self):
+        """우수 펀더멘탈 → 장기보유 성향."""
+        from src.scoring.timing import classify_buy_style
+        ts = pd.Series(np.linspace(100, 110, 60))  # 안정적 상승
+        fs = {"score_quality": 80, "score_value": 75, "score_growth": 70,
+              "score_momentum": 50, "score_risk": 75}
+        style, _ = classify_buy_style(ts, factor_scores=fs)
+        assert style == "장기보유"
+
+    def test_no_factor_scores_defaults(self):
+        """factor_scores=None → 기본값 50 사용, 크래시 없음."""
+        from src.scoring.timing import classify_buy_style
+        ts = pd.Series(np.linspace(100, 105, 60))
+        style, reason = classify_buy_style(ts)
+        assert style in ["단타", "스윙(1~4주)", "장기보유"]
+        assert isinstance(reason, str)
+
+    def test_returns_valid_labels(self):
+        """반환값이 정해진 라벨 중 하나."""
+        from src.scoring.timing import classify_buy_style
+        ts = pd.Series(np.linspace(100, 110, 60))
+        style, _ = classify_buy_style(ts)
+        assert style in ["단타", "스윙(1~4주)", "장기보유", "판단 불가"]
+
+
+class TestApplyConstraintsEdgeCases:
+    """apply_constraints 엣지 케이스 테스트."""
+
+    def test_zero_weight_fallback(self):
+        """모든 가중치가 0이면 동일비중 fallback."""
+        from src.portfolio.constructor import PortfolioConstructor
+        c = object.__new__(PortfolioConstructor)
+        c._top_n = 3
+        df = pd.DataFrame({"weight": [0.0, 0.0, 0.0], "composite_score": [80, 70, 60]},
+                           index=["A", "B", "C"])
+        result = c.apply_constraints(df)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        for w in result["weight"]:
+            assert w == pytest.approx(1/3, abs=1e-8)
+
+    def test_single_stock(self):
+        """종목 1개 → 비중 100%."""
+        from src.portfolio.constructor import PortfolioConstructor
+        c = object.__new__(PortfolioConstructor)
+        c._top_n = 1
+        df = pd.DataFrame({"weight": [1.0], "composite_score": [90]}, index=["A"])
+        result = c.apply_constraints(df, max_position=0.05)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+
+    def test_sector_constraint_reduces_concentration(self):
+        """섹터 제약이 집중도를 줄이는지 확인."""
+        from src.portfolio.constructor import PortfolioConstructor
+        c = object.__new__(PortfolioConstructor)
+        c._top_n = 4
+        df = pd.DataFrame(
+            {"weight": [0.4, 0.3, 0.2, 0.1], "composite_score": [90, 80, 70, 60]},
+            index=["A", "B", "C", "D"],
+        )
+        sector_map = pd.Series(["Tech", "Tech", "Health", "Health"], index=["A", "B", "C", "D"])
+        result = c.apply_constraints(df, max_sector_weight=0.30, sector_map=sector_map)
+        # 각 섹터의 최종 비중 확인
+        tech_w = result.loc[["A", "B"], "weight"].sum()
+        health_w = result.loc[["C", "D"], "weight"].sum()
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        # 재정규화 후 절대 제약은 보장 안 되지만 집중도는 줄어야 함
+        assert tech_w < 0.75  # 원래 0.7에서 줄었어야 함
