@@ -225,6 +225,12 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, fundamentals: pd.DataFra
         market_default["roe"] = round(float(factor_df["roe"].median() / 100), 3)
     if "operating_margin" in factor_df.columns and factor_df["operating_margin"].notna().sum() >= 20:
         market_default["margin"] = round(float(factor_df["operating_margin"].median() / 100), 3)
+    if "debt_to_equity" in factor_df.columns and factor_df["debt_to_equity"].notna().sum() >= 20:
+        market_default["de"] = round(float(factor_df["debt_to_equity"].median()), 1)
+    if "revenue_growth_yoy" in factor_df.columns and factor_df["revenue_growth_yoy"].notna().sum() >= 20:
+        market_default["rev_g"] = round(float(factor_df["revenue_growth_yoy"].median() / 100), 3)
+    if "eps_growth_yoy" in factor_df.columns and factor_df["eps_growth_yoy"].notna().sum() >= 20:
+        market_default["earn_g"] = round(float(factor_df["eps_growth_yoy"].median() / 100), 3)
 
     dyn_market = {"sector": sector_bench}
     if market_default:
@@ -250,7 +256,9 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, fundamentals: pd.DataFra
 
         # 하위 호환: 기존 flat 구조를 market 키 구조로 마이그레이션
         if "sector" in existing and market not in existing:
-            existing = {}
+            old_sector = existing.pop("sector", {})
+            old_default = existing.pop("market_default", {})
+            existing = {market: {"sector": old_sector, "market_default": old_default}}
 
         existing[market] = dyn_market
         _atomic_json_write(dyn_path, existing)
