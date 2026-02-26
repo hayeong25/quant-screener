@@ -15,8 +15,8 @@ class QualityFactors:
 
     @staticmethod
     def roe(net_income: pd.Series, equity: pd.Series) -> pd.Series:
-        """ROE = 순이익 / 자기자본."""
-        return net_income / equity.replace(0, float("nan"))
+        """ROE = 순이익 / 자기자본. 음수 자기자본은 NaN 처리."""
+        return net_income / equity.where(equity > 0, float("nan"))
 
     @staticmethod
     def gross_margin(gross_profit: pd.Series, revenue: pd.Series) -> pd.Series:
@@ -25,8 +25,8 @@ class QualityFactors:
 
     @staticmethod
     def debt_to_equity(total_debt: pd.Series, equity: pd.Series) -> pd.Series:
-        """부채비율 = 총부채 / 자기자본."""
-        return total_debt / equity.replace(0, float("nan"))
+        """부채비율 = 총부채 / 자기자본. 음수 자기자본은 NaN 처리."""
+        return total_debt / equity.where(equity > 0, float("nan"))
 
     @staticmethod
     def piotroski_f_score(

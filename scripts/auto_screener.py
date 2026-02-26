@@ -122,8 +122,8 @@ def analyze_market_sentiment() -> dict[str, float]:
     return sector_scores
 
 
-def _update_dynamic_benchmarks(factor_df: pd.DataFrame, fundamentals: pd.DataFrame, output_dir: Path) -> None:
-    """유니버스 중앙값으로 동적 벤치마크를 갱신한다."""
+def _update_dynamic_benchmarks(factor_df: pd.DataFrame, fundamentals: pd.DataFrame, output_dir: Path, market: str = "US") -> None:
+    """유니버스 중앙값으로 동적 벤치마크를 갱신한다. market별 데이터를 병합 저장."""
     if "sector" not in factor_df.columns:
         return
 
@@ -159,14 +159,30 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, fundamentals: pd.DataFra
     if "operating_margin" in factor_df.columns and factor_df["operating_margin"].notna().sum() >= 20:
         market_default["margin"] = round(float(factor_df["operating_margin"].median() / 100), 3)
 
-    dyn = {"sector": sector_bench}
+    dyn_market = {"sector": sector_bench}
     if market_default:
-        dyn["market_default"] = market_default
+        dyn_market["market_default"] = market_default
 
     output_dir.mkdir(exist_ok=True)
-    with open(output_dir / "benchmarks_dynamic.json", "w", encoding="utf-8") as f:
-        json.dump(dyn, f, ensure_ascii=False, indent=2)
-    logger.info("동적 벤치마크 갱신 완료: %d섹터", len(sector_bench))
+    dyn_path = output_dir / "benchmarks_dynamic.json"
+
+    # 기존 파일의 다른 시장 데이터를 보존하면서 현재 시장 데이터만 갱신
+    existing = {}
+    if dyn_path.exists():
+        try:
+            with open(dyn_path, encoding="utf-8") as f:
+                existing = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            existing = {}
+
+    # 하위 호환: 기존 flat 구조를 market 키 구조로 마이그레이션
+    if "sector" in existing and market not in existing:
+        existing = {}
+
+    existing[market] = dyn_market
+    with open(dyn_path, "w", encoding="utf-8") as f:
+        json.dump(existing, f, ensure_ascii=False, indent=2)
+    logger.info("동적 벤치마크 갱신 완료 (%s): %d섹터", market, len(sector_bench))
 
 
 def analyze_kr_market_sentiment() -> dict[str, float]:
@@ -696,7 +712,7 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
 
     # 7-1) 동적 벤치마크 갱신 (유니버스 중앙값 → benchmarks_dynamic.json)
     try:
-        _update_dynamic_benchmarks(factor_df, fundamentals, output_dir=PROJECT_ROOT / "output")
+        _update_dynamic_benchmarks(factor_df, fundamentals, output_dir=PROJECT_ROOT / "output", market=market)
     except Exception as e:
         logger.warning("동적 벤치마크 갱신 오류 (무시): %s", e)
 

@@ -46,11 +46,22 @@ def _load_benchmarks() -> tuple[dict[str, dict], dict[str, dict], dict]:
         try:
             with open(_DYNAMIC_PATH, encoding="utf-8") as f:
                 dyn = json.load(f)
-            # 동적 값으로 덮어쓰기
-            for key, val in dyn.get("sector", {}).items():
-                sector[key] = val
-            if "market_default" in dyn:
-                market = dyn["market_default"]
+            # market 키 구조 지원: {"US": {...}, "KR": {...}} 또는 flat {"sector": ...}
+            # 모든 시장의 데이터를 병합 (flat 구조와 market 키 구조 모두 지원)
+            if "sector" in dyn:
+                # 하위 호환: flat 구조
+                for key, val in dyn.get("sector", {}).items():
+                    sector[key] = val
+                if "market_default" in dyn:
+                    market = dyn["market_default"]
+            else:
+                # market 키 구조: 모든 시장의 섹터 벤치마크 병합
+                for _mkt_data in dyn.values():
+                    if isinstance(_mkt_data, dict):
+                        for key, val in _mkt_data.get("sector", {}).items():
+                            sector[key] = val
+                        if "market_default" in _mkt_data:
+                            market = _mkt_data["market_default"]
             logger.debug("동적 벤치마크 적용")
         except Exception:
             pass

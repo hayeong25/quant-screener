@@ -20,7 +20,8 @@ class GrowthFactors:
         Returns:
             성장률 (%)
         """
-        return ((current / previous.replace(0, float("nan"))) - 1) * 100
+        # 음수 기반값은 의미 있는 성장률 산출 불가 (손실→흑자 등)
+        return ((current / previous.where(previous > 0, float("nan"))) - 1) * 100
 
     @staticmethod
     def cagr(start_value: pd.Series, end_value: pd.Series, years: int) -> pd.Series:
