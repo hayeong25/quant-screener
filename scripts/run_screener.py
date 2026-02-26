@@ -321,6 +321,7 @@ def _fill_kr_valuation(
         batch = valid_kr[i:i + batch_size]
 
         # rate limit 대기: 연속 빈 응답 시 1분 간격 재시도 (최대 30분)
+        _batch_skipped = False
         _max_retries = 30
         while True:
             ticker_objs = yf.Tickers(" ".join(batch))
@@ -339,10 +340,14 @@ def _fill_kr_valuation(
             _consecutive_empty += 1
             if _consecutive_empty >= _max_retries:
                 logger.error("KR 밸류에이션 rate limit 최대 재시도 초과 (%d분) — 배치 건너뜀", _consecutive_empty)
+                _batch_skipped = True
                 break
             logger.warning("KR 밸류에이션 배치 빈 응답 — rate limit 대기 (%d분 경과)", _consecutive_empty)
             time.sleep(60)
             ticker_objs = yf.Tickers(" ".join(batch))
+
+        if _batch_skipped:
+            continue
 
         for tk in batch:
             try:

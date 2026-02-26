@@ -17,6 +17,8 @@ def compute_rsi(ts: pd.Series, period: int = 14) -> float:
     loss = (-delta.where(delta < 0, 0.0)).ewm(com=period - 1, min_periods=period).mean()
     _gv = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
     _lv = float(loss.iloc[-1]) if pd.notna(loss.iloc[-1]) else 0.0
+    if _gv == 0 and _lv == 0:
+        return 50.0  # 완전 횡보 — 중립
     rs = _gv / _lv if _lv != 0 else 100
     return 100 - (100 / (1 + rs))
 
