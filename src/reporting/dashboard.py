@@ -108,10 +108,13 @@ def load_my_holdings(_file_mtime: float = 0, market: str = "US") -> list[dict]:
     """
     path = ROOT / "config" / "my_holdings.yaml"
     if path.exists():
-        with open(path, encoding="utf-8") as f:
-            data = yaml.safe_load(f) or {}
-        key = "holdings_kr" if market == "KR" else "holdings"
-        return data.get(key, [])
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            key = "holdings_kr" if market == "KR" else "holdings"
+            return data.get(key, [])
+        except Exception as e:
+            logger.warning("my_holdings.yaml 파싱 오류: %s", e)
     return []
 
 
