@@ -48,7 +48,7 @@ def _fetch_wiki_table(url: str, symbol_col: str, name_col: str) -> pd.DataFrame:
     import urllib.request
 
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=30) as resp:
         html = resp.read().decode("utf-8")
     tables = pd.read_html(io.StringIO(html))
     df = tables[0]
@@ -317,7 +317,8 @@ def _fill_kr_valuation(
     for i in range(0, len(valid_kr), batch_size):
         batch = valid_kr[i:i + batch_size]
 
-        # rate limit 대기: 연속 빈 응답 시 1분 간격 재시도
+        # rate limit 대기: 연속 빈 응답 시 1분 간격 재시도 (최대 30분)
+        _max_retries = 30
         while True:
             ticker_objs = yf.Tickers(" ".join(batch))
             _batch_ok = False
@@ -333,6 +334,9 @@ def _fill_kr_valuation(
                 _consecutive_empty = 0
                 break
             _consecutive_empty += 1
+            if _consecutive_empty >= _max_retries:
+                logger.error("KR 밸류에이션 rate limit 최대 재시도 초과 (%d분) — 배치 건너뜀", _consecutive_empty)
+                break
             logger.warning("KR 밸류에이션 배치 빈 응답 — rate limit 대기 (%d분 경과)", _consecutive_empty)
             time.sleep(60)
             ticker_objs = yf.Tickers(" ".join(batch))
