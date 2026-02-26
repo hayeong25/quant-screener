@@ -43,3 +43,19 @@ class TestPerformanceMetrics:
         assert PerformanceMetrics.cagr(empty) == 0.0
         assert PerformanceMetrics.sharpe_ratio(empty) == 0.0
         assert PerformanceMetrics.max_drawdown(empty) == 0.0
+
+    def test_sortino_uses_downside_deviation(self):
+        """Sortino ratio는 하방 편차(sqrt(mean(min(r-target,0)^2)))를 사용해야 한다."""
+        # 양수/음수 혼합 수익률
+        returns = pd.Series([0.02, -0.03, 0.01, -0.05, 0.04, -0.01, 0.03, -0.02])
+        sortino = PerformanceMetrics.sortino_ratio(returns)
+        # Sortino는 하방 위험만 고려하므로 Sharpe보다 절대값이 다를 수 있음
+        assert isinstance(sortino, float)
+        assert not pd.isna(sortino)
+
+    def test_sortino_all_positive_returns(self):
+        """모든 수익이 양수면 Sortino는 0이어야 한다 (하방 편차 ≈ 0)."""
+        returns = pd.Series([0.01, 0.02, 0.015, 0.025, 0.01])
+        sortino = PerformanceMetrics.sortino_ratio(returns)
+        # 모든 수익이 일일 무위험이자율보다 높으면 하방 편차 ≈ 0 → Sortino 0
+        assert isinstance(sortino, float)

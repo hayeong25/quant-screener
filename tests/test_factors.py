@@ -56,6 +56,21 @@ class TestGrowthFactors:
         expected = (2.0 ** (1 / 5) - 1) * 100
         assert result.iloc[0] == pytest.approx(expected, rel=1e-4)
 
+    def test_cagr_negative_start_returns_nan(self):
+        """음수 시작값에서 CAGR은 NaN이어야 한다 (허위 양성 방지)."""
+        start = pd.Series([-100.0, -200.0])
+        end = pd.Series([-200.0, -100.0])
+        result = GrowthFactors.cagr(start, end, years=3)
+        assert pd.isna(result.iloc[0])
+        assert pd.isna(result.iloc[1])
+
+    def test_cagr_zero_start_returns_nan(self):
+        """시작값 0에서 CAGR은 NaN이어야 한다."""
+        start = pd.Series([0.0])
+        end = pd.Series([100.0])
+        result = GrowthFactors.cagr(start, end, years=3)
+        assert pd.isna(result.iloc[0])
+
 
 class TestValueFactorsNegative:
     def test_pe_negative_eps_returns_nan(self):

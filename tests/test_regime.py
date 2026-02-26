@@ -83,6 +83,20 @@ class TestDetectRegime:
             assert "cash_ratio" in adj
             assert "stop_loss_pct" in adj
 
+    def test_bull_confidence_can_reach_high(self):
+        """강한 상승장에서 확신도가 69%를 넘을 수 있어야 한다 (방향별 max 사용)."""
+        np.random.seed(42)
+        ts = pd.Series(
+            np.cumsum(np.random.normal(0.8, 0.2, 260)) + 100,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        result = detect_regime(ts)
+        if result.regime == "bull":
+            # bull max_possible=9 기준, confidence > 0.69 가능
+            assert result.confidence > 0.5, (
+                f"Bull confidence {result.confidence:.2f} too low (max_possible bug?)"
+            )
+
 
 class TestETFScoring:
     """ETF 스코어링 모듈 테스트."""

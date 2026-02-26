@@ -71,6 +71,18 @@ class TestComputeSellSignals:
         assert not any("트레일링 스톱" in r for r in result.reasons)
 
 
+    def test_long_hold_loss_says_loss_not_profit(self):
+        """장기보유+손실 시 '수익 미미'가 아닌 '손실 지속'이어야 한다."""
+        # 100 → 70 (30% 손실, 120일 보유)
+        ts = pd.Series(np.linspace(100, 70, 120))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=120)
+        # "수익 미미"가 아닌 "손실 지속" 메시지
+        has_loss_msg = any("손실 지속" in r for r in result.reasons)
+        has_profit_msg = any("수익 미미" in r for r in result.reasons)
+        assert has_loss_msg, f"Expected '손실 지속' but got: {result.reasons}"
+        assert not has_profit_msg, f"Should not say '수익 미미' for -30% loss"
+
+
 class TestSellUrgencyLabel:
     def test_labels(self):
         assert sell_urgency_label(0) == "안전"
