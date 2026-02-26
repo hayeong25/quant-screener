@@ -718,10 +718,12 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
 
     suffix = f"{market}_{today}"
 
-    # 빈 포트폴리오 경고 (극한 상황: 폭락, 데이터 블랙아웃, 전종목 필터 제거)
+    # 빈/저품질 결과 보호: 이전 결과를 덮어쓰지 않음
     if screening.empty or portfolio.empty:
         logger.warning("⚠️ 포트폴리오 결과가 비어있습니다! "
                        "(필터 통과 종목 0개 — 시장 폭락 또는 데이터 부재 확인 필요)")
+        logger.warning("기존 결과 보호를 위해 파일 저장을 건너뜁니다.")
+        return
 
     try:
         screening.to_csv(output_dir / f"screening_{suffix}.csv")
@@ -738,6 +740,7 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
         "market": market,
         "universe_size": len(factor_df),
         "top_n": top_n,
+        "selected_count": len(screening),
         "sector_outlook": sector_outlook,
         "pipeline_duration_sec": round(time.time() - start, 1),
     }
