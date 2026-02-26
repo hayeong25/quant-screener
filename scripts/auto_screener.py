@@ -43,6 +43,23 @@ from src.portfolio.constructor import PortfolioConstructor
 logger = logging.getLogger("auto_screener")
 
 
+def _atomic_csv_write(path: Path, df: pd.DataFrame, **kwargs) -> None:
+    """CSV를 임시 파일에 쓴 후 원자적으로 교체한다 (크래시 시 파일 손상 방지)."""
+    parent = path.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=parent, suffix=".tmp", prefix=path.stem + "_")
+    try:
+        os.close(fd)
+        df.to_csv(tmp_path, **kwargs)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
 def _atomic_json_write(path: Path, data: dict) -> None:
     """JSON을 임시 파일에 쓴 후 원자적으로 교체한다 (크래시 시 파일 손상 방지)."""
     parent = path.parent
@@ -900,10 +917,10 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             logger.warning("⚠️ 포트폴리오 비중 합 %.4f ≠ 1.0 — 보정 필요", _wsum)
 
     try:
-        screening.to_csv(output_dir / f"screening_{suffix}.csv", encoding="utf-8-sig")
-        portfolio.to_csv(output_dir / f"portfolio_{suffix}.csv", encoding="utf-8-sig")
-        factor_df.to_csv(output_dir / f"factors_{suffix}.csv", encoding="utf-8-sig")
-        trend.to_csv(output_dir / f"trend_analysis_{suffix}.csv", encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"screening_{suffix}.csv", screening, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"portfolio_{suffix}.csv", portfolio, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"factors_{suffix}.csv", factor_df, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"trend_analysis_{suffix}.csv", trend, encoding="utf-8-sig")
     except OSError as e:
         logger.error("CSV 저장 실패: %s — 파이프라인 중단", e)
         raise
