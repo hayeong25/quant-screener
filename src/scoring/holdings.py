@@ -251,13 +251,15 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
         elif from_high < -15:
             score -= 1
 
-    # ── 3) 수익률 보정 ──
-    if -5 <= pnl_pct < 0:
-        score += 1
-    elif pnl_pct < -25:
+    # ── 3) 수익률 보정 (sell_signals 손절 기준 -5%와 일관성 유지) ──
+    if pnl_pct <= -25:
+        score -= 3
+    elif pnl_pct <= -15:
         score -= 2
-    elif pnl_pct < -15:
-        score -= 1
+    elif pnl_pct <= -5:
+        score -= 1  # 손절 구간: 추가 매수 억제
+    elif pnl_pct < 0:
+        score += 1  # 소폭 손실: 매수 기회
     elif pnl_pct > 10:
         score += 1
 
