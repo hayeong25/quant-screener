@@ -180,3 +180,22 @@ class TestHoldingsScoring:
         assert buy_rec != "적극 추가 매수", (
             f"Should not recommend buying at -30% loss, got: {buy_rec}"
         )
+
+    def test_high_3m_uses_recent_window(self):
+        """3개월 고점은 최근 63거래일 기준이어야 한다 (전체 기간이 아님)."""
+        # 200일 시리즈: 처음 100일 200→150, 이후 100일 100→110
+        prices_old = np.linspace(200, 150, 100)
+        prices_recent = np.linspace(100, 110, 100)
+        ts = pd.Series(np.concatenate([prices_old, prices_recent]))
+        fund = {}
+        # 전체 max=200이면 (110/200-1)*100=-45% → score -= 2
+        # 3개월 max=110이면 (110/110-1)*100=0% → penalty 없음
+        score_long = compute_holding_score(ts, 0.0, fund)
+        # 최근 63일만 사용하는 짧은 시리즈
+        ts_short = pd.Series(prices_recent[-63:])
+        score_short = compute_holding_score(ts_short, 0.0, fund)
+        # 긴 시리즈와 짧은 시리즈의 점수가 같아야 (3개월 윈도우 적용)
+        assert score_long == score_short, (
+            f"Long series score ({score_long}) != Short series score ({score_short}). "
+            f"high_3m should use 63-day window, not all-time max."
+        )
