@@ -107,6 +107,9 @@ def fetch_universe() -> tuple[list[str], dict[str, str]]:
     tickers = all_stocks["symbol"].tolist()
     name_map = dict(zip(all_stocks["symbol"], all_stocks["name"]))
 
+    if not tickers:
+        raise RuntimeError("유니버스 0종목 — Wikipedia 테이블 구조 변경 또는 네트워크 오류 확인 필요")
+
     logger.info("전체 유니버스: %d개 종목 (중복 제거 후)", len(tickers))
     return tickers, name_map
 
@@ -510,10 +513,10 @@ def calculate_factors(
         np.where(_has_ebitda, 100.0, np.nan),  # 무부채+EBITDA있음→100, 데이터없음→NaN
     )
 
-    # 피오트로스키 F-Score 9점 완전판
-    # 수익성 (4점): ROA>0, CFO>0, ROA증가, CFO>순이익(발생주의 품질)
-    # 재무건전성 (3점): 부채비율 감소, 유동비율>1, 발행주식수 미증가
-    # 영업효율성 (2점): 매출총이익률 증가, 자산회전율 증가
+    # 피오트로스키 F-Score 9점 (간소화 버전)
+    # 수익성 (4점): 순이익>0, CFO>0, ROA>0(증가 프록시), CFO>순이익(발생주의 품질)
+    # 재무건전성 (3점): D/E<100(건전성 프록시), 유동비율>1(프록시), 발행주식수 미증가
+    # 영업효율성 (2점): 매출총이익률>0(프록시), 자산회전율 증가(DART 전기비교)
     f_score = pd.Series(0, index=tickers, dtype=int)
 
     # 수익성 4점
