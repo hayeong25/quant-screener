@@ -77,6 +77,8 @@ def main():
     # 2. 가격 데이터
     close_prices, volume_data = fetch_prices(tickers, period=args.period)
     spy = yf.download("SPY", period=args.period, auto_adjust=True, progress=False)["Close"]
+    if isinstance(spy, pd.DataFrame):
+        spy = spy.iloc[:, 0]
 
     # 3. 백테스트 실행
     # calculate_factors에 volume 전달하는 wrapper

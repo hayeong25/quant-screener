@@ -17,10 +17,13 @@ class PerformanceMetrics:
         """연평균 복합 성장률 (CAGR)."""
         if returns.empty or returns.isna().all():
             return 0.0
-        total_return = (1 + returns).prod()
+        _clean = returns.dropna()
+        if _clean.empty:
+            return 0.0
+        total_return = (1 + _clean).prod()
         if pd.isna(total_return) or total_return <= 0:
             return 0.0
-        years = len(returns) / PerformanceMetrics.TRADING_DAYS
+        years = len(_clean) / PerformanceMetrics.TRADING_DAYS
         if years <= 0:
             return 0.0
         return float(np.power(total_return, 1 / years) - 1)
@@ -55,6 +58,9 @@ class PerformanceMetrics:
     def max_drawdown(returns: pd.Series) -> float:
         """최대 낙폭 (MDD) — 음수 값으로 반환."""
         if returns.empty or returns.isna().all():
+            return 0.0
+        returns = returns.dropna()
+        if returns.empty:
             return 0.0
         cumulative = (1 + returns).cumprod()
         peak = cumulative.cummax()

@@ -858,6 +858,8 @@ def main() -> None:
 
     # 벤치마크 (SPY)
     spy = yf.download("SPY", period="2y", auto_adjust=True, progress=False)["Close"]
+    if isinstance(spy, pd.DataFrame):
+        spy = spy.iloc[:, 0]
 
     # ── 3. 재무 데이터 수집 ──
     fundamentals = fetch_fundamentals(tickers)

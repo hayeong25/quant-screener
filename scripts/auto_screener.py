@@ -743,6 +743,8 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         logger.error("벤치마크(%s) 다운로드 실패", benchmark_ticker)
         return
     spy = _bm_raw["Close"]
+    if isinstance(spy, pd.DataFrame):
+        spy = spy.iloc[:, 0]
 
     # 4) 재무 데이터 (rate limit 시 1분 간격 재시도)
     from scripts.run_screener import fetch_fundamentals, calculate_factors, apply_universe_filter
