@@ -144,7 +144,7 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
         try:
             fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
             if len(fx_data) > 0:
-                fx_rate = float(fx_data.values[-1])
+                fx_rate = float(fx_data.values.flat[-1])
         except Exception as e:
             logger.warning("환율(KRW=X) 조회 실패, 기본값 1450 사용: %s", e)
 
@@ -254,7 +254,7 @@ def load_dividend_etfs() -> pd.DataFrame:
     try:
         fx_data = yf.download("KRW=X", period="5d", progress=False)["Close"]
         if len(fx_data) > 0:
-            fx_rate = float(fx_data.values[-1])
+            fx_rate = float(fx_data.values.flat[-1])
     except Exception:
         pass
 
@@ -482,7 +482,7 @@ st.title("Quant Screener")
 _qp = st.query_params
 _default_market = "한국" if _qp.get("market", "US").upper() == "KR" else "미국"
 _market_selection = st.radio(
-    "", ["미국", "한국"],
+    "시장 선택", ["미국", "한국"],
     index=["미국", "한국"].index(_default_market),
     horizontal=True, label_visibility="collapsed",
 )
