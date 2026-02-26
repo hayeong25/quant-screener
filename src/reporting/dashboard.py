@@ -283,7 +283,8 @@ def load_dividend_etfs() -> pd.DataFrame:
         vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
 
         # 3개월 수익률
-        ret_3m = (current / float(ts.iloc[0]) - 1) * 100
+        _base_price = float(ts.iloc[0])
+        ret_3m = (current / _base_price - 1) * 100 if abs(_base_price) > 1e-10 else 0.0
 
         # 매수 타이밍 (공유 모듈)
         timing, timing_score, _rsi, _ma20_dist = compute_timing_score(ts)
@@ -403,7 +404,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
 
         daily_ret = ts.pct_change(fill_method=None).dropna()
         vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-        ret_3m = (current / float(ts.iloc[0]) - 1) * 100
+        _base_price_kr = float(ts.iloc[0])
+        ret_3m = (current / _base_price_kr - 1) * 100 if abs(_base_price_kr) > 1e-10 else 0.0
 
         # 매수 타이밍 (공유 모듈)
         timing, timing_score, _rsi, _ma20_dist = compute_timing_score(ts)
