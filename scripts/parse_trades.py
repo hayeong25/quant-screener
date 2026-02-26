@@ -72,7 +72,7 @@ def parse_usd_trades(pages_text: list[str]) -> list[dict]:
             or line.startswith("성명")
             or line.startswith("계좌")
             or line.startswith("거래내역서")
-            or line.startswith("20260225")
+            or re.match(r"^\d{8}\s*$", line)  # 날짜만 있는 줄 (발급일 등)
             or "표시할 내역" in line
             or not line
         ):
