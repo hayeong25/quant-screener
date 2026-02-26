@@ -10,13 +10,13 @@ class ValueFactors:
 
     @staticmethod
     def pe_ratio(price: pd.Series, eps: pd.Series) -> pd.Series:
-        """P/E 비율 = 주가 / 주당순이익(TTM)."""
-        return price / eps.replace(0, float("nan"))
+        """P/E 비율 = 주가 / 주당순이익(TTM). 음수 EPS는 NaN 처리."""
+        return price / eps.where(eps > 0, float("nan"))
 
     @staticmethod
     def pb_ratio(price: pd.Series, book_value_per_share: pd.Series) -> pd.Series:
-        """P/B 비율 = 주가 / 주당순자산."""
-        return price / book_value_per_share.replace(0, float("nan"))
+        """P/B 비율 = 주가 / 주당순자산. 음수 순자산은 NaN 처리."""
+        return price / book_value_per_share.where(book_value_per_share > 0, float("nan"))
 
     @staticmethod
     def ev_to_ebitda(
@@ -25,9 +25,10 @@ class ValueFactors:
         cash: pd.Series,
         ebitda: pd.Series,
     ) -> pd.Series:
-        """EV/EBITDA = (시가총액 + 총부채 - 현금) / EBITDA."""
+        """EV/EBITDA = (시가총액 + 총부채 - 현금) / EBITDA. 음수 EV/EBITDA는 NaN 처리."""
         ev = market_cap + total_debt - cash
-        return ev / ebitda.replace(0, float("nan"))
+        result = ev / ebitda.where(ebitda > 0, float("nan"))
+        return result.where(ev > 0, float("nan"))
 
     @staticmethod
     def fcf_yield(free_cash_flow: pd.Series, market_cap: pd.Series) -> pd.Series:
