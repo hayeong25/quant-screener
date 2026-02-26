@@ -691,7 +691,10 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         tickers, name_map = fetch_universe()
 
     # 3) 가격 데이터
-    logger.info("가격 데이터 다운로드...")
+    if not tickers:
+        logger.error("유니버스 0종목 — 파이프라인 중단 (데이터 소스 미준비 가능)")
+        return
+    logger.info("가격 데이터 다운로드 (%d종목)...", len(tickers))
     _raw = yf.download(tickers, period="2y", auto_adjust=True, progress=False)
     if _raw.empty:
         logger.error("가격 데이터 다운로드 실패 (빈 DataFrame)")
