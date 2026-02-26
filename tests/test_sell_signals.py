@@ -61,6 +61,15 @@ class TestComputeSellSignals:
         result = compute_sell_signals(ts, cost_price=100.0)
         assert any("연속" in r and "하락" in r for r in result.reasons)
 
+    def test_trailing_stop_ignores_pre_buy_high(self):
+        """매수 전 고점은 트레일링 스톱 계산에서 제외되어야 한다."""
+        # 시나리오: 150 → 100(매수) → 90(현재, 손실 중)
+        prices = list(np.linspace(150, 100, 30)) + list(np.linspace(99, 90, 30))
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        # 매수 후 한번도 수익 난 적 없으므로 트레일링 스톱 없어야 함
+        assert not any("트레일링 스톱" in r for r in result.reasons)
+
 
 class TestSellUrgencyLabel:
     def test_labels(self):

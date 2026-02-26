@@ -92,7 +92,8 @@ def compute_sell_signals(
 
     # ── 3) 트레일링 스톱 (고점 대비 하락, breakeven 포함) ──
     trailing_stop_price = None
-    high_since_buy = float(ts.max())
+    ts_since_buy = ts.iloc[-hold_days:] if 0 < hold_days < len(ts) else ts
+    high_since_buy = float(ts_since_buy.max())
     if high_since_buy > cost_price:
         trailing_stop_price = high_since_buy * (1 - cfg["trailing_stop_pct"] / 100)
         drawdown_from_high = (current / high_since_buy - 1) * 100
