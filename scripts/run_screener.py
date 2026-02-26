@@ -502,7 +502,7 @@ def calculate_factors(
     _ebitda = fundamentals["ebitda"].fillna(0)
     _interest = pd.to_numeric(
         fundamentals.get("interestExpense", pd.Series(dtype=float)), errors="coerce"
-    ).fillna(0).abs()
+    ).reindex(tickers).fillna(0).abs()
     _has_ebitda = _ebitda != 0
     factor_df["interest_coverage"] = np.where(
         _interest > 0,
