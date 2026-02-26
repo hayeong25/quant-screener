@@ -279,7 +279,7 @@ def load_dividend_etfs() -> pd.DataFrame:
         current_krw = int(round(current * fx_rate))
 
         # 변동성 (3개월 일간 수익률 기준 연율화)
-        daily_ret = ts.pct_change().dropna()
+        daily_ret = ts.pct_change(fill_method=None).dropna()
         vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
 
         # 3개월 수익률
@@ -401,7 +401,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         current = _kr_etf_latest.get(tk, float(ts.iloc[-1]))
         current_krw = int(round(current))  # 원화 직접
 
-        daily_ret = ts.pct_change().dropna()
+        daily_ret = ts.pct_change(fill_method=None).dropna()
         vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
         ret_3m = (current / float(ts.iloc[0]) - 1) * 100
 

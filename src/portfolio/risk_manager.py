@@ -94,7 +94,7 @@ def analyze_portfolio_risk(
                 warnings.append(f"섹터 집중 - {sec} {sw:.1%}")
 
     # ── 2) 상관관계 분석 ──
-    returns = prices[tickers].pct_change().dropna()
+    returns = prices[tickers].pct_change(fill_method=None).dropna()
     if len(returns) >= 30:
         corr_matrix = returns.corr()
         # 대각선 제외 평균
@@ -132,7 +132,7 @@ def analyze_portfolio_risk(
     # ── 5) 포트폴리오 베타 ──
     portfolio_beta = 0.0
     if benchmark_prices is not None and len(benchmark_prices) >= 60:
-        bench_ret = benchmark_prices.pct_change().dropna()
+        bench_ret = benchmark_prices.pct_change(fill_method=None).dropna()
         port_ret = (returns[tickers] * w.reindex(tickers).values).sum(axis=1)
         common_idx = port_ret.index.intersection(bench_ret.index)
         if len(common_idx) >= 30:

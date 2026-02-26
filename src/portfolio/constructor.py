@@ -85,7 +85,7 @@ class PortfolioConstructor:
         vol_series = pd.Series(dtype=float)
         for tk in top.index:
             if tk in prices.columns:
-                ret = prices[tk].pct_change().dropna()
+                ret = prices[tk].pct_change(fill_method=None).dropna()
                 if len(ret) >= 20:
                     vol_series[tk] = float(ret.std() * np.sqrt(252))
 
