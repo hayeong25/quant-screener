@@ -192,6 +192,10 @@ def save_recommendations(
             # 스키마 마이그레이션: 기존 CSV에 buy_style 컬럼 없으면 추가
             if not existing.empty and "buy_style" not in existing.columns:
                 existing["buy_style"] = ""
+                # 컬럼 순서를 HISTORY_COLS에 맞춰 재정렬
+                cols = [c for c in HISTORY_COLS if c in existing.columns]
+                extra = [c for c in existing.columns if c not in HISTORY_COLS]
+                existing = existing[cols + extra]
                 existing.to_csv(history_path, index=False, encoding="utf-8-sig")
                 logger.info("추천 이력 CSV 마이그레이션: buy_style 컬럼 추가")
             if not existing.empty and all(c in existing.columns for c in ("date", "ticker", "source")):
