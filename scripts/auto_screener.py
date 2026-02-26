@@ -77,7 +77,6 @@ class _PipelineLock:
                     info = json.load(f)
                 pid = info.get("pid", 0)
                 # 프로세스가 아직 살아있는지 확인
-                import signal
                 try:
                     os.kill(pid, 0)
                     logger.warning("파이프라인 이미 실행 중 (PID %d) — 건너뜀", pid)

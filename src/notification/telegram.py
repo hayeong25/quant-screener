@@ -22,7 +22,7 @@ import yaml
 from dotenv import load_dotenv
 
 from src.scoring.timing import compute_timing_score, classify_buy_style
-from src.scoring.holdings import compute_holding_score, upside_label
+from src.scoring.holdings import compute_holding_score
 from src.scoring.etf_scoring import compute_etf_score
 from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
 
