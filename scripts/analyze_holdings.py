@@ -27,6 +27,9 @@ fx = yf.download("KRW=X", period="5d", progress=False)["Close"]
 fx_rate = float(fx.iloc[-1]) if len(fx) > 0 else 1450
 
 tickers = [h["ticker"] for h in holdings]
+if not tickers:
+    print("보유 종목이 없습니다. my_holdings.yaml을 확인하세요.")
+    sys.exit(0)
 print("5년 주가 다운로드 중...")
 prices_5y = yf.download(tickers, period="5y", auto_adjust=True, progress=False)["Close"]
 if isinstance(prices_5y, pd.Series):
