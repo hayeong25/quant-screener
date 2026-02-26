@@ -74,6 +74,21 @@ class TestComputeTimingScore:
         assert 0 <= rsi <= 100
 
 
+    def test_score_clamped_to_range(self):
+        """모든 시그널이 동시에 매수일 때 점수가 3을 초과하면 안 된다."""
+        # RSI 과매도 + MA20 아래 + 최근 하락 + 1주 평균 아래 + MACD 골든크로스 + BB 하단
+        # 이론적 합산 = +7 이지만 clamp [-3, 3]
+        ts = pd.Series(np.linspace(120, 80, 60))  # 강한 하락 → RSI 낮음
+        label, score, rsi, ma20_dist = compute_timing_score(ts)
+        assert -3 <= score <= 3, f"timing_score {score} out of [-3, 3]"
+
+    def test_score_clamped_negative(self):
+        """모든 시그널이 동시에 매도일 때 점수가 -3 미만이면 안 된다."""
+        ts = pd.Series(np.linspace(80, 130, 60))  # 강한 상승 → RSI 높음
+        label, score, rsi, ma20_dist = compute_timing_score(ts)
+        assert -3 <= score <= 3, f"timing_score {score} out of [-3, 3]"
+
+
 class TestTimingScoreToLabel:
     def test_label_mapping(self):
         assert timing_score_to_label(3) == "지금 매수"

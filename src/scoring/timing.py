@@ -146,6 +146,9 @@ def compute_timing_score(
         elif bb_upper > 0 and current >= bb_upper:
             score -= 1  # 상단 터치 = 과매수
 
+    # 점수 범위 제한 (-3 ~ +3): 개별 시그널 누적이 추천 수량에 과도한 영향 방지
+    score = max(-3, min(3, score))
+
     label = timing_score_to_label(score)
     return label, score, rsi, pct_from_ma20
 
