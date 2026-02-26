@@ -208,8 +208,8 @@ def detect_regime(
         regime = "sideways"
         label = "횡보장"
 
-    # 확신도: 점수의 절대값이 클수록 확신
-    max_possible = 13  # 최대 절대값: bull +9, bear -13
+    # 확신도: 점수의 절대값이 클수록 확신 (방향별 최대값 사용)
+    max_possible = 9 if bull_score >= 0 else 13  # bull 최대 +9, bear 최대 -13
     confidence = min(abs(bull_score) / max_possible, 1.0)
 
     signals["종합점수"] = f"{bull_score:+d}"
