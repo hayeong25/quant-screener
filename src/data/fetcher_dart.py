@@ -277,7 +277,7 @@ def merge_dart_fundamentals(fundamentals: pd.DataFrame, dart_df: pd.DataFrame) -
             fundamentals.loc[tk, "fs_invested_capital"] = d["total_equity"] + d.get("total_liabilities", 0)
         if pd.notna(d.get("revenue")):
             fundamentals.loc[tk, "fs_revenue_latest"] = d["revenue"]
-        if pd.notna(d.get("revenue_prev")):
+        if pd.notna(d.get("revenue_prev")) and pd.isna(fundamentals.loc[tk, "fs_revenue_3y_ago"]):
             fundamentals.loc[tk, "fs_revenue_3y_ago"] = d["revenue_prev"]
             fundamentals.loc[tk, "fs_cagr_years"] = 1.0  # 전기 대비
 

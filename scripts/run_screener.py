@@ -506,15 +506,20 @@ def calculate_factors(
 
     # 이자보상배율 = EBITDA / 이자비용
     # 이자비용 0(무부채 기업)이면 높은 값(100) 부여 — 재무건전성 최상
-    _ebitda = fundamentals["ebitda"].fillna(0)
+    _ebitda_raw = fundamentals["ebitda"]
+    _ebitda = _ebitda_raw.fillna(0)
     _interest = pd.to_numeric(
         fundamentals.get("interestExpense", pd.Series(dtype=float)), errors="coerce"
     ).reindex(tickers).fillna(0).abs()
     _has_ebitda = _ebitda != 0
     factor_df["interest_coverage"] = np.where(
-        _interest > 0,
-        _ebitda / _interest,
-        np.where(_has_ebitda, 100.0, np.nan),  # 무부채+EBITDA있음→100, 데이터없음→NaN
+        _ebitda_raw.isna(),  # EBITDA 데이터 없으면 NaN (0으로 오분류 방지)
+        np.nan,
+        np.where(
+            _interest > 0,
+            _ebitda / _interest,
+            np.where(_has_ebitda, 100.0, np.nan),  # 무부채+EBITDA있음→100, 데이터없음→NaN
+        ),
     )
 
     # 피오트로스키 F-Score 9점 (간소화 버전)
