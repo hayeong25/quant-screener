@@ -633,7 +633,7 @@ def comprehensive_scoring(
             _port_cfg = (yaml.safe_load(_f) or {}).get("portfolio", {})
     except Exception as _cfg_err:
         logger.debug("포트폴리오 설정 로드 실패 (기본값 사용): %s", _cfg_err)
-    _max_pos = _port_cfg.get("max_position", round(1.0 / top_n + 0.005, 3))
+    _max_pos = _port_cfg.get("max_position", round(1.0 / effective_top_n + 0.005, 3))
     _max_sec = _port_cfg.get("max_sector_weight", 0.25)
     _sec_map = factors["sector"] if "sector" in factors.columns else None
     portfolio = constructor.apply_constraints(
@@ -801,7 +801,11 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         trend = analyze_trend_quality(close)
     except Exception as e:
         logger.warning("추세 분석 오류 (기본값 사용): %s", e)
-        trend = pd.DataFrame(index=close.columns)
+        trend = pd.DataFrame(
+            {"r_squared": 0.0, "trend_return": 0.0, "smoothness": 1.0,
+             "pos_months": 0, "above_ma200": False, "golden_cross": False},
+            index=close.columns,
+        )
 
     # 6-1) 시장 레짐 감지
     regime_info = None
