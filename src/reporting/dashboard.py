@@ -1007,14 +1007,16 @@ if my_holdings:
         _sell_fx = hold_fx
         _sell_rows = []
         for h in my_holdings:
-            _tk = h["ticker"]
+            _tk = h.get("ticker", "")
+            if not _tk:
+                continue
             try:
                 # 이미 로드된 hold_prices 재사용 (중복 다운로드 방지 + 가격 일관성 보장)
                 if not hold_prices.empty and _tk in hold_prices.columns:
                     _sell_ts = hold_prices[_tk].dropna()
                 else:
                     import yfinance as _yf_sell
-                    _sell_ts = _yf_sell.download(_tk, period="3mo", auto_adjust=True, progress=False)["Close"]
+                    _sell_ts = _yf_sell.download(_tk, period="1y", auto_adjust=True, progress=False)["Close"]
                     if isinstance(_sell_ts, pd.DataFrame):
                         _sell_ts = _sell_ts.iloc[:, 0]
                     _sell_ts = _sell_ts.dropna()

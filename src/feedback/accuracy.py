@@ -17,7 +17,7 @@ _SETTINGS_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "set
 
 
 def _load_transaction_costs(market: str = "US") -> float:
-    """편도 총 거래비용(%) 을 반환한다."""
+    """왕복 총 거래비용(%)을 반환한다."""
     try:
         with open(_SETTINGS_PATH, encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
