@@ -874,6 +874,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         "last_updated": timestamp,
         "market": market,
         "universe_size": len(factor_df),
+        "universe_coverage_pct": round(len(fundamentals) / max(len(tickers), 1) * 100, 1),
         "top_n": top_n,
         "selected_count": len(screening),
         "sector_outlook": sector_outlook,

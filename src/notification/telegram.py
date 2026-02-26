@@ -358,6 +358,11 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
 
 def send_screening_alert(market: str = "US") -> bool:
     """파이프라인 완료 후 TOP 30 + 배당 ETF + 보유 종목 알림을 텔레그램으로 전송한다."""
+    # 토큰 미설정 시 조기 종료 (불필요한 yfinance 호출 방지)
+    if not BOT_TOKEN or not CHAT_ID:
+        logger.warning("텔레그램 설정 없음 — 알림 건너뜀")
+        return False
+
     import yfinance as yf
 
     output_dir = PROJECT_ROOT / "output"
