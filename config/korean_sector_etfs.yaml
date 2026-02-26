@@ -4,52 +4,68 @@
 # 각 섹터에 대해 KODEX/TIGER 등 대표 ETF를 지정한다.
 # yfinance 티커 형식: 코드.KS (KOSPI 상장 ETF)
 #
-# sector 이름은 fetcher_kr.py에서 부여하는 한국어 섹터명과 일치해야 한다.
+# krx_sectors: FDR StockListing("KRX-DESC")의 Sector 필드값 목록.
+# sector_outlook 계산 결과를 KRX 업종에도 매핑하기 위해 사용한다.
 # =============================================================================
 
 sectors:
   반도체:
     etf: "091160.KS"      # KODEX 반도체
     label: "Semiconductors"
+    krx_sectors: ["전기전자"]
   자동차:
     etf: "091180.KS"      # KODEX 자동차
     label: "Automobiles"
+    krx_sectors: ["운수장비"]
   2차전지:
     etf: "305720.KS"      # KODEX 2차전지산업
     label: "Secondary Battery"
+    krx_sectors: ["전기가스업"]
   바이오:
     etf: "244580.KS"      # KODEX 바이오
     label: "Bio/Healthcare"
+    krx_sectors: ["의약품", "의료정밀"]
   은행:
     etf: "091170.KS"      # KODEX 은행
     label: "Banks"
+    krx_sectors: ["은행"]
   철강:
     etf: "117680.KS"      # KODEX 철강
     label: "Steel"
+    krx_sectors: ["철강금속", "철강및금속"]
   건설:
     etf: "117700.KS"      # KODEX 건설
     label: "Construction"
+    krx_sectors: ["건설업"]
   IT:
     etf: "261060.KS"      # KODEX IT
     label: "IT"
+    krx_sectors: ["서비스업"]
   화학:
     etf: "117690.KS"      # KODEX 화학
     label: "Chemicals"
+    krx_sectors: ["화학"]
   에너지:
     etf: "117460.KS"      # KODEX 에너지화학
     label: "Energy"
+    krx_sectors: ["전기가스업"]
   미디어:
     etf: "266360.KS"      # KODEX 미디어&엔터
     label: "Media/Entertainment"
+    krx_sectors: ["통신업"]
   증권:
     etf: "102970.KS"      # KODEX 증권
     label: "Securities"
+    krx_sectors: ["증권"]
   보험:
     etf: "140700.KS"      # KODEX 보험
     label: "Insurance"
+    krx_sectors: ["보험"]
   운송:
     etf: "140710.KS"      # KODEX 운송
     label: "Transport"
+    krx_sectors: ["운수창고업", "운수창고"]
   기계:
     etf: "102960.KS"      # KODEX 기계장비
     label: "Machinery"
+    krx_sectors: ["기계"]

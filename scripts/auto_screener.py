@@ -334,6 +334,14 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
         multiplier = 1.0 + max(-_max_adj, min(_max_adj, raw_score))
         sector_scores[sector_name] = round(multiplier, 3)
 
+    # KRX 업종명으로 역매핑 — factor_df["sector"]는 KRX 업종 분류를 사용하므로
+    # ETF 섹터 점수를 KRX 업종명으로도 등록해야 sector_mult가 적용된다.
+    for sector_name, info in sectors.items():
+        if sector_name in sector_scores:
+            for krx_sector in info.get("krx_sectors", []):
+                if krx_sector not in sector_scores:
+                    sector_scores[krx_sector] = sector_scores[sector_name]
+
     logger.info("KR 섹터 전망: %s", {k: f"{v:.3f}" for k, v in sorted(sector_scores.items(), key=lambda x: -x[1])})
     return sector_scores
 
