@@ -251,12 +251,15 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
 
     def _evaluate_weights(raw_params: np.ndarray, horizon_data: dict) -> float:
         """다중 horizon 블렌드로 초과수익률을 계산한다."""
-        # 블렌드된 초과수익률
+        # horizon_data에 존재하는 horizon만 사용, 가중치 재정규화
+        present = {h: avail_blend[h] for h in avail_blend if h in horizon_data}
+        if not present:
+            return 0.0
+        p_total = sum(present.values())
         blended_excess = 0.0
-        for h, blend_w in avail_blend.items():
-            if h in horizon_data:
-                excess = _evaluate_single(raw_params, horizon_data[h])
-                blended_excess += excess * blend_w
+        for h, blend_w in present.items():
+            excess = _evaluate_single(raw_params, horizon_data[h])
+            blended_excess += excess * (blend_w / p_total)
 
         # 정규화 페널티 (baseline과의 거리)
         cat_w = _softmax(raw_params[:5])
@@ -369,7 +372,7 @@ def _save_log(
         "date": today,
         "old_weights": baseline.get("category_weights", {}),
         "new_weights": attempted_weights,
-        "improvement_pct": round(improvement, 4),
+        "improvement_pct": round(improvement, 4) if pd.notna(improvement) else 0.0,
         "n_samples": n_samples,
         "accepted": accepted,
     })
