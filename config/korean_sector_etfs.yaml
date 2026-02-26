@@ -20,7 +20,7 @@ sectors:
   2차전지:
     etf: "305720.KS"      # KODEX 2차전지산업
     label: "Secondary Battery"
-    krx_sectors: ["전기가스업"]
+    krx_sectors: []        # 테마 섹터 — KRX 단일 업종에 매핑 불가 (전기전자, 화학 등 혼합)
   바이오:
     etf: "244580.KS"      # KODEX 바이오
     label: "Bio/Healthcare"

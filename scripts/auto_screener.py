@@ -144,7 +144,7 @@ def analyze_market_sentiment() -> dict[str, float]:
     _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
     _r1w = _sent_cfg.get("ret_1m_weight", 0.30)
     _maw = _sent_cfg.get("above_ma_weight", 0.05)
-    _max_adj = _sent_cfg.get("max_adjustment", 0.10)
+    _max_adj = _sent_cfg.get("max_adjustment", 0.15)
 
     try:
         data = yf.download(etf_tickers, period="6mo", auto_adjust=True, progress=False)["Close"]
@@ -300,7 +300,7 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
     _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
     _r1w = _sent_cfg.get("ret_1m_weight", 0.30)
     _maw = _sent_cfg.get("above_ma_weight", 0.05)
-    _max_adj = _sent_cfg.get("max_adjustment", 0.10)
+    _max_adj = _sent_cfg.get("max_adjustment", 0.15)
 
     try:
         data = yf.download(etf_tickers, period="6mo", auto_adjust=True, progress=False)["Close"]

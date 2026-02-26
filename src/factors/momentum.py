@@ -40,8 +40,8 @@ class MomentumFactors:
         gain = delta.where(delta > 0, 0.0)
         loss = (-delta).where(delta < 0, 0.0)
 
-        avg_gain = gain.ewm(span=period, min_periods=period).mean()
-        avg_loss = loss.ewm(span=period, min_periods=period).mean()
+        avg_gain = gain.ewm(com=period - 1, min_periods=period).mean()
+        avg_loss = loss.ewm(com=period - 1, min_periods=period).mean()
 
         rs = avg_gain / avg_loss.replace(0, float("nan"))
         rsi = 100 - (100 / (1 + rs))

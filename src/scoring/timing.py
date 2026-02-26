@@ -13,8 +13,8 @@ import pandas as pd
 def compute_rsi(ts: pd.Series, period: int = 14) -> float:
     """가격 시계열에서 RSI(period) 계산. Wilder's EWM 사용. NaN 안전."""
     delta = ts.diff()
-    gain = delta.where(delta > 0, 0.0).ewm(span=period, min_periods=period).mean()
-    loss = (-delta.where(delta < 0, 0.0)).ewm(span=period, min_periods=period).mean()
+    gain = delta.where(delta > 0, 0.0).ewm(com=period - 1, min_periods=period).mean()
+    loss = (-delta.where(delta < 0, 0.0)).ewm(com=period - 1, min_periods=period).mean()
     _gv = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
     _lv = float(loss.iloc[-1]) if pd.notna(loss.iloc[-1]) else 0.0
     rs = _gv / _lv if _lv != 0 else 100

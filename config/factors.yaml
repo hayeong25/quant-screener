@@ -18,7 +18,7 @@ normalization:
 
 categories:
   value:
-    weight: 0.20                   # 6팩터로 확장, 개별 비중 분산
+    weight: 0.20                   # 5팩터, 개별 비중 분산
     factors:
       - name: "ev_to_ebitda"
         weight: 0.25
