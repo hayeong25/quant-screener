@@ -32,17 +32,17 @@ TASKS = [
     },
     {
         "name": "QuantScreener_KR_Hourly",
-        "desc": "KR 장중 1시간 알림 (로그온 시)",
-        "tr": r'"C:\workspace\[Project] Quant Screener\scripts\run_kr_hourly.bat"',
-        "sc": "onlogon",
-        "st": None,
+        "desc": "KR 장중 1시간 알림 (매일 08:50)",
+        "tr": r'wscript.exe "C:\workspace\[Project] Quant Screener\scripts\run_kr_hourly.vbs"',
+        "sc": "daily",
+        "st": "08:50",
     },
     {
         "name": "QuantScreener_US_Hourly",
-        "desc": "US 장중 1시간 알림 (로그온 시)",
-        "tr": r'"C:\workspace\[Project] Quant Screener\scripts\run_us_hourly.bat"',
-        "sc": "onlogon",
-        "st": None,
+        "desc": "US 장중 1시간 알림 (매일 22:30)",
+        "tr": r'wscript.exe "C:\workspace\[Project] Quant Screener\scripts\run_us_hourly.vbs"',
+        "sc": "daily",
+        "st": "22:30",
     },
 ]
 
