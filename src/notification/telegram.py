@@ -70,7 +70,14 @@ def _split_and_send(text: str) -> bool:
     lines = text.split("\n")
     current = ""
     for line in lines:
-        if len(current) + len(line) + 1 > MAX_MSG_LEN:
+        # 단일 라인이 MAX_MSG_LEN을 초과하면 강제 분할
+        if len(line) > MAX_MSG_LEN:
+            if current:
+                chunks.append(current)
+                current = ""
+            for i in range(0, len(line), MAX_MSG_LEN):
+                chunks.append(line[i:i + MAX_MSG_LEN])
+        elif len(current) + len(line) + 1 > MAX_MSG_LEN:
             if current:
                 chunks.append(current)
             current = line

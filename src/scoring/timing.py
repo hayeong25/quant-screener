@@ -23,20 +23,6 @@ def compute_rsi(ts: pd.Series, period: int = 14) -> float:
 
 # ── MACD 계산 ─────────────────────────────────────────────────────────
 
-def compute_macd(
-    ts: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9,
-) -> tuple[float, float, float]:
-    """MACD Line, Signal Line, Histogram을 계산한다."""
-    if len(ts) < slow + signal:
-        return 0.0, 0.0, 0.0
-    ema_fast = ts.ewm(span=fast, adjust=False).mean()
-    ema_slow = ts.ewm(span=slow, adjust=False).mean()
-    macd_line = ema_fast - ema_slow
-    signal_line = macd_line.ewm(span=signal, adjust=False).mean()
-    histogram = macd_line - signal_line
-    return float(macd_line.iloc[-1]), float(signal_line.iloc[-1]), float(histogram.iloc[-1])
-
-
 def compute_macd_crossover(
     ts: pd.Series, fast: int = 12, slow: int = 26, signal: int = 9,
 ) -> tuple[float, float]:
