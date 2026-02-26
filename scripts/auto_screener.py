@@ -697,6 +697,13 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         logger.error("유효한 가격 데이터 0종목 — 파이프라인 중단")
         return
 
+    # 데이터 신선도 검증: 마지막 거래일이 3일 이상 오래되면 경고
+    _last_date = close.index[-1]
+    _data_age = (pd.Timestamp.now() - _last_date).days
+    if _data_age > 3:
+        logger.warning("⚠️ 가격 데이터가 %d일 전 기준 (마지막: %s) — yfinance 응답 확인 필요",
+                        _data_age, _last_date.strftime("%Y-%m-%d"))
+
     logger.info("가격 데이터: %d일 × %d종목", *close.shape)
 
     # 벤치마크: US → SPY, KR → ^KS11 (KOSPI)

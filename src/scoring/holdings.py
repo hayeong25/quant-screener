@@ -43,6 +43,10 @@ def _load_benchmarks() -> tuple[dict[str, dict], dict[str, dict], dict]:
     # 2) 동적 갱신 파일 (유니버스 중앙값 기반, auto_screener에서 생성)
     if _DYNAMIC_PATH.exists():
         import json
+        import time
+        _age_days = (time.time() - _DYNAMIC_PATH.stat().st_mtime) / 86400
+        if _age_days > 3:
+            logger.warning("동적 벤치마크 파일이 %.0f일 전 기준 — 파이프라인 실행 필요", _age_days)
         try:
             with open(_DYNAMIC_PATH, encoding="utf-8") as f:
                 dyn = json.load(f)

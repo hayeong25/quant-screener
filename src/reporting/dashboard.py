@@ -31,7 +31,7 @@ from src.scoring.holdings import (
 from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty
 
 
-@st.cache_data
+@st.cache_data(ttl=3600)
 def load_korean_names() -> dict[str, str]:
     """config/korean_names.yaml에서 한글 기업명 매핑을 로드한다."""
     path = ROOT / "config" / "korean_names.yaml"
