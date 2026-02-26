@@ -26,6 +26,8 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
+import tempfile
+
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -39,6 +41,72 @@ from src.scoring.composite import CompositeScorer
 from src.portfolio.constructor import PortfolioConstructor
 
 logger = logging.getLogger("auto_screener")
+
+
+def _atomic_json_write(path: Path, data: dict) -> None:
+    """JSON을 임시 파일에 쓴 후 원자적으로 교체한다 (크래시 시 파일 손상 방지)."""
+    parent = path.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=parent, suffix=".tmp", prefix=path.stem + "_")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except BaseException:
+        # 임시 파일 정리
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
+
+class _PipelineLock:
+    """파이프라인 동시 실행을 방지하는 파일 락."""
+
+    def __init__(self, lock_dir: Path, market: str):
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        self._path = lock_dir / f".pipeline_{market}.lock"
+        self._acquired = False
+
+    def acquire(self) -> bool:
+        """락 획득. 이미 다른 프로세스가 실행 중이면 False."""
+        if self._path.exists():
+            try:
+                with open(self._path, encoding="utf-8") as f:
+                    info = json.load(f)
+                pid = info.get("pid", 0)
+                # 프로세스가 아직 살아있는지 확인
+                import signal
+                try:
+                    os.kill(pid, 0)
+                    logger.warning("파이프라인 이미 실행 중 (PID %d) — 건너뜀", pid)
+                    return False
+                except OSError:
+                    # 프로세스 죽었음 — stale lock
+                    logger.info("Stale lock 감지 (PID %d) — 정리 후 계속", pid)
+            except (json.JSONDecodeError, OSError, KeyError):
+                logger.info("손상된 lock 파일 — 정리 후 계속")
+
+        lock_data = {"pid": os.getpid(), "started": datetime.now().isoformat()}
+        _atomic_json_write(self._path, lock_data)
+        self._acquired = True
+        return True
+
+    def release(self) -> None:
+        """락 해제."""
+        if self._acquired:
+            try:
+                self._path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self._acquired = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        self.release()
 
 
 # =========================================================================
@@ -166,22 +234,30 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, fundamentals: pd.DataFra
     output_dir.mkdir(exist_ok=True)
     dyn_path = output_dir / "benchmarks_dynamic.json"
 
-    # 기존 파일의 다른 시장 데이터를 보존하면서 현재 시장 데이터만 갱신
-    existing = {}
-    if dyn_path.exists():
-        try:
-            with open(dyn_path, encoding="utf-8") as f:
-                existing = json.load(f)
-        except (json.JSONDecodeError, OSError):
+    # 파일 락: US/KR 파이프라인이 동시에 같은 파일을 수정하는 것을 방지
+    _bench_lock = _PipelineLock(output_dir, "benchmarks")
+
+    # 락 실패해도 데이터는 쓰려고 시도 (최선 노력)
+    got_lock = _bench_lock.acquire()
+    try:
+        # 기존 파일의 다른 시장 데이터를 보존하면서 현재 시장 데이터만 갱신
+        existing = {}
+        if dyn_path.exists():
+            try:
+                with open(dyn_path, encoding="utf-8") as f:
+                    existing = json.load(f)
+            except (json.JSONDecodeError, OSError):
+                existing = {}
+
+        # 하위 호환: 기존 flat 구조를 market 키 구조로 마이그레이션
+        if "sector" in existing and market not in existing:
             existing = {}
 
-    # 하위 호환: 기존 flat 구조를 market 키 구조로 마이그레이션
-    if "sector" in existing and market not in existing:
-        existing = {}
-
-    existing[market] = dyn_market
-    with open(dyn_path, "w", encoding="utf-8") as f:
-        json.dump(existing, f, ensure_ascii=False, indent=2)
+        existing[market] = dyn_market
+        _atomic_json_write(dyn_path, existing)
+    finally:
+        if got_lock:
+            _bench_lock.release()
     logger.info("동적 벤치마크 갱신 완료 (%s): %d섹터", market, len(sector_bench))
 
 
@@ -567,6 +643,18 @@ def comprehensive_scoring(
 # =========================================================================
 def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     """전체 파이프라인을 1회 실행한다."""
+    output_dir = Path(config_dir).parent / "output"
+    lock = _PipelineLock(output_dir, market)
+    if not lock.acquire():
+        return
+    try:
+        _run_pipeline_inner(config_dir, top_n, market)
+    finally:
+        lock.release()
+
+
+def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") -> None:
+    """파이프라인 내부 구현 (락 획득 후 호출)."""
     start = time.time()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     logger.info("=== 파이프라인 시작: %s [%s] ===", timestamp, market)
@@ -752,8 +840,7 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
             "signals": regime_info.signals,
         }
     try:
-        with open(output_dir / f"meta_{market}.json", "w", encoding="utf-8") as f:
-            json.dump(meta, f, ensure_ascii=False, indent=2)
+        _atomic_json_write(output_dir / f"meta_{market}.json", meta)
     except OSError as e:
         logger.error("메타 정보 저장 실패: %s", e)
 

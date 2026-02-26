@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -12,6 +14,24 @@ import pandas as pd
 import yaml
 
 logger = logging.getLogger(__name__)
+
+
+def _atomic_json_write(path: Path, data: dict) -> None:
+    """JSON을 임시 파일에 쓴 후 원자적으로 교체한다."""
+    parent = path.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=parent, suffix=".tmp", prefix=path.stem + "_")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+
 
 # 최적화 상수
 MIN_HISTORY_DAYS = 3        # 최소 이력 일수 (단기 horizon 지원)
@@ -310,8 +330,7 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     })
 
     try:
-        with open(weights_path, "w", encoding="utf-8") as f:
-            json.dump(result_data, f, ensure_ascii=False, indent=2)
+        _atomic_json_write(weights_path, result_data)
         logger.info("가중치 자동 조정 완료: %s", new_cat_weights)
     except OSError as e:
         logger.error("가중치 저장 실패: %s", e)
@@ -348,7 +367,6 @@ def _save_log(
     })
 
     try:
-        with open(weights_path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        _atomic_json_write(weights_path, data)
     except OSError as e:
         logger.error("최적화 로그 저장 실패: %s", e)
