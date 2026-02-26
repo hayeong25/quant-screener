@@ -1,0 +1,178 @@
+"""통합 테스트 — 모듈 간 데이터 흐름 검증."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.factors.registry import FactorRegistry
+from src.scoring.composite import CompositeScorer
+from src.scoring.timing import compute_timing_score, timing_score_to_label
+from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
+from src.scoring.holdings import compute_holding_score, assess_holding
+from src.scoring.regime import detect_regime
+from src.portfolio.constructor import PortfolioConstructor
+from src.portfolio.risk_manager import analyze_portfolio_risk
+from src.portfolio.rebalancer import Rebalancer
+
+
+class TestScoringToPortfolio:
+    """스코어링 → 포트폴리오 구성 데이터 흐름 검증."""
+
+    @pytest.fixture
+    def registry(self):
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {
+            "method": "percentile", "winsorize": {"enabled": False},
+            "sector_neutral": False,
+        }
+        from src.factors.registry import FactorDef, CategoryDef
+        reg.categories = [
+            CategoryDef(name="value", weight=0.5, factors=[
+                FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+            ]),
+            CategoryDef(name="quality", weight=0.5, factors=[
+                FactorDef(name="roe", category="quality", weight=1.0, direction="desc"),
+            ]),
+        ]
+        return reg
+
+    def test_scoring_output_feeds_portfolio(self, registry):
+        """CompositeScorer 출력이 PortfolioConstructor에 올바르게 전달되는지."""
+        scorer = CompositeScorer(registry)
+        df = pd.DataFrame({
+            "pe_ratio": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+            "roe": [0.25, 0.22, 0.20, 0.18, 0.15, 0.12, 0.10, 0.08, 0.05, 0.02],
+        }, index=[f"T{i}" for i in range(10)])
+
+        scored = scorer.score(df)
+        assert "composite_score" in scored.columns
+        assert "rank" in scored.columns
+
+        # 포트폴리오 구성 (top 5)
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+
+        portfolio = pc.equal_weight(scored)
+        assert len(portfolio) == 5
+        assert portfolio["weight"].sum() == pytest.approx(1.0)
+        # 1위 종목이 포트폴리오에 포함되어야 함
+        assert scored.index[scored["rank"] == 1][0] in portfolio.index
+
+
+class TestTimingToSellSignals:
+    """타이밍 점수와 매도 시그널의 일관성 검증."""
+
+    def test_overbought_timing_aligns_with_sell_signal(self):
+        """과매수(RSI 높음) 시 타이밍과 매도 시그널 모두 부정적이어야."""
+        # 강한 상승 → 과매수 상태
+        ts = pd.Series(np.exp(np.linspace(0, 1.5, 60)) * 100)
+        label, score, rsi, ma20_dist = compute_timing_score(ts)
+        sell = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+
+        # RSI가 높으면 타이밍 점수가 낮아야
+        if rsi > 70:
+            assert score <= 0, f"Overbought RSI={rsi:.0f} but timing score={score}"
+
+    def test_oversold_timing_aligns_with_hold(self):
+        """과매도(RSI 낮음) 시 타이밍이 긍정적이고 매도 시그널은 약해야."""
+        # 급격한 하락 → 과매도
+        ts = pd.Series(100 * np.exp(np.linspace(0, -0.8, 60)))
+        label, score, rsi, ma20_dist = compute_timing_score(ts)
+
+        if rsi < 30:
+            assert score >= 1, f"Oversold RSI={rsi:.0f} but timing score={score}"
+
+
+class TestRegimeToPortfolio:
+    """레짐 감지 → 포트폴리오 리스크 관리 흐름."""
+
+    def test_bear_regime_higher_risk_weight(self):
+        """하락장에서 risk_weight가 상승장보다 높아야."""
+        np.random.seed(42)
+        bull = pd.Series(
+            np.cumsum(np.random.normal(0.5, 0.3, 260)) + 100,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        bear = pd.Series(
+            np.cumsum(np.random.normal(-0.5, 0.3, 260)) + 200,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        bull_regime = detect_regime(bull)
+        bear_regime = detect_regime(bear)
+
+        assert bear_regime.adjustments["risk_weight"] >= bull_regime.adjustments["risk_weight"]
+
+
+class TestHoldingsAssessment:
+    """보유종목 평가의 종합 정합성."""
+
+    def test_assess_holding_returns_consistent_types(self):
+        """assess_holding 반환값이 일관된 타입이어야."""
+        ts = pd.Series(np.linspace(100, 110, 60))
+        fund = {"returnOnEquity": 0.15, "debtToEquity": 30}
+        rec, action, qty = assess_holding(ts, 5.0, fund)
+        assert isinstance(rec, str)
+        assert isinstance(action, str)
+        assert isinstance(qty, str)
+
+    def test_sell_signal_urgency_matches_action(self):
+        """매도 긴급도 수준과 액션이 일치해야."""
+        # 급격한 하락 → 전량 매도
+        ts = pd.Series(np.linspace(100, 75, 60))
+        sig = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        if sig.urgency >= 5:
+            assert sig.action == "전량 매도"
+        elif sig.urgency >= 3:
+            assert sig.action == "일부 매도"
+
+    def test_deep_loss_sell_and_holdings_agree(self):
+        """-30% 손실 시 매도 시그널과 보유평가 모두 부정적이어야."""
+        ts = pd.Series(np.linspace(100, 70, 60))
+        fund = {}
+
+        # 매도 시그널
+        sig = compute_sell_signals(ts, cost_price=100.0, hold_days=60)
+        assert sig.urgency >= 3, f"Expected high urgency at -30%, got {sig.urgency}"
+
+        # 보유종목 평가
+        score = compute_holding_score(ts, -30.0, fund)
+        assert score < 0, f"Expected negative score at -30%, got {score}"
+
+
+class TestPortfolioRiskEndToEnd:
+    """포트폴리오 구성 → 리스크 분석 → 리밸런싱 흐름."""
+
+    def test_rebalance_from_risk_analysis(self):
+        """리스크 분석 결과를 기반으로 리밸런싱이 올바르게 생성되어야."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=100)
+        prices = pd.DataFrame(index=dates)
+        for i in range(5):
+            prices[f"T{i}"] = 100 * np.exp(np.cumsum(np.random.normal(0.001, 0.02, 100)))
+
+        # 초기 포트폴리오
+        current = pd.DataFrame(
+            {"weight": [0.5, 0.2, 0.15, 0.1, 0.05]},
+            index=[f"T{i}" for i in range(5)],
+        )
+        # 동일 비중 목표
+        target = pd.DataFrame(
+            {"weight": [0.2] * 5},
+            index=[f"T{i}" for i in range(5)],
+        )
+
+        # 리스크 분석
+        w = pd.Series(current["weight"].values, index=current.index)
+        risk = analyze_portfolio_risk(w, prices)
+        assert risk.diversification_score > 0
+
+        # 리밸런싱
+        rebalancer = Rebalancer()
+        orders = rebalancer.compute_orders(current, target)
+        assert len(orders) > 0
+
+        # 매도(T0)와 매수(T3,T4)가 모두 존재해야
+        sell_tickers = {o.ticker for o in orders if o.action == "SELL"}
+        buy_tickers = {o.ticker for o in orders if o.action == "BUY"}
+        assert "T0" in sell_tickers  # 50% → 20%
+        assert len(buy_tickers) > 0

@@ -36,7 +36,7 @@ def _load_benchmarks() -> tuple[dict[str, dict], dict[str, dict], dict]:
                 cfg = yaml.safe_load(f) or {}
             industry = cfg.get("industry", {})
             sector = cfg.get("sector", {})
-            market = cfg.get("market_default", market)
+            market.update(cfg.get("market_default", {}))
         except Exception as e:
             logger.warning("benchmarks.yaml 로드 실패: %s", e)
 
@@ -57,7 +57,7 @@ def _load_benchmarks() -> tuple[dict[str, dict], dict[str, dict], dict]:
                 for key, val in dyn.get("sector", {}).items():
                     sector[key] = val
                 if "market_default" in dyn:
-                    market = dyn["market_default"]
+                    market.update(dyn["market_default"])
             else:
                 # market 키 구조: 모든 시장의 섹터 벤치마크 병합
                 for _mkt_data in dyn.values():
@@ -65,7 +65,7 @@ def _load_benchmarks() -> tuple[dict[str, dict], dict[str, dict], dict]:
                         for key, val in _mkt_data.get("sector", {}).items():
                             sector[key] = val
                         if "market_default" in _mkt_data:
-                            market = _mkt_data["market_default"]
+                            market.update(_mkt_data["market_default"])
             logger.debug("동적 벤치마크 적용")
         except Exception:
             pass
