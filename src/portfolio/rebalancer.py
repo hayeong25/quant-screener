@@ -66,6 +66,6 @@ class Rebalancer:
     def estimate_turnover(self, current: pd.DataFrame, target: pd.DataFrame) -> float:
         """예상 회전율을 계산한다 (편도 %)."""
         all_tickers = current.index.union(target.index)
-        current_w = current["weight"].reindex(all_tickers, fill_value=0.0)
-        target_w = target["weight"].reindex(all_tickers, fill_value=0.0)
+        current_w = current["weight"].reindex(all_tickers, fill_value=0.0).fillna(0.0)
+        target_w = target["weight"].reindex(all_tickers, fill_value=0.0).fillna(0.0)
         return float((target_w - current_w).abs().sum() / 2)

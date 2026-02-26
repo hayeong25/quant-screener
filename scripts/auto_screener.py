@@ -368,7 +368,7 @@ def fetch_universe() -> tuple[list[str], dict[str, str]]:
 
     def _fetch_wiki(url, sym_col, nm_col):
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req) as resp:
+        with urllib.request.urlopen(req, timeout=30) as resp:
             html = resp.read().decode("utf-8")
         tables = pd.read_html(io.StringIO(html))
         df = tables[0]

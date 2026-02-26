@@ -49,11 +49,12 @@ class PortfolioConstructor:
         if top.empty:
             logger.warning("점수비례 포트폴리오: 선별 종목 없음")
             return pd.DataFrame(columns=["weight", "composite_score"])
-        total_score = top["composite_score"].sum()
+        scores = top["composite_score"].clip(lower=0)
+        total_score = scores.sum()
         if abs(total_score) < 1e-10:
             top["weight"] = 1.0 / len(top)
         else:
-            top["weight"] = top["composite_score"] / total_score
+            top["weight"] = scores / total_score
         logger.info("점수비례 포트폴리오: %d 종목", len(top))
         return top[["weight", "composite_score"]]
 
@@ -146,12 +147,20 @@ class PortfolioConstructor:
                     scale = max_sector_weight / sw
                     result.loc[mask, "weight"] *= scale
 
-        # 비중 합계 1로 재정규화
+        # 비중 합계 1로 재정규화 (반복 수렴: 재정규화 후 max_position 재초과 방지)
+        for _ in range(5):
+            _total = result["weight"].sum()
+            if _total > 1e-10:
+                result["weight"] = result["weight"] / _total
+            else:
+                result["weight"] = 1.0 / len(result)
+            if result["weight"].max() <= max_position + 1e-10:
+                break
+            result["weight"] = result["weight"].clip(upper=max_position)
+        # 최종 정규화 보장
         _total = result["weight"].sum()
-        if _total > 1e-10:
+        if abs(_total - 1.0) > 1e-10 and _total > 1e-10:
             result["weight"] = result["weight"] / _total
-        else:
-            result["weight"] = 1.0 / len(result)
 
         logger.info("제약 적용 후: max=%.2f%%, min=%.2f%%",
                      result["weight"].max() * 100, result["weight"].min() * 100)

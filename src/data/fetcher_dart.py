@@ -168,17 +168,20 @@ class DartFetcher:
         year_prev = str(now.year - 1)
         year_prev2 = str(now.year - 2)
 
-        # 조회 우선순위: 최신 사업보고서 → 전년 사업보고서 → 3분기 → 반기
+        # 조회 우선순위: 최신 보고서 우선
         report_attempts = []
         if now.month >= 4:
             # 4월 이후: 전년도 사업보고서 제출 완료
             report_attempts.append((year_prev, "11011"))
+        else:
+            # 1~3월: 전년도 3분기/반기 보고서가 전전년 사업보고서보다 최신
+            report_attempts.append((year_prev, "11014"))  # 전년 3분기 (11월 제출)
+            report_attempts.append((year_prev, "11012"))  # 전년 반기 (8월 제출)
         report_attempts.append((year_prev2, "11011"))  # 전전년도 사업보고서
         if now.month >= 11:
             report_attempts.append((year_prev, "11014"))  # 3분기
         if now.month >= 8:
             report_attempts.append((year_prev, "11012"))  # 반기
-        # 현재(2월): 2024 사업보고서 → 2023 사업보고서 순으로 시도
 
         records = []
         success = 0
@@ -204,10 +207,10 @@ class DartFetcher:
                 records.append(metrics)
                 success += 1
 
-            # Rate limit: 분당 600건 (종목당 최대 4~8 API 호출)
-            time.sleep(0.15)
+            # Rate limit: 분당 600건 — 종목당 2~6 API 호출 고려하여 0.5초 간격
+            time.sleep(0.5)
             if success % 30 == 0 and success > 0:
-                time.sleep(2.0)
+                time.sleep(3.0)
 
         if not records:
             return pd.DataFrame()
@@ -284,8 +287,9 @@ def merge_dart_fundamentals(fundamentals: pd.DataFrame, dart_df: pd.DataFrame) -
         # F-Score용 전년도 데이터
         if pd.notna(d.get("total_assets")) and pd.notna(d.get("total_assets_prev")):
             if d["total_assets"] > 0 and d.get("total_assets_prev", 0) > 0:
-                at = revenue / d["total_assets"] if revenue else 0
-                at_prev = d.get("revenue_prev", 0) / d["total_assets_prev"] if d.get("revenue_prev") else 0
+                at = revenue / d["total_assets"] if pd.notna(revenue) and revenue else 0
+                _rev_prev = d.get("revenue_prev")
+                at_prev = _rev_prev / d["total_assets_prev"] if pd.notna(_rev_prev) and _rev_prev else 0
                 fundamentals.loc[tk, "fs_asset_turnover"] = at
                 fundamentals.loc[tk, "fs_asset_turnover_prev"] = at_prev
 
