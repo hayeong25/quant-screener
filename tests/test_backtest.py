@@ -21,7 +21,8 @@ class TestPerformanceMetrics:
         assert mdd < 0
 
     def test_sharpe_positive_for_good_returns(self):
-        returns = pd.Series([0.002] * 252)
+        np.random.seed(42)
+        returns = pd.Series(np.random.normal(0.002, 0.005, 252))
         sharpe = PerformanceMetrics.sharpe_ratio(returns)
         assert sharpe > 0
 
