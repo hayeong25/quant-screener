@@ -954,8 +954,10 @@ def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
                 fail_count += 1
                 logger.error("KR 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
                              run_count, fail_count, e, exc_info=True)
-            logger.info("다음 실행: 1시간 후")
-            time.sleep(3600)
+            _remaining = 3600 - (time.time() - _start)
+            if _remaining > 0:
+                logger.info("다음 실행: %.0f초 후", _remaining)
+                time.sleep(_remaining)
         else:
             if was_open:
                 logger.info("KRX 장 마감 — KR 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
@@ -995,8 +997,10 @@ def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
                 fail_count += 1
                 logger.error("US 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
                              run_count, fail_count, e, exc_info=True)
-            logger.info("다음 실행: 1시간 후")
-            time.sleep(3600)
+            _remaining = 3600 - (time.time() - _start)
+            if _remaining > 0:
+                logger.info("다음 실행: %.0f초 후", _remaining)
+                time.sleep(_remaining)
         else:
             if was_open:
                 logger.info("NYSE 장 마감 — US 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
