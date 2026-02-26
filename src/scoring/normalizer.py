@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
+
+logger = logging.getLogger(__name__)
 
 
 class Normalizer:
@@ -63,12 +67,22 @@ class Normalizer:
             upper: 윈저라이제이션 상한 백분위
         """
         result = series.copy()
+
         if winsorize:
-            result = self.winsorize(result, lower, upper)
+            if lower >= upper:
+                logger.warning(
+                    "winsorize bounds 역전 (lower=%.3f >= upper=%.3f) — 윈저라이제이션 건너뜀",
+                    lower, upper,
+                )
+            else:
+                result = self.winsorize(result, lower, upper)
 
         normalizers = {
             "zscore": self.zscore,
             "percentile": self.percentile_rank,
             "minmax": self.minmax,
         }
+        if method not in normalizers:
+            logger.warning("정규화 방법 '%s' 미지원 — percentile로 대체", method)
+            method = "percentile"
         return normalizers[method](result)

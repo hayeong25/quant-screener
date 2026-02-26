@@ -145,8 +145,8 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
             fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
             if len(fx_data) > 0:
                 fx_rate = float(fx_data.values[-1])
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("환율(KRW=X) 조회 실패, 기본값 1450 사용: %s", e)
 
     # 주가 데이터 (3개월) — timeout 설정
     prices = pd.DataFrame()
@@ -155,8 +155,8 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
             list(tickers), period="3mo", auto_adjust=True,
             progress=False, timeout=15, threads=True,
         )["Close"]
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("3개월 주가 다운로드 실패: %s", e)
 
     # 최신 시세: 1일 1분봉으로 장중/최근 종가 반영
     latest_prices: dict[str, float] = {}
@@ -173,8 +173,8 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
                     ts = intraday[tk].dropna()
                     if len(ts) > 0:
                         latest_prices[tk] = float(ts.iloc[-1])
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("장중 시세 조회 실패 (비장중 시간대일 수 있음): %s", e)
 
     return prices, fx_rate, latest_prices
 
@@ -268,7 +268,8 @@ def load_dividend_etfs() -> pd.DataFrame:
 
         try:
             info = yf.Ticker(tk).info
-        except Exception:
+        except Exception as e:
+            logger.debug("US ETF %s info 조회 실패: %s", tk, e)
             continue
 
         div_yield = info.get("yield") or info.get("dividendYield") or 0
@@ -383,8 +384,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             beta_val = tk_obj.info.get("beta")
             if beta_val and beta_val > 0:
                 beta_map[tk] = float(beta_val)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("KR ETF %s 배당/베타 조회 실패: %s", tk, e)
 
     rows = []
     for tk in tickers:

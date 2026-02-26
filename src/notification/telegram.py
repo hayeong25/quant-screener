@@ -139,7 +139,8 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
         # 배당수익률 + 변동성 기반 간이 점수로 정렬
         try:
             info = yf.Ticker(tk).info
-        except Exception:
+        except Exception as e:
+            logger.debug("ETF %s info 조회 실패: %s", tk, e)
             continue
 
         div_yield = info.get("yield") or info.get("dividendYield") or 0
@@ -192,8 +193,8 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
                 price_now = prices[tk].dropna().iloc[-1] if tk in prices.columns else 0
                 if price_now > 0:
                     div_yield_map[tk] = total_div / float(price_now)
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("KR ETF %s 배당 조회 실패: %s", tk, e)
 
     results = []
     for tk in tickers:
@@ -252,7 +253,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         prices = yf.download(tickers, period="1y", auto_adjust=True, progress=False)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(name=tickers[0])
-    except Exception:
+    except Exception as e:
+        logger.warning("보유종목 가격 다운로드 실패 (%s): %s", market, e)
         return [], [], []
 
     if market == "KR":
@@ -260,7 +262,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
     else:
         try:
             fx = float(yf.Ticker("USDKRW=X").history(period="1d")["Close"].iloc[-1])
-        except Exception:
+        except Exception as e:
+            logger.warning("USDKRW 환율 조회 실패, 기본값 1400 사용: %s", e)
             fx = 1400.0
 
     aggressive_buy = []
@@ -286,7 +289,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         # 추가 매수 평가
         try:
             fund_info = yf.Ticker(tk).info
-        except Exception:
+        except Exception as e:
+            logger.debug("보유종목 %s 펀더멘탈 조회 실패: %s", tk, e)
             fund_info = {}
 
         s = _holding_score(ts, pnl_pct, fund_info)
@@ -334,8 +338,12 @@ def send_screening_alert(market: str = "US") -> bool:
         logger.warning("meta_%s.json 없음 — 알림 건너뜀", market)
         return False
 
-    with open(meta_path, encoding="utf-8") as f:
-        meta = json.load(f)
+    try:
+        with open(meta_path, encoding="utf-8") as f:
+            meta = json.load(f)
+    except (json.JSONDecodeError, OSError) as e:
+        logger.error("meta_%s.json 파싱 실패: %s", market, e)
+        return False
 
     # 최신 스크리닝 파일 (시장별)
     csvs = sorted(output_dir.glob(f"screening_{market}_*.csv"))
