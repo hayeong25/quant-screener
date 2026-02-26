@@ -29,6 +29,8 @@ fx_rate = float(fx.iloc[-1]) if len(fx) > 0 else 1450
 tickers = [h["ticker"] for h in holdings]
 print("5년 주가 다운로드 중...")
 prices_5y = yf.download(tickers, period="5y", auto_adjust=True, progress=False)["Close"]
+if isinstance(prices_5y, pd.Series):
+    prices_5y = prices_5y.to_frame(tickers[0])
 print()
 
 summary_rows = []
