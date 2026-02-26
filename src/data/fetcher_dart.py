@@ -55,8 +55,8 @@ class DartFetcher:
 
         url = f"{DART_BASE}/corpCode.xml?crtfc_key={self.api_key}"
         try:
-            resp = urllib.request.urlopen(url, timeout=30)
-            data = resp.read()
+            with urllib.request.urlopen(url, timeout=30) as resp:
+                data = resp.read()
         except Exception as e:
             logger.error("DART corpCode 다운로드 실패: %s", e)
             return {}
@@ -104,8 +104,8 @@ class DartFetcher:
         })
         url = f"{DART_BASE}/fnlttSinglAcntAll.json?{params}"
         try:
-            resp = urllib.request.urlopen(url, timeout=15)
-            data = json.loads(resp.read())
+            with urllib.request.urlopen(url, timeout=15) as resp:
+                data = json.loads(resp.read())
             if data.get("status") == "000":
                 return data.get("list", [])
         except Exception as e:
