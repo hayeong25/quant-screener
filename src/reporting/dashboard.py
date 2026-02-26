@@ -296,7 +296,7 @@ def load_dividend_etfs() -> pd.DataFrame:
         # 1주/1개월 평균
         avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate)) if len(ts) >= 5 else None
         avg_1m = int(round(ts.iloc[-21:].mean() * fx_rate)) if len(ts) >= 21 else None
-        avg_3m_val = int(round(ts.mean() * fx_rate))
+        avg_3m_val = int(round(ts.iloc[-63:].mean() * fx_rate)) if len(ts) >= 63 else None
 
         # 추천 수량 (공유 모듈)
         rec_qty = compute_etf_qty(score, timing_score)
@@ -311,7 +311,7 @@ def load_dividend_etfs() -> pd.DataFrame:
             "현재가(원)": f"₩{current_krw:,}",
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
-            "3개월 평균(원)": f"₩{avg_3m_val:,}",
+            "3개월 평균(원)": f"₩{avg_3m_val:,}" if avg_3m_val else "-",
             "_score": score,
             "_fx": fx_rate,
             "_timing_order": {2: 0, 1: 1, 0: 2, -1: 3}.get(timing_score, 4),
@@ -416,7 +416,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
 
         avg_1w = int(round(ts.iloc[-5:].mean())) if len(ts) >= 5 else None
         avg_1m = int(round(ts.iloc[-21:].mean())) if len(ts) >= 21 else None
-        avg_3m_val = int(round(ts.mean()))
+        avg_3m_val = int(round(ts.iloc[-63:].mean())) if len(ts) >= 63 else None
 
         # 추천 수량 (공유 모듈)
         rec_qty = compute_etf_qty(score, timing_score)
@@ -431,7 +431,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             "현재가(원)": f"₩{current_krw:,}",
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
-            "3개월 평균(원)": f"₩{avg_3m_val:,}",
+            "3개월 평균(원)": f"₩{avg_3m_val:,}" if avg_3m_val else "-",
             "_score": score,
             "_timing_order": {2: 0, 1: 1, 0: 2, -1: 3}.get(timing_score, 4),
             "_div_yield_raw": div_yield,
@@ -559,8 +559,8 @@ for ticker in top30_tickers:
             avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate))
         if len(ts) >= 21:
             avg_1m = int(round(ts.iloc[-21:].mean() * fx_rate))
-        if len(ts) >= 20:
-            avg_3m = int(round(ts.mean() * fx_rate))
+        if len(ts) >= 63:
+            avg_3m = int(round(ts.iloc[-63:].mean() * fx_rate))
         buy_timing, _t_score, _, _ = compute_timing_score(ts)
         target_krw = compute_target_price(ts, _t_score, fx_rate)
         _comp_score = screening.loc[ticker, "composite_score"] if ticker in screening.index else 0
