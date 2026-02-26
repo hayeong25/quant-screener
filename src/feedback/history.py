@@ -195,15 +195,22 @@ def save_recommendations(
                 new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
                 logger.info("추천 이력 저장 (복구): %d건 (%s)", len(new_df), date)
                 return
-            # 스키마 마이그레이션: 기존 CSV에 buy_style 컬럼 없으면 추가
+            # 스키마 마이그레이션: 컬럼 누락 또는 순서 불일치 시 전체 재작성
+            _needs_rewrite = False
             if not existing.empty and "buy_style" not in existing.columns:
                 existing["buy_style"] = ""
-                # 컬럼 순서를 HISTORY_COLS에 맞춰 재정렬
+                _needs_rewrite = True
+                logger.info("추천 이력 CSV 마이그레이션: buy_style 컬럼 추가")
+            # 컬럼 순서가 HISTORY_COLS와 다르면 재정렬
+            _expected_cols = [c for c in HISTORY_COLS if c in existing.columns]
+            if list(existing.columns[:len(_expected_cols)]) != _expected_cols:
+                _needs_rewrite = True
+                logger.info("추천 이력 CSV 컬럼 순서 재정렬")
+            if _needs_rewrite and not existing.empty:
                 cols = [c for c in HISTORY_COLS if c in existing.columns]
                 extra = [c for c in existing.columns if c not in HISTORY_COLS]
                 existing = existing[cols + extra]
                 existing.to_csv(history_path, index=False, encoding="utf-8-sig")
-                logger.info("추천 이력 CSV 마이그레이션: buy_style 컬럼 추가")
             if not existing.empty and all(c in existing.columns for c in ("date", "ticker", "source")):
                 existing_keys = set(
                     zip(existing["date"].astype(str), existing["ticker"], existing["source"])
