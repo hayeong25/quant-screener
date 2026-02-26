@@ -209,7 +209,7 @@ def detect_regime(
         label = "횡보장"
 
     # 확신도: 점수의 절대값이 클수록 확신
-    max_possible = 12  # 대략적 최대 점수
+    max_possible = 13  # 최대 절대값: bull +9, bear -13
     confidence = min(abs(bull_score) / max_possible, 1.0)
 
     signals["종합점수"] = f"{bull_score:+d}"
