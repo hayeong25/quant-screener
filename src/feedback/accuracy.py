@@ -81,7 +81,7 @@ def evaluate_accuracy(
             existing = pd.DataFrame()
         if not existing.empty:
             evaluated = set(
-                zip(existing["rec_date"], existing["ticker"], existing["horizon_days"])
+                zip(existing["rec_date"].astype(str), existing["ticker"], existing["horizon_days"])
             )
 
     new_rows: list[dict] = []
