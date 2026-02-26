@@ -79,7 +79,7 @@ def evaluate_accuracy(
         except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
             logger.warning("적중률 CSV 손상 — 초기화 후 재평가: %s", e)
             existing = pd.DataFrame()
-        if not existing.empty:
+        if not existing.empty and all(c in existing.columns for c in ("rec_date", "ticker", "horizon_days")):
             evaluated = set(
                 zip(existing["rec_date"].astype(str), existing["ticker"], existing["horizon_days"])
             )

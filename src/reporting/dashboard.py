@@ -660,7 +660,7 @@ my_holdings = get_my_holdings(market=_market_code)
 if my_holdings:
     st.subheader("현재 보유 종목")
 
-    holding_tickers = [h["ticker"] for h in my_holdings]
+    holding_tickers = [h.get("ticker", "") for h in my_holdings if h.get("ticker")]
     hold_prices, hold_fx, hold_latest = load_prices_and_fx(tuple(holding_tickers), market=_market_code)
     fund_data = load_holding_fundamentals(tuple(holding_tickers))
 
@@ -673,10 +673,12 @@ if my_holdings:
     total_value = 0
 
     for h in my_holdings:
-        tk = h["ticker"]
-        nm = h["name"]
-        shares = h["shares"]
-        cost = h["cost_krw"]
+        tk = h.get("ticker", "")
+        if not tk:
+            continue
+        nm = h.get("name", tk)
+        shares = h.get("shares", 0)
+        cost = h.get("cost_krw", h.get("cost", 0))
         total_cost += cost
 
         current_krw = avg_1w = None

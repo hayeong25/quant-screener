@@ -536,7 +536,7 @@ def comprehensive_scoring(
     combined["pos_months"] = trend.loc[common, "pos_months"]
     combined["above_ma200"] = trend.loc[common, "above_ma200"]
     combined["golden_cross"] = trend.loc[common, "golden_cross"]
-    combined["sector"] = factors.loc[common, "sector"]
+    combined["sector"] = factors.loc[common, "sector"] if "sector" in factors.columns else "Unknown"
     combined["sector_mult"] = combined["sector"].map(sector_outlook).fillna(1.0)
 
     # 추세 품질 점수 (NaN 방어: fillna(0) 후 rank)
@@ -572,10 +572,10 @@ def comprehensive_scoring(
     _max_smooth = _stab.get("max_smoothness", 40)
     _max_rsi = _stab.get("max_rsi", 85)
 
-    beta = factors.loc[combined.index, "beta"]
-    vol = factors.loc[combined.index, "volatility_annual"]
-    mdd = factors.loc[combined.index, "max_drawdown"]
-    rsi = factors.loc[combined.index, "rsi_14"]
+    beta = factors["beta"].reindex(combined.index) if "beta" in factors.columns else pd.Series(1.0, index=combined.index)
+    vol = factors["volatility_annual"].reindex(combined.index) if "volatility_annual" in factors.columns else pd.Series(0.3, index=combined.index)
+    mdd = factors["max_drawdown"].reindex(combined.index) if "max_drawdown" in factors.columns else pd.Series(-0.2, index=combined.index)
+    rsi = factors["rsi_14"].reindex(combined.index) if "rsi_14" in factors.columns else pd.Series(50.0, index=combined.index)
 
     mask = (
         (beta.fillna(99) <= _max_beta)
