@@ -1,10 +1,12 @@
-"""포트폴리오 구성 모듈 테스트."""
+"""포트폴리오 구성 및 리스크 관리 모듈 테스트."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from src.portfolio.constructor import PortfolioConstructor
+from src.portfolio.risk_manager import analyze_portfolio_risk, RiskReport
+from src.portfolio.rebalancer import Rebalancer, RebalanceOrder
 
 
 @pytest.fixture
@@ -136,3 +138,129 @@ class TestApplyConstraints:
         )
         result = constructor.apply_constraints(df, max_position=0.3)
         assert result["weight"].sum() == pytest.approx(1.0)
+
+
+class TestRiskManager:
+    """포트폴리오 리스크 분석 테스트."""
+
+    @pytest.fixture
+    def sample_prices(self):
+        """60일치 5종목 가격 데이터."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=100)
+        prices = pd.DataFrame(index=dates)
+        for i in range(5):
+            prices[f"T{i}"] = 100 * np.exp(np.cumsum(np.random.normal(0.001, 0.02, 100)))
+        return prices
+
+    @pytest.fixture
+    def equal_weights(self):
+        return pd.Series([0.2] * 5, index=[f"T{i}" for i in range(5)])
+
+    def test_basic_risk_report(self, equal_weights, sample_prices):
+        report = analyze_portfolio_risk(equal_weights, sample_prices)
+        assert isinstance(report, RiskReport)
+        assert report.portfolio_volatility >= 0
+        assert 0 <= report.diversification_score <= 100
+
+    def test_insufficient_tickers(self, sample_prices):
+        """종목 1개면 조기 반환."""
+        w = pd.Series([1.0], index=["T0"])
+        report = analyze_portfolio_risk(w, sample_prices)
+        assert "종목 수 부족" in report.warnings
+
+    def test_sector_violation_detected(self, sample_prices):
+        """섹터 집중도 위반 감지."""
+        w = pd.Series([0.15, 0.15, 0.3, 0.2, 0.2], index=[f"T{i}" for i in range(5)])
+        sector_map = pd.Series(["Tech", "Tech", "Tech", "Health", "Finance"],
+                               index=[f"T{i}" for i in range(5)])
+        report = analyze_portfolio_risk(w, sample_prices, sector_map=sector_map,
+                                        constraints={"max_sector_weight": 0.5})
+        # Tech = 0.6 > 0.5
+        assert len(report.sector_violations) > 0
+
+    def test_beta_with_benchmark(self, equal_weights, sample_prices):
+        """벤치마크가 있을 때 베타 계산."""
+        np.random.seed(99)
+        bench = pd.Series(
+            100 * np.exp(np.cumsum(np.random.normal(0.001, 0.015, 100))),
+            index=sample_prices.index,
+        )
+        report = analyze_portfolio_risk(equal_weights, sample_prices,
+                                        benchmark_prices=bench)
+        assert report.portfolio_beta != 0.0
+
+    def test_high_correlation_warning(self):
+        """상관관계가 높으면 경고."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=100)
+        base = np.cumsum(np.random.normal(0, 0.02, 100))
+        prices = pd.DataFrame({
+            f"T{i}": 100 * np.exp(base + np.random.normal(0, 0.001, 100))
+            for i in range(5)
+        }, index=dates)
+        w = pd.Series([0.2] * 5, index=[f"T{i}" for i in range(5)])
+        report = analyze_portfolio_risk(w, prices,
+                                        constraints={"max_correlation": 0.5})
+        assert any("상관관계" in w for w in report.warnings)
+
+    def test_equal_weight_diversification_high(self, equal_weights, sample_prices):
+        """동일 비중은 분산투자 점수가 높아야 한다."""
+        report = analyze_portfolio_risk(equal_weights, sample_prices)
+        assert report.diversification_score >= 70
+
+
+class TestRebalancer:
+    """리밸런서 테스트."""
+
+    def test_basic_rebalance_orders(self):
+        rebalancer = Rebalancer()
+        current = pd.DataFrame({"weight": [0.5, 0.3, 0.2]}, index=["A", "B", "C"])
+        target = pd.DataFrame({"weight": [0.3, 0.4, 0.3]}, index=["A", "B", "C"])
+        orders = rebalancer.compute_orders(current, target)
+        assert len(orders) > 0
+        assert all(isinstance(o, RebalanceOrder) for o in orders)
+
+    def test_sell_before_buy(self):
+        """매도 주문이 매수 주문보다 먼저 와야 한다."""
+        rebalancer = Rebalancer()
+        current = pd.DataFrame({"weight": [0.6, 0.4]}, index=["A", "B"])
+        target = pd.DataFrame({"weight": [0.3, 0.7]}, index=["A", "B"])
+        orders = rebalancer.compute_orders(current, target)
+        sell_idx = next(i for i, o in enumerate(orders) if o.action == "SELL")
+        buy_idx = next(i for i, o in enumerate(orders) if o.action == "BUY")
+        assert sell_idx < buy_idx
+
+    def test_new_position_buy(self):
+        """새 종목은 BUY 주문이 생성되어야 한다."""
+        rebalancer = Rebalancer()
+        current = pd.DataFrame({"weight": [1.0]}, index=["A"])
+        target = pd.DataFrame({"weight": [0.5, 0.5]}, index=["A", "B"])
+        orders = rebalancer.compute_orders(current, target)
+        buy_tickers = [o.ticker for o in orders if o.action == "BUY"]
+        assert "B" in buy_tickers
+
+    def test_removed_position_sell(self):
+        """제거된 종목은 SELL 주문이 생성되어야 한다."""
+        rebalancer = Rebalancer()
+        current = pd.DataFrame({"weight": [0.5, 0.5]}, index=["A", "B"])
+        target = pd.DataFrame({"weight": [1.0]}, index=["A"])
+        orders = rebalancer.compute_orders(current, target)
+        sell_tickers = [o.ticker for o in orders if o.action == "SELL"]
+        assert "B" in sell_tickers
+
+    def test_min_trade_threshold_filters(self):
+        """최소 거래 비중 이하 변화는 무시."""
+        rebalancer = Rebalancer()
+        current = pd.DataFrame({"weight": [0.501, 0.499]}, index=["A", "B"])
+        target = pd.DataFrame({"weight": [0.503, 0.497]}, index=["A", "B"])
+        orders = rebalancer.compute_orders(current, target, min_trade_threshold=0.005)
+        assert len(orders) == 0
+
+    def test_turnover_calculation(self):
+        """회전율이 올바르게 계산되어야 한다."""
+        rebalancer = Rebalancer()
+        current = pd.DataFrame({"weight": [0.6, 0.4]}, index=["A", "B"])
+        target = pd.DataFrame({"weight": [0.4, 0.6]}, index=["A", "B"])
+        turnover = rebalancer.estimate_turnover(current, target)
+        assert turnover == pytest.approx(0.2)  # |0.2| + |-0.2| / 2 = 0.2

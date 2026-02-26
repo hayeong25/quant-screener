@@ -313,7 +313,10 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
 
         current = float(ts.iloc[-1])
         cost_per_share = cost_krw / shares / fx if shares > 0 and fx > 0 and cost_krw > 0 else current
-        pnl_pct = (current / cost_per_share - 1) * 100
+        if cost_per_share <= 0:
+            pnl_pct = 0.0
+        else:
+            pnl_pct = (current / cost_per_share - 1) * 100
 
         # 추가 매수 평가
         try:
@@ -334,8 +337,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         if buy_date:
             try:
                 hold_days = (pd.Timestamp.now() - pd.Timestamp(buy_date)).days
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("보유종목 %s buy_date 파싱 실패: %s", tk, e)
 
         sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg)
         if sig.urgency >= 1:
