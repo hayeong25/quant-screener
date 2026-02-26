@@ -155,6 +155,8 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
             list(tickers), period="3mo", auto_adjust=True,
             progress=False, timeout=15, threads=True,
         )["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(name=list(tickers)[0])
     except Exception as e:
         logger.warning("3개월 주가 다운로드 실패: %s", e)
 
