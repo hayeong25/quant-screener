@@ -737,6 +737,10 @@ def print_results(
     print("  QUANT SCREENER — 최종 스크리닝 결과")
     print("=" * 80)
 
+    if scored_df.empty or "composite_score" not in scored_df.columns:
+        print("\n  결과 없음 — 필터 조건을 만족하는 종목이 없습니다.")
+        return
+
     # 상위 30 종목 순위
     score_cols = [c for c in scored_df.columns if c.startswith("score_")]
     display_cols = score_cols + ["composite_score", "rank"]

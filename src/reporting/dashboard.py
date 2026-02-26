@@ -593,35 +593,38 @@ for ticker in top30_tickers:
 
 display_df = pd.DataFrame(rows)
 
-# '낮음', '매우 낮음' 제외 — 상승 가능성 높은 종목만 표시
-display_df = display_df[~display_df["상승 가능성"].isin(["낮음", "매우 낮음"])]
+if display_df.empty or "상승 가능성" not in display_df.columns:
+    st.info("표시할 추천 종목이 없습니다.")
+else:
+    # '낮음', '매우 낮음' 제외 — 상승 가능성 높은 종목만 표시
+    display_df = display_df[~display_df["상승 가능성"].isin(["낮음", "매우 낮음"])]
 
-# KR 시장: 분야 컬럼 제거
-if _market_code == "KR" and "분야" in display_df.columns:
-    display_df = display_df.drop(columns=["분야"])
+    # KR 시장: 분야 컬럼 제거
+    if _market_code == "KR" and "분야" in display_df.columns:
+        display_df = display_df.drop(columns=["분야"])
 
-# 상승 가능성 높은 순 → 매수 타이밍 좋은 순 정렬
-_upside_order = {"매우 높음": 0, "높음": 1, "보통": 2}
-_timing_order = {"지금 매수": 0, "매수 괜찮음": 1, "중립": 2, "조금 대기": 3, "대기 권장": 4, "판단 불가": 5}
-display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
-display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
-display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
+    # 상승 가능성 높은 순 → 매수 타이밍 좋은 순 정렬
+    _upside_order = {"매우 높음": 0, "높음": 1, "보통": 2}
+    _timing_order = {"지금 매수": 0, "매수 괜찮음": 1, "중립": 2, "조금 대기": 3, "대기 권장": 4, "판단 불가": 5}
+    display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
+    display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
+    display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
 
-# 행 수에 맞게 테이블 높이 조정 (빈 공간 제거)
-_row_height = 35
-_header_height = 38
-_table_height = min(700, _header_height + len(display_df) * _row_height + 2)
-st.dataframe(display_df, width="stretch", height=_table_height, hide_index=True)
-st.markdown(
-    """<small>
+    # 행 수에 맞게 테이블 높이 조정 (빈 공간 제거)
+    _row_height = 35
+    _header_height = 38
+    _table_height = min(700, _header_height + len(display_df) * _row_height + 2)
+    st.dataframe(display_df, width="stretch", height=_table_height, hide_index=True)
+    st.markdown(
+        """<small>
 <b>상승 가능성</b> — 장기 전망 (팩터 점수 + 추세 품질 + 시장 전망 종합). 향후 수개월~1년 관점의 상승 여력.<br>
 <b>투자 스타일</b> — <b>단타</b>: 고변동성·기술적 반등, 단기 수익 후 정리 | <b>스윙(1~4주)</b>: 중기 모멘텀 | <b>장기보유</b>: 펀더멘탈 우수, 장기 성장 기대.<br>
 <b>매수 타이밍</b> — 단기 기술적 진입 시점 (RSI·이동평균·최근 추세 기반). '대기'는 단기 과열이니 며칠~몇 주 눌림목을 기다리라는 의미.
 <br><b>매수 목표가(원)</b> — 타이밍이 '중립/대기'인 경우, 20일 이동평균선 기반 추천 매수가 (중립: 20MA, 조금 대기: 20MA×0.98, 대기 권장: 20MA×0.95).
 <br>예) 상승 가능성 '높음' + 투자 스타일 '장기보유' + 매수 타이밍 '지금 매수' = <i>"펀더멘탈이 좋고 지금이 좋은 진입점, 장기 보유 추천"</i>
 </small>""",
-    unsafe_allow_html=True,
-)
+        unsafe_allow_html=True,
+    )
 
 st.markdown("---")
 
