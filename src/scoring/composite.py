@@ -98,13 +98,15 @@ class CompositeScorer:
 
                 raw = factor_df[factor.name]
 
-                # RSI 비선형 변환: 50 부근 최적, 70+ 과매수 페널티
+                # RSI 비선형 변환: 55~65 최적 구간, 70+ 과매수 페널티
                 if factor.name == "rsi_14":
                     raw = raw.copy()
                     mid = (raw > 50) & (raw < 70)
                     high = raw >= 70
-                    raw[mid] = 50 - (raw[mid] - 50) * 0.5
-                    raw[high] = 50 - (raw[high] - 50) * 1.5
+                    # 50~70 구간: 60이 정점(65), 50과 70은 50으로 수렴
+                    # (raw-50)*(70-raw)/100을 보너스로 추가 → 60일 때 최대 +15
+                    raw[mid] = raw[mid] + (raw[mid] - 50) * (70 - raw[mid]) / 100 * 3
+                    raw[high] = 50 - (raw[high] - 70) * 1.5
 
                 normalized = self._normalize_factor(
                     raw,
