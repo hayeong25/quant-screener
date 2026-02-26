@@ -352,8 +352,12 @@ def _save_log(
     today = datetime.now().strftime("%Y-%m-%d")
 
     if weights_path.exists():
-        with open(weights_path, encoding="utf-8") as f:
-            data = json.load(f)
+        try:
+            with open(weights_path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            logger.warning("가중치 파일 읽기 실패, 초기화: %s", e)
+            data = {"current_weights": {}, "baseline_weights": baseline, "history": []}
     else:
         data = {
             "current_weights": {},
