@@ -276,6 +276,16 @@ def assess_holding(
     """
     score = compute_holding_score(ts, pnl_pct, fund_info)
 
+    # 손절 기준 도달 시 추가 매수 veto (sell_signals -5% 기준과 일관성 유지)
+    if pnl_pct <= -5.0:
+        if score >= 1:
+            return "추가 매수 보류", "손절 검토", "-"
+        elif score >= -1:
+            return "추가 매수 비추", "손절 검토", "-"
+        elif score >= -3:
+            return "추가 매수 비추", "손절 검토", "-"
+        return "추가 매수 비추", "손절 권장", "-"
+
     # 추천 수량
     if score >= 7:
         qty = "5주"
