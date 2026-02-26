@@ -252,6 +252,8 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
 
     if not result.success:
         logger.warning("최적화 미수렴: %s — baseline 유지", result.message)
+        _save_log(weights_path, baseline, baseline_cat, 0.0, len(window_data), accepted=False)
+        return
 
     opt_cat_w = _softmax(result.x[:5])
     new_cat_weights = {c: float(round(opt_cat_w[i], 4)) for i, c in enumerate(CATEGORY_NAMES)}
