@@ -41,3 +41,10 @@ output/
 # Logs
 *.log
 logs/
+
+# Personal / sensitive documents
+*.pdf
+
+# Tool configs (local)
+.claude/
+.streamlit/
