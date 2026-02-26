@@ -391,6 +391,7 @@ def comprehensive_scoring(
     adj_path = Path(config_dir).parent / "output" / "feedback" / f"weight_adjustments_{_mkt}.json"
     # config에서 스코어링 파라미터 로드
     _uni_cfg_path = Path(config_dir).parent / "config" / "universe.yaml" if not (Path(config_dir) / "universe.yaml").exists() else Path(config_dir) / "universe.yaml"
+    _uni_all = {}
     _scoring_cfg = {}
     _trend_bonus_cfg = {}
     try:
@@ -471,14 +472,8 @@ def comprehensive_scoring(
     momentum = factors.loc[combined.index, "price_momentum_12_1"] if "price_momentum_12_1" in factors.columns else pd.Series(0, index=combined.index)
     combined["final_score"] += (momentum.fillna(0) > 0).astype(float) * _tb_mom - _tb_mom_base
 
-    # 안정성 필터 (config에서 임계값 로드)
-    _uni_cfg_path = f"{config_dir}/../config/universe.yaml"
-    _stab = {}
-    try:
-        with open(_uni_cfg_path, encoding="utf-8") as _f:
-            _stab = (yaml.safe_load(_f) or {}).get("stability_filter", {})
-    except Exception as _cfg_err:
-        logger.debug("안정성 필터 설정 로드 실패 (기본값 사용): %s", _cfg_err)
+    # 안정성 필터 (이미 로드된 universe.yaml에서 추출)
+    _stab = _uni_all.get("stability_filter", {})
     _max_beta = _stab.get("max_beta", 1.5)
     _max_vol = _stab.get("max_volatility", 0.42)
     _max_mdd = _stab.get("max_drawdown", -0.45)

@@ -188,11 +188,13 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
         logger.warning("KR 배당 ETF 가격 수집 실패: %s", e)
         return []
 
-    # 배당수익률 직접 계산 (info에 yield/dividendYield 없는 한국 ETF 대응)
+    # 배당수익률 + 베타 직접 계산 (info에 yield/dividendYield 없는 한국 ETF 대응)
     div_yield_map: dict[str, float] = {}
+    beta_map: dict[str, float] = {}
     for tk in tickers:
         try:
-            divs = yf.Ticker(tk).dividends
+            tk_obj = yf.Ticker(tk)
+            divs = tk_obj.dividends
             if len(divs) > 0:
                 one_year_ago = pd.Timestamp.now(tz="Asia/Seoul") - pd.Timedelta(days=365)
                 recent = divs[divs.index >= one_year_ago]
@@ -200,8 +202,11 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
                 price_now = prices[tk].dropna().iloc[-1] if tk in prices.columns else 0
                 if price_now > 0:
                     div_yield_map[tk] = total_div / float(price_now)
+            beta_val = tk_obj.info.get("beta")
+            if beta_val and beta_val > 0:
+                beta_map[tk] = float(beta_val)
         except Exception as e:
-            logger.debug("KR ETF %s 배당 조회 실패: %s", tk, e)
+            logger.debug("KR ETF %s 배당/베타 조회 실패: %s", tk, e)
 
     results = []
     for tk in tickers:
@@ -212,12 +217,13 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
             continue
 
         div_yield = div_yield_map.get(tk, 0)
+        beta = beta_map.get(tk, None)
         daily_ret = ts.pct_change().dropna()
         vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
         _base_price_kr = float(ts.iloc[0])
         ret_3m = (float(ts.iloc[-1]) / _base_price_kr - 1) * 100 if abs(_base_price_kr) > 1e-10 else 0.0
 
-        etf_score = compute_etf_score(div_yield, vol, ret_3m, None)
+        etf_score = compute_etf_score(div_yield, vol, ret_3m, beta)
 
         timing = _buy_timing_label(ts)
         results.append((etf_list[tk], tk, timing, etf_score))
