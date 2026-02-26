@@ -70,6 +70,8 @@ def fetch_korean_universe(
     except Exception as e:
         logger.warning("KOSDAQ 수집 실패: %s", e)
 
+    if not tickers:
+        logger.error("KR 유니버스 0종목 — KOSPI/KOSDAQ 수집 모두 실패")
     logger.info("유니버스: %d종목 (섹터 매핑: %d종목)", len(tickers), len(sector_map))
     return tickers, name_map, sector_map
 
@@ -93,7 +95,7 @@ def fetch_kr_investor_flow(tickers: list[str], days: int = 20) -> pd.DataFrame:
     start_date = (datetime.now() - timedelta(days=days * 2)).strftime("%Y%m%d")  # 여유있게
 
     records = []
-    for tk in tickers:
+    for i, tk in enumerate(tickers):
         # yfinance 티커 → 종목코드
         code = tk.replace(".KS", "").replace(".KQ", "")
         try:
@@ -113,6 +115,10 @@ def fetch_kr_investor_flow(tickers: list[str], days: int = 20) -> pd.DataFrame:
             })
         except Exception as e:
             logger.debug("수급 데이터 수집 실패 (%s): %s", tk, e)
+        # pykrx rate limit 방어: 50건마다 1초 대기
+        if (i + 1) % 50 == 0:
+            import time
+            time.sleep(1.0)
 
     if not records:
         return pd.DataFrame()

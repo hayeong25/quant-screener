@@ -176,3 +176,133 @@ class TestPortfolioRiskEndToEnd:
         buy_tickers = {o.ticker for o in orders if o.action == "BUY"}
         assert "T0" in sell_tickers  # 50% → 20%
         assert len(buy_tickers) > 0
+
+
+class TestFactorDirectionFullPipeline:
+    """direction='asc' 반전이 전체 파이프라인을 관통하는지 검증."""
+
+    def test_low_pe_low_vol_ranks_first(self):
+        """저PE + 저변동성 종목이 고PE + 고변동성보다 항상 1위."""
+        from src.factors.registry import FactorDef, CategoryDef
+
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False}, "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(name="value", weight=0.5, factors=[
+                FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+            ]),
+            CategoryDef(name="risk", weight=0.5, factors=[
+                FactorDef(name="volatility_annual", category="risk", weight=1.0, direction="asc"),
+            ]),
+        ]
+        scorer = CompositeScorer(reg)
+
+        df = pd.DataFrame({
+            "pe_ratio": np.arange(5, 105, 5, dtype=float),
+            "volatility_annual": np.linspace(0.1, 0.6, 20),
+        }, index=[f"S{i:02d}" for i in range(20)])
+
+        scored = scorer.score(df)
+        # S00: PE=5, Vol=0.1 → 최고. S19: PE=100, Vol=0.6 → 최하
+        assert scored.loc["S00", "rank"] == 1
+        assert scored.loc["S19", "rank"] == 20
+
+        # 포트폴리오 TOP 5에 S00 포함, S19 미포함
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+        portfolio = pc.equal_weight(scored)
+        assert "S00" in portfolio.index
+        assert "S19" not in portfolio.index
+        assert portfolio["weight"].sum() == pytest.approx(1.0)
+
+
+class TestNaNFactorPropagation:
+    """NaN 팩터 전파가 전체 파이프라인에서 올바르게 처리되는지 검증."""
+
+    def test_partial_nan_does_not_crash_portfolio(self):
+        """일부 팩터 NaN 종목이 포트폴리오 구성까지 정상 전파."""
+        from src.factors.registry import FactorDef, CategoryDef
+
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False}, "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(name="value", weight=0.5, factors=[
+                FactorDef(name="pe_ratio", category="value", weight=0.5, direction="asc"),
+                FactorDef(name="pb_ratio", category="value", weight=0.5, direction="asc"),
+            ]),
+            CategoryDef(name="quality", weight=0.5, factors=[
+                FactorDef(name="roe", category="quality", weight=1.0, direction="desc"),
+            ]),
+        ]
+        scorer = CompositeScorer(reg)
+
+        n = 15
+        df = pd.DataFrame({
+            "pe_ratio": np.arange(5, 5 + n, dtype=float),
+            "pb_ratio": np.arange(0.5, 0.5 + n * 0.1, 0.1),
+            "roe": np.linspace(0.25, 0.05, n),
+        }, index=[f"S{i:02d}" for i in range(n)])
+        # S02: quality 전체 NaN
+        df.loc["S02", "roe"] = np.nan
+        # S04: 일부 NaN
+        df.loc["S04", "pb_ratio"] = np.nan
+        # S14: 전체 NaN
+        df.loc["S14"] = np.nan
+
+        scored = scorer.score(df)
+        # S00은 유효한 점수
+        assert pd.notna(scored.loc["S00", "composite_score"])
+        # S02도 value 카테고리로 유효한 점수
+        assert pd.notna(scored.loc["S02", "composite_score"])
+        # S14는 전체 NaN → composite_score도 NaN
+        assert pd.isna(scored.loc["S14", "composite_score"])
+
+        # 포트폴리오: NaN 종목 제외, 합 1.0
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+        portfolio = pc.equal_weight(scored)
+        assert "S14" not in portfolio.index
+        assert portfolio["weight"].sum() == pytest.approx(1.0)
+
+
+class TestRegimeTopNMultiplier:
+    """레짐 top_n_multiplier가 포트폴리오 규모를 실제로 조절하는지 검증."""
+
+    def test_bear_regime_reduces_portfolio_size(self):
+        """하락장 top_n_multiplier=0.5 → 포트폴리오 규모 절반."""
+        from src.factors.registry import FactorDef, CategoryDef
+
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False}, "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(name="value", weight=1.0, factors=[
+                FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+            ]),
+        ]
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "pe_ratio": np.arange(5, 35, dtype=float),
+        }, index=[f"S{i:02d}" for i in range(30)])
+        scored = scorer.score(df)
+
+        from src.scoring.regime import REGIME_ADJUSTMENTS
+        bull_mult = REGIME_ADJUSTMENTS["bull"]["top_n_multiplier"]
+        bear_mult = REGIME_ADJUSTMENTS["bear"]["top_n_multiplier"]
+
+        top_n = 30
+        bull_n = max(5, int(top_n * bull_mult))
+        bear_n = max(5, int(top_n * bear_mult))
+
+        pc_bull = object.__new__(PortfolioConstructor)
+        pc_bull._top_n = bull_n
+        pc_bear = object.__new__(PortfolioConstructor)
+        pc_bear._top_n = bear_n
+
+        port_bull = pc_bull.equal_weight(scored)
+        port_bear = pc_bear.equal_weight(scored)
+
+        assert len(port_bear) < len(port_bull)
+        assert port_bull["weight"].sum() == pytest.approx(1.0)
+        assert port_bear["weight"].sum() == pytest.approx(1.0)
+        # 하락장 포트폴리오는 상승장의 부분 집합
+        assert set(port_bear.index).issubset(set(port_bull.index))

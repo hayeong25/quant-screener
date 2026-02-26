@@ -40,8 +40,8 @@ class Rebalancer:
         """
         all_tickers = current.index.union(target.index)
 
-        current_w = current["weight"].reindex(all_tickers, fill_value=0.0)
-        target_w = target["weight"].reindex(all_tickers, fill_value=0.0)
+        current_w = current["weight"].reindex(all_tickers, fill_value=0.0).fillna(0.0)
+        target_w = target["weight"].reindex(all_tickers, fill_value=0.0).fillna(0.0)
         diff = target_w - current_w
 
         orders = []
