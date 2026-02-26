@@ -1014,13 +1014,19 @@ def main():
     args = parser.parse_args()
 
     (PROJECT_ROOT / "output").mkdir(parents=True, exist_ok=True)
+    from logging.handlers import RotatingFileHandler
     logging.basicConfig(
         level=getattr(logging, args.log_level),
         format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
         datefmt="%H:%M:%S",
         handlers=[
             logging.StreamHandler(),
-            logging.FileHandler(PROJECT_ROOT / "output" / "auto_screener.log", encoding="utf-8"),
+            RotatingFileHandler(
+                PROJECT_ROOT / "output" / "auto_screener.log",
+                maxBytes=5 * 1024 * 1024,  # 5MB
+                backupCount=3,
+                encoding="utf-8",
+            ),
         ],
     )
 
