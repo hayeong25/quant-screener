@@ -41,11 +41,15 @@ class PerformanceMetrics:
         if returns.empty:
             return 0.0
         rf = risk_free if risk_free is not None else PerformanceMetrics.RISK_FREE_RATE
-        excess = returns.mean() - rf / PerformanceMetrics.TRADING_DAYS
-        downside = returns[returns < 0].std()
-        if pd.isna(downside) or abs(downside) < 1e-10:
+        daily_rf = rf / PerformanceMetrics.TRADING_DAYS
+        excess = returns.mean() - daily_rf
+        # 하방 편차: sqrt(mean(min(r - target, 0)^2))
+        downside_diff = returns - daily_rf
+        downside_diff = downside_diff.clip(upper=0)
+        downside_dev = float(np.sqrt((downside_diff ** 2).mean()))
+        if abs(downside_dev) < 1e-10:
             return 0.0
-        return float(excess / downside * np.sqrt(PerformanceMetrics.TRADING_DAYS))
+        return float(excess / downside_dev * np.sqrt(PerformanceMetrics.TRADING_DAYS))
 
     @staticmethod
     def max_drawdown(returns: pd.Series) -> float:
