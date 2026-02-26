@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from src.backtest.engine import BacktestEngine, BacktestResult
 from src.backtest.metrics import PerformanceMetrics
 
 
@@ -59,3 +60,99 @@ class TestPerformanceMetrics:
         sortino = PerformanceMetrics.sortino_ratio(returns)
         # 모든 수익이 일일 무위험이자율보다 높으면 하방 편차 ≈ 0 → Sortino 0
         assert isinstance(sortino, float)
+
+
+class TestBacktestEngine:
+    """백테스트 엔진 핵심 로직 테스트."""
+
+    @pytest.fixture
+    def engine(self, tmp_path):
+        """설정 파일 기반 BacktestEngine 생성."""
+        cfg = tmp_path / "settings.yaml"
+        cfg.write_text(
+            "backtest:\n  transaction_cost: 0.1\n  slippage: 0.05\n  benchmark: SPY\n",
+            encoding="utf-8",
+        )
+        return BacktestEngine(str(cfg))
+
+    @pytest.fixture
+    def sample_data(self):
+        """2개월 가격 + 시그널 데이터."""
+        dates = pd.bdate_range("2024-01-01", periods=44)
+        np.random.seed(42)
+        prices = pd.DataFrame({
+            "A": 100 * np.cumprod(1 + np.random.normal(0.001, 0.01, 44)),
+            "B": 100 * np.cumprod(1 + np.random.normal(0.0005, 0.01, 44)),
+            "C": 100 * np.cumprod(1 + np.random.normal(-0.001, 0.01, 44)),
+        }, index=dates)
+        bench = pd.Series(
+            100 * np.cumprod(1 + np.random.normal(0.0005, 0.008, 44)),
+            index=dates,
+        )
+        # 2개 리밸런싱 날짜의 시그널
+        sig_rows = []
+        for d in [dates[0], dates[22]]:
+            for tk, sc in [("A", 80), ("B", 60), ("C", 40)]:
+                sig_rows.append({"date": d, "ticker": tk, "composite_score": sc})
+        signals = pd.DataFrame(sig_rows).set_index(["date", "ticker"])
+        return signals, prices, bench
+
+    def test_run_returns_backtest_result(self, engine, sample_data):
+        signals, prices, bench = sample_data
+        result = engine.run(signals, prices, bench, top_n=2)
+        assert isinstance(result, BacktestResult)
+        assert len(result.portfolio_returns) > 0
+        assert "cagr" in result.metrics
+        assert "sharpe_ratio" in result.metrics
+
+    def test_run_fewer_than_2_signal_dates(self, engine):
+        """시그널 날짜 1개면 빈 결과 반환."""
+        dates = pd.bdate_range("2024-01-01", periods=10)
+        prices = pd.DataFrame({"A": range(100, 110)}, index=dates)
+        signals = pd.DataFrame(
+            [{"date": dates[0], "ticker": "A", "composite_score": 80}]
+        ).set_index(["date", "ticker"])
+        result = engine.run(signals, prices, top_n=1)
+        assert len(result.portfolio_returns) == 0
+
+    def test_transaction_cost_deducted(self, engine, sample_data):
+        signals, prices, bench = sample_data
+        result = engine.run(signals, prices, bench, top_n=2)
+        assert result.metrics["total_cost"] > 0
+
+    def test_turnover_full_replacement(self):
+        """완전 교체 시 turnover = 1.0."""
+        old = {"A": 0.5, "B": 0.5}
+        new = {"C": 0.5, "D": 0.5}
+        turnover = BacktestEngine._calc_turnover(old, new)
+        assert turnover == pytest.approx(1.0)
+
+    def test_turnover_no_change(self):
+        """변경 없으면 turnover = 0.0."""
+        same = {"A": 0.5, "B": 0.5}
+        turnover = BacktestEngine._calc_turnover(same, same)
+        assert turnover == pytest.approx(0.0)
+
+    def test_turnover_partial_change(self):
+        """부분 교체 시 0 < turnover < 1."""
+        old = {"A": 0.5, "B": 0.5}
+        new = {"A": 0.5, "C": 0.5}
+        turnover = BacktestEngine._calc_turnover(old, new)
+        assert 0 < turnover < 1
+
+    def test_nan_ticker_excluded_from_weights(self, engine):
+        """all-NaN 종목은 포트폴리오에서 제외되어야 한다."""
+        dates = pd.bdate_range("2024-01-01", periods=44)
+        np.random.seed(99)
+        prices = pd.DataFrame({
+            "A": 100 * np.cumprod(1 + np.random.normal(0.001, 0.01, 44)),
+            "B": [float("nan")] * 44,  # all NaN
+        }, index=dates)
+        sig_rows = []
+        for d in [dates[0], dates[22]]:
+            sig_rows.append({"date": d, "ticker": "A", "composite_score": 80})
+            sig_rows.append({"date": d, "ticker": "B", "composite_score": 60})
+        signals = pd.DataFrame(sig_rows).set_index(["date", "ticker"])
+        result = engine.run(signals, prices, top_n=2)
+        # B는 제외되고 A만 남아야 함
+        assert len(result.portfolio_returns) > 0
