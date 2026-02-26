@@ -43,12 +43,25 @@ class BacktestResult:
 class BacktestEngine:
     """팩터 기반 전략의 Walk-forward 백테스트."""
 
-    def __init__(self, config_path: str = "config/settings.yaml"):
+    def __init__(self, config_path: str = "config/settings.yaml", market: str = "us"):
         with open(config_path, encoding="utf-8") as f:
-            cfg = (yaml.safe_load(f) or {}).get("backtest", {})
-        self._transaction_cost = cfg.get("transaction_cost", 0.1) / 100  # 편도
-        self._slippage = cfg.get("slippage", 0.05) / 100
+            full_cfg = yaml.safe_load(f) or {}
+        cfg = full_cfg.get("backtest", {})
         self._benchmark = cfg.get("benchmark", "SPY")
+
+        # 상세 거래비용 사용 (accuracy.py와 동일 로직)
+        tc = full_cfg.get("transaction_costs", {}).get(market.lower(), {})
+        if tc:
+            commission = tc.get("commission_pct", 0)
+            tax = tc.get("tax_pct", 0) + tc.get("sec_fee_pct", 0)
+            slippage = tc.get("slippage_pct", 0)
+            fx = tc.get("fx_conversion_pct", 0)
+            self._round_trip_cost = (commission * 2 + tax + slippage * 2 + fx) / 100
+        else:
+            # fallback: 기존 backtest 섹션
+            self._round_trip_cost = (
+                cfg.get("transaction_cost", 0.1) + cfg.get("slippage", 0.05)
+            ) * 2 / 100
 
     def run(
         self,
@@ -73,9 +86,9 @@ class BacktestEngine:
             BacktestResult
         """
         logger.info(
-            "백테스트 시작: freq=%s, top_n=%d, cost=%.2f%%, slippage=%.2f%%",
+            "백테스트 시작: freq=%s, top_n=%d, round_trip_cost=%.4f%%",
             rebalance_freq, top_n,
-            self._transaction_cost * 100, self._slippage * 100,
+            self._round_trip_cost * 100,
         )
 
         # 일별 수익률
@@ -134,9 +147,9 @@ class BacktestEngine:
                 tk: 1.0 / len(top_stocks) for tk in top_stocks.index
             }
 
-            # 거래비용 계산: 회전율 × (커미션 + 슬리피지) × 2 (매수+매도)
+            # 거래비용 계산: 회전율 × 왕복 총 비용
             turnover = self._calc_turnover(prev_holdings, new_holdings)
-            round_trip_cost = turnover * (self._transaction_cost + self._slippage) * 2
+            round_trip_cost = turnover * self._round_trip_cost
 
             # 리밸런싱 ~ 다음 리밸런싱 구간의 일별 수익률
             mask = (daily_returns.index > reb_date) & (daily_returns.index <= next_date)
@@ -299,6 +312,7 @@ def run_walkforward_backtest(
     top_n: int = 30,
     lookback_months: int = 12,
     config_path: str = "config/settings.yaml",
+    market: str = "us",
 ) -> BacktestResult:
     """Walk-forward 백테스트를 end-to-end로 실행한다.
 
@@ -329,7 +343,7 @@ def run_walkforward_backtest(
         rebalance_freq, top_n, lookback_months,
     )
 
-    engine = BacktestEngine(config_path)
+    engine = BacktestEngine(config_path, market=market)
 
     # 리밸런싱 날짜 생성
     date_range = prices.index

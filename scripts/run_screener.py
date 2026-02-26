@@ -344,7 +344,6 @@ def _fill_kr_valuation(
                 break
             logger.warning("KR 밸류에이션 배치 빈 응답 — rate limit 대기 (%d분 경과)", _consecutive_empty)
             time.sleep(60)
-            ticker_objs = yf.Tickers(" ".join(batch))
 
         if _batch_skipped:
             continue
@@ -456,12 +455,8 @@ def calculate_factors(
                     factor_df.loc[ticker, "volume_momentum"] = vol_20 / vol_60
 
     # --- 퀄리티 팩터 ---
-    factor_df["roe"] = fundamentals["returnOnEquity"].apply(
-        lambda x: x * 100 if pd.notna(x) else np.nan
-    )
-    factor_df["gross_margin"] = fundamentals["grossMargins"].apply(
-        lambda x: x * 100 if pd.notna(x) else np.nan
-    )
+    factor_df["roe"] = fundamentals["returnOnEquity"] * 100
+    factor_df["gross_margin"] = fundamentals["grossMargins"] * 100
     factor_df["debt_to_equity"] = fundamentals["debtToEquity"]
 
     # ROIC = NOPAT / Invested Capital (%)
@@ -500,17 +495,13 @@ def calculate_factors(
     # ROIC fallback: 재무제표 없으면 ROA × 100 (근사치)
     _roic_na = factor_df["roic"].isna()
     if _roic_na.any():
-        _roa_fallback = fundamentals["returnOnAssets"].reindex(tickers).apply(
-            lambda x: x * 100 if pd.notna(x) else np.nan
-        )
+        _roa_fallback = fundamentals["returnOnAssets"].reindex(tickers) * 100
         factor_df.loc[_roic_na, "roic"] = _roa_fallback[_roic_na]
         logger.info("ROIC: 재무제표 %d건, ROA fallback %d건",
                      (~_roic_na).sum(), _roic_na.sum())
 
     # 영업이익률
-    factor_df["operating_margin"] = fundamentals.get("operatingMargins", pd.Series(dtype=float)).apply(
-        lambda x: x * 100 if pd.notna(x) else np.nan
-    )
+    factor_df["operating_margin"] = fundamentals.get("operatingMargins", pd.Series(dtype=float)) * 100
 
     # 이자보상배율 = EBITDA / 이자비용
     # 이자비용 0(무부채 기업)이면 높은 값(100) 부여 — 재무건전성 최상
@@ -579,12 +570,8 @@ def calculate_factors(
         _peg = fundamentals.get("pegRatio", pd.Series(dtype=float))
     factor_df["peg_ratio"] = _peg.where(_peg > 0)  # 음수(적자) NaN 처리
 
-    factor_df["revenue_growth_yoy"] = fundamentals["revenueGrowth"].apply(
-        lambda x: x * 100 if pd.notna(x) else np.nan
-    )
-    factor_df["eps_growth_yoy"] = fundamentals["earningsGrowth"].apply(
-        lambda x: x * 100 if pd.notna(x) else np.nan
-    )
+    factor_df["revenue_growth_yoy"] = fundamentals["revenueGrowth"] * 100
+    factor_df["eps_growth_yoy"] = fundamentals["earningsGrowth"] * 100
     # 3Y Revenue CAGR = (Revenue_latest / Revenue_3y_ago)^(1/n) - 1
     # 재무제표에서 직접 계산 (n = 3년 또는 2년)
     _rev_latest = pd.to_numeric(
@@ -837,7 +824,6 @@ def main() -> None:
     )
     parser.add_argument("--log-level", default="INFO",
                         choices=["DEBUG", "INFO", "WARNING", "ERROR"])
-    parser.add_argument("--top-n", type=int, default=30)
     parser.add_argument("--config-dir", default=str(PROJECT_ROOT / "config"))
     args = parser.parse_args()
 
@@ -902,7 +888,8 @@ def main() -> None:
     # ── 7. 포트폴리오 구성 ──
     constructor = PortfolioConstructor(f"{config_dir}/universe.yaml")
     portfolio = constructor.equal_weight(scored_df)
-    portfolio = constructor.apply_constraints(portfolio, max_position=0.05)
+    # max_position은 PortfolioConstructor가 universe.yaml에서 로드
+    portfolio = constructor.apply_constraints(portfolio)
 
     # ── 8. 결과 출력 ──
     elapsed = time.time() - start_time

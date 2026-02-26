@@ -26,16 +26,8 @@ logging:
   level: "INFO"                # DEBUG | INFO | WARNING | ERROR
   file: "logs/screener.log"
 
+# [미사용] 거래비용은 아래 transaction_costs 섹션 사용 — 이 섹션은 벤치마크만 참조
 backtest:
-  # 백테스트 기간 (년)
-  lookback_years: 10
-
-  # 거래 비용 (편도, %)
-  transaction_cost: 0.1
-
-  # 슬리피지 (%)
-  slippage: 0.05
-
   # 벤치마크
   benchmark: "SPY"
 
