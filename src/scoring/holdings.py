@@ -243,8 +243,8 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
         elif bb_upper > 0 and current >= bb_upper:
             score -= 1
 
-        # 3개월 고점 대비 하락폭
-        high_3m = float(ts.max())
+        # 3개월 고점 대비 하락폭 (ts가 3개월 이상이면 최근 63거래일만 사용)
+        high_3m = float(ts.iloc[-63:].max())
         from_high = (current / high_3m - 1) * 100 if abs(high_3m) > 1e-10 else 0.0
         if from_high < -25:
             score -= 2
