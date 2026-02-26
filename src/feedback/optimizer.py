@@ -108,7 +108,11 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         logger.info("적중률 데이터 없음 — 최적화 건너뜀")
         return
 
-    accuracy = pd.read_csv(accuracy_path)
+    try:
+        accuracy = pd.read_csv(accuracy_path, on_bad_lines="skip")
+    except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
+        logger.error("적중률 CSV 손상 — 최적화 건너뜀: %s", e)
+        return
     if accuracy.empty:
         return
 

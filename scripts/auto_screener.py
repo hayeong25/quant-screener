@@ -683,6 +683,20 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         return
     close = _raw["Close"]
     volume = _raw["Volume"]
+
+    # all-NaN 종목 제거 (상장폐지/데이터 부재)
+    _all_nan = close.isna().all()
+    if _all_nan.any():
+        bad = _all_nan[_all_nan].index.tolist()
+        logger.warning("가격 데이터 전체 NaN 종목 %d개 제거: %s", len(bad), bad[:10])
+        close = close.drop(columns=bad)
+        volume = volume.drop(columns=bad)
+        tickers = [t for t in tickers if t not in bad]
+
+    if close.empty:
+        logger.error("유효한 가격 데이터 0종목 — 파이프라인 중단")
+        return
+
     logger.info("가격 데이터: %d일 × %d종목", *close.shape)
 
     # 벤치마크: US → SPY, KR → ^KS11 (KOSPI)

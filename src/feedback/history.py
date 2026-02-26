@@ -122,6 +122,9 @@ def save_recommendations(
             holdings = (yaml.safe_load(f) or {}).get(_holdings_key, [])
 
         for h in holdings:
+            if "ticker" not in h:
+                logger.warning("보유종목 설정에 ticker 누락: %s", h)
+                continue
             ticker = h["ticker"]
 
             # TOP 30에 이미 포함된 종목은 중복 저장하지 않음
@@ -179,7 +182,13 @@ def save_recommendations(
     # 중복 방지: (date, ticker, source) 기존 존재 시 스킵
     try:
         if history_path.exists():
-            existing = pd.read_csv(history_path)
+            try:
+                existing = pd.read_csv(history_path, on_bad_lines="skip")
+            except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
+                logger.warning("추천 이력 CSV 손상 — 새 파일로 저장: %s", e)
+                new_df.to_csv(history_path, index=False)
+                logger.info("추천 이력 저장 (복구): %d건 (%s)", len(new_df), date)
+                return
             # 스키마 마이그레이션: 기존 CSV에 buy_style 컬럼 없으면 추가
             if not existing.empty and "buy_style" not in existing.columns:
                 existing["buy_style"] = ""

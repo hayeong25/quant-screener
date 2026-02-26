@@ -63,14 +63,22 @@ def evaluate_accuracy(
         logger.info("추천 이력 없음 — 적중률 평가 건너뜀")
         return
 
-    history = pd.read_csv(history_path)
+    try:
+        history = pd.read_csv(history_path, on_bad_lines="skip")
+    except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
+        logger.error("추천 이력 CSV 손상 — 적중률 평가 건너뜀: %s", e)
+        return
     if history.empty:
         return
 
     # 기존 평가 결과 로드 (중복 방지)
     evaluated = set()
     if accuracy_path.exists():
-        existing = pd.read_csv(accuracy_path)
+        try:
+            existing = pd.read_csv(accuracy_path, on_bad_lines="skip")
+        except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
+            logger.warning("적중률 CSV 손상 — 초기화 후 재평가: %s", e)
+            existing = pd.DataFrame()
         if not existing.empty:
             evaluated = set(
                 zip(existing["rec_date"], existing["ticker"], existing["horizon_days"])
