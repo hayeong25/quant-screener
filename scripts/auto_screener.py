@@ -817,8 +817,8 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     except Exception as e:
         logger.warning("추세 분석 오류 (기본값 사용): %s", e)
         trend = pd.DataFrame(
-            {"r_squared": 0.0, "trend_return": 0.0, "smoothness": 1.0,
-             "pos_months": 0, "above_ma200": False, "golden_cross": False},
+            {"r_squared": 0.5, "trend_return": 0.0, "smoothness": 10.0,
+             "pos_months": 6, "above_ma200": False, "golden_cross": False},
             index=close.columns,
         )
 

@@ -2,6 +2,7 @@
 # Quant Screener 전역 설정
 # =============================================================================
 
+# [미사용] 향후 확장용 — 현재 코드에서 읽지 않음
 database:
   path: "data/quant_screener.duckdb"
 
@@ -15,15 +16,11 @@ api:
   # 최대 재시도 횟수
   max_retries: 3
 
+# [미사용] 참고용 — 실제 스케줄은 Windows Task Scheduler (register_tasks.py)
 schedule:
-  # 데이터 갱신 주기
-  data_refresh: "daily"        # daily | weekly
-
-  # 스크리닝 실행 주기
-  screening: "weekly"          # daily | weekly | monthly
-
-  # 리밸런싱 주기
-  rebalancing: "monthly"       # weekly | monthly | quarterly
+  data_refresh: "daily"
+  screening: "weekly"
+  rebalancing: "monthly"
 
 logging:
   level: "INFO"                # DEBUG | INFO | WARNING | ERROR
