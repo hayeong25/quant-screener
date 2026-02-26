@@ -280,8 +280,6 @@ def assess_holding(
     if pnl_pct <= -5.0:
         if score >= 1:
             return "추가 매수 보류", "손절 검토", "-"
-        elif score >= -1:
-            return "추가 매수 비추", "손절 검토", "-"
         elif score >= -3:
             return "추가 매수 비추", "손절 검토", "-"
         return "추가 매수 비추", "손절 권장", "-"

@@ -181,6 +181,25 @@ class TestHoldingsScoring:
             f"Should not recommend buying at -30% loss, got: {buy_rec}"
         )
 
+    def test_stop_loss_veto_no_buy(self):
+        """-5% 손절 기준 도달 시 추가 매수를 추천하면 안 된다."""
+        ts = self._make_ts(100, 100)
+        # 강한 펀더멘탈이라도 -5% 이하면 매수 veto
+        fund = {"returnOnEquity": 0.25, "profitMargins": 0.20}
+        rec, action, qty = assess_holding(ts, -5.0, fund)
+        assert rec != "적극 추가 매수", f"At -5% loss, got: {rec}"
+        assert rec != "추가 매수 괜찮음", f"At -5% loss, got: {rec}"
+        assert qty == "-", f"At -5% loss, qty should be '-', got: {qty}"
+        assert "손절" in action, f"At -5% loss, action should mention 손절, got: {action}"
+
+    def test_above_stop_loss_allows_buy(self):
+        """-4.9% 손실은 손절 기준 미달이므로 매수 가능."""
+        ts = self._make_ts(100, 100)
+        fund = {"returnOnEquity": 0.25, "profitMargins": 0.20}
+        rec, _, _ = assess_holding(ts, -4.9, fund)
+        # -4.9%는 손절 미달이므로 veto 안 됨, 결과는 score에 따라 다름
+        assert "손절 권장" not in rec  # 매수 비추가 아닌 이상
+
     def test_high_3m_uses_recent_window(self):
         """3개월 고점은 최근 63거래일 기준이어야 한다 (전체 기간이 아님)."""
         # 200일 시리즈: 처음 100일 200→150, 이후 100일 100→110
