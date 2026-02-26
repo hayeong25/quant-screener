@@ -32,7 +32,9 @@ class GrowthFactors:
             end_value: 종료 시점 값
             years: 기간 (년)
         """
-        ratio = end_value / start_value.replace(0, float("nan"))
-        # 음수 비율은 CAGR 계산 불가
+        # 시작값이 양수인 경우만 의미 있는 CAGR 계산 가능
+        safe_start = start_value.where(start_value > 0, float("nan"))
+        ratio = end_value / safe_start
+        # 종료값도 음수이면 CAGR 무의미
         ratio = ratio.where(ratio > 0, float("nan"))
         return (np.power(ratio, 1 / years) - 1) * 100
