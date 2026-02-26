@@ -83,6 +83,22 @@ class TestComputeSellSignals:
         assert not has_profit_msg, f"Should not say '수익 미미' for -30% loss"
 
 
+    def test_exact_stop_loss_boundary(self):
+        """정확히 -5.0% 손실에서 손절 기준 도달 시그널이 발생해야."""
+        ts = pd.Series(np.linspace(100, 95, 60))  # 100→95 = -5%
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        # PnL = (95/100-1)*100 = -5.0%
+        assert result.urgency >= 5, f"At exactly -5%, urgency should >= 5, got {result.urgency}"
+        assert result.action == "전량 매도", f"At exactly -5%, action should be 전량 매도, got {result.action}"
+
+    def test_just_above_stop_loss(self):
+        """손절 기준 미달(-4.9%)에서는 손절 시그널이 발생하면 안 된다."""
+        ts = pd.Series(np.linspace(100, 95.1, 60))  # ~-4.9%
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        has_stop_loss = any("손절 기준" in r for r in result.reasons)
+        assert not has_stop_loss, f"At -4.9%, stop loss should not trigger: {result.reasons}"
+
+
 class TestSellUrgencyLabel:
     def test_labels(self):
         assert sell_urgency_label(0) == "안전"
