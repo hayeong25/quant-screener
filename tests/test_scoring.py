@@ -172,6 +172,28 @@ class TestRSITransform:
         assert result.loc["E", "composite_score"] < result.loc["A", "composite_score"]
 
 
+    def test_rsi_boundary_values(self, rsi_registry):
+        """RSI 경계값(0, 50, 70, 100)이 올바르게 변환되는지."""
+        scorer = CompositeScorer(rsi_registry)
+        df = pd.DataFrame({"rsi_14": [0, 50, 50.01, 69.99, 70, 100]},
+                          index=["A", "B", "C", "D", "E", "F"])
+        result = scorer.score(df)
+        # RSI=50: 중립, 보너스 없음 (mid 범위 밖)
+        # RSI=50.01: 아주 약간 보너스
+        assert result.loc["C", "composite_score"] >= result.loc["B", "composite_score"]
+        # RSI=70: 과매수 경계 → 50으로 매핑
+        # RSI=100: 극단 과매수 → 5로 매핑
+        assert result.loc["E", "composite_score"] > result.loc["F", "composite_score"]
+        # RSI=0: 최하위
+        assert result.loc["A", "rank"] >= 5  # 0은 거의 최하위
+
+    def test_rsi_flat_series_returns_50(self):
+        """완전 횡보 시 RSI=50 반환."""
+        from src.scoring.timing import compute_rsi
+        ts = pd.Series([100.0] * 30)
+        assert compute_rsi(ts) == 50.0
+
+
 class TestHoldingsScoring:
     """보유종목 평가 회귀 테스트."""
 

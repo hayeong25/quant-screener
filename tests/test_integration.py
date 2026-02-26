@@ -1,5 +1,7 @@
 """통합 테스트 — 모듈 간 데이터 흐름 검증."""
 
+import json
+import os
 import numpy as np
 import pandas as pd
 import pytest
@@ -306,3 +308,62 @@ class TestRegimeTopNMultiplier:
         assert port_bear["weight"].sum() == pytest.approx(1.0)
         # 하락장 포트폴리오는 상승장의 부분 집합
         assert set(port_bear.index).issubset(set(port_bull.index))
+
+
+class TestPipelineLock:
+    """_PipelineLock 동작 검증."""
+
+    def test_acquire_and_release(self, tmp_path):
+        """정상 획득/해제."""
+        from scripts.auto_screener import _PipelineLock
+        lock = _PipelineLock(tmp_path, "US")
+        assert lock.acquire() is True
+        lock_file = tmp_path / ".pipeline_US.lock"
+        assert lock_file.exists()
+        lock.release()
+        assert not lock_file.exists()
+
+    def test_stale_lock_dead_pid(self, tmp_path):
+        """죽은 PID의 stale lock은 무시되어야."""
+        lock_file = tmp_path / ".pipeline_US.lock"
+        from datetime import datetime
+        lock_file.write_text(json.dumps({
+            "pid": 999999999,  # 존재하지 않는 PID
+            "started": datetime.now().isoformat(),
+        }))
+        from scripts.auto_screener import _PipelineLock
+        lock = _PipelineLock(tmp_path, "US")
+        assert lock.acquire() is True
+        lock.release()
+
+    def test_corrupted_lock_handled(self, tmp_path):
+        """손상된 lock 파일도 정상 획득 가능."""
+        lock_file = tmp_path / ".pipeline_US.lock"
+        lock_file.write_text("NOT_JSON{{{")
+        from scripts.auto_screener import _PipelineLock
+        lock = _PipelineLock(tmp_path, "US")
+        assert lock.acquire() is True
+        lock.release()
+
+    def test_context_manager(self, tmp_path):
+        """with 구문에서 acquire 후 자동 해제."""
+        from scripts.auto_screener import _PipelineLock
+        lock = _PipelineLock(tmp_path, "KR")
+        with lock:
+            lock.acquire()
+            assert (tmp_path / ".pipeline_KR.lock").exists()
+        assert not (tmp_path / ".pipeline_KR.lock").exists()
+
+    def test_24h_stale_override(self, tmp_path):
+        """24시간 초과 lock은 현재 PID여도 stale 처리."""
+        lock_file = tmp_path / ".pipeline_US.lock"
+        from datetime import datetime, timedelta
+        old_time = (datetime.now() - timedelta(hours=25)).isoformat()
+        lock_file.write_text(json.dumps({
+            "pid": os.getpid(),  # 현재 프로세스 PID (살아있음)
+            "started": old_time,
+        }))
+        from scripts.auto_screener import _PipelineLock
+        lock = _PipelineLock(tmp_path, "US")
+        assert lock.acquire() is True
+        lock.release()

@@ -37,6 +37,18 @@ CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 MAX_MSG_LEN = 4096  # 텔레그램 메시지 최대 길이
 
 
+def send_error_alert(market: str, error_msg: str) -> bool:
+    """파이프라인 실패 시 에러 알림을 전송한다."""
+    if not BOT_TOKEN or not CHAT_ID:
+        return False
+    text = (
+        f"⚠️ <b>[{market}] 파이프라인 오류</b>\n\n"
+        f"<code>{html_mod.escape(str(error_msg)[:500])}</code>\n\n"
+        f"수동 확인이 필요합니다."
+    )
+    return _send_message(text)
+
+
 def _send_message(text: str, parse_mode: str = "HTML", _retries: int = 3) -> bool:
     """텔레그램 메시지를 전송한다 (429/5xx 시 재시도)."""
     if not BOT_TOKEN or not CHAT_ID:
@@ -440,7 +452,7 @@ def send_screening_alert(market: str = "US") -> bool:
             # 투자 스타일 분류
             _fs = {}
             for _fk in ("score_quality", "score_value", "score_momentum", "score_growth", "score_risk"):
-                if _fk in row.index:
+                if _fk in row.index and pd.notna(row[_fk]):
                     _fs[_fk] = float(row[_fk])
             style, _ = classify_buy_style(ts, _fs)
             style_tag = f"[{html_mod.escape(style)}]" if style and style != "판단 불가" else ""

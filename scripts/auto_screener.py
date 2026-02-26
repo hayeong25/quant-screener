@@ -707,9 +707,19 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         logger.error("유니버스 0종목 — 파이프라인 중단 (데이터 소스 미준비 가능)")
         return
     logger.info("가격 데이터 다운로드 (%d종목)...", len(tickers))
-    _raw = yf.download(tickers, period="2y", auto_adjust=True, progress=False)
+    _raw = pd.DataFrame()
+    for _dl_attempt in range(3):
+        try:
+            _raw = yf.download(tickers, period="2y", auto_adjust=True, progress=False)
+            if not _raw.empty:
+                break
+        except Exception as e:
+            logger.warning("가격 다운로드 시도 %d/3 실패: %s", _dl_attempt + 1, e)
+        if _dl_attempt < 2:
+            logger.info("30초 후 재시도...")
+            time.sleep(30)
     if _raw.empty:
-        logger.error("가격 데이터 다운로드 실패 (빈 DataFrame)")
+        logger.error("가격 데이터 다운로드 실패 (3회 시도)")
         return
     close = _raw["Close"]
     volume = _raw["Volume"]
@@ -877,6 +887,17 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         logger.warning("기존 결과 보호를 위해 파일 저장을 건너뜁니다.")
         return
 
+    # 결과 품질 검증
+    if "composite_score" in screening.columns:
+        _score_std = screening["composite_score"].std()
+        if pd.notna(_score_std) and _score_std < 1e-6:
+            logger.error("⚠️ 모든 종목 동일 점수 (std=%.2e) — degenerate scoring 감지. 저장 건너뜀.", _score_std)
+            return
+    if "weight" in portfolio.columns:
+        _wsum = portfolio["weight"].sum()
+        if abs(_wsum - 1.0) > 0.05:
+            logger.warning("⚠️ 포트폴리오 비중 합 %.4f ≠ 1.0 — 보정 필요", _wsum)
+
     try:
         screening.to_csv(output_dir / f"screening_{suffix}.csv", encoding="utf-8-sig")
         portfolio.to_csv(output_dir / f"portfolio_{suffix}.csv", encoding="utf-8-sig")
@@ -961,6 +982,11 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
             run_pipeline(config_dir, top_n=top_n, market=market)
         except Exception as e:
             logger.error("파이프라인 실행 중 오류: %s", e, exc_info=True)
+            try:
+                from src.notification.telegram import send_error_alert
+                send_error_alert(market, str(e))
+            except Exception:
+                pass
 
         next_run = datetime.now() + timedelta(hours=interval_hours)
         logger.info("다음 실행: %s", next_run.strftime("%Y-%m-%d %H:%M"))
@@ -998,6 +1024,11 @@ def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
                 fail_count += 1
                 logger.error("KR 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
                              run_count, fail_count, e, exc_info=True)
+                try:
+                    from src.notification.telegram import send_error_alert
+                    send_error_alert("KR", str(e))
+                except Exception:
+                    pass
             _remaining = 3600 - (time.time() - _start)
             if _remaining > 0:
                 logger.info("다음 실행: %.0f초 후", _remaining)
@@ -1041,6 +1072,11 @@ def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
                 fail_count += 1
                 logger.error("US 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
                              run_count, fail_count, e, exc_info=True)
+                try:
+                    from src.notification.telegram import send_error_alert
+                    send_error_alert("US", str(e))
+                except Exception:
+                    pass
             _remaining = 3600 - (time.time() - _start)
             if _remaining > 0:
                 logger.info("다음 실행: %.0f초 후", _remaining)
