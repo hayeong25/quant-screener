@@ -64,7 +64,7 @@ def evaluate_accuracy(
         return
 
     try:
-        history = pd.read_csv(history_path, on_bad_lines="skip")
+        history = pd.read_csv(history_path, on_bad_lines="skip", encoding="utf-8-sig")
     except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
         logger.error("추천 이력 CSV 손상 — 적중률 평가 건너뜀: %s", e)
         return
@@ -75,7 +75,7 @@ def evaluate_accuracy(
     evaluated = set()
     if accuracy_path.exists():
         try:
-            existing = pd.read_csv(accuracy_path, on_bad_lines="skip")
+            existing = pd.read_csv(accuracy_path, on_bad_lines="skip", encoding="utf-8-sig")
         except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
             logger.warning("적중률 CSV 손상 — 초기화 후 재평가: %s", e)
             existing = pd.DataFrame()
@@ -188,9 +188,9 @@ def evaluate_accuracy(
 
     try:
         if accuracy_path.exists():
-            new_df.to_csv(accuracy_path, mode="a", header=False, index=False)
+            new_df.to_csv(accuracy_path, mode="a", header=False, index=False, encoding="utf-8-sig")
         else:
-            new_df.to_csv(accuracy_path, index=False)
+            new_df.to_csv(accuracy_path, index=False, encoding="utf-8-sig")
         logger.info("적중률 평가 완료: %d건 추가", len(new_rows))
     except OSError as e:
         logger.error("적중률 평가 저장 실패: %s", e)

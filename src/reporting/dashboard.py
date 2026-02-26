@@ -75,9 +75,9 @@ def load_data(market: str = "US") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFr
         tag = latest
 
     try:
-        screening = pd.read_csv(output / f"screening_{tag}.csv", index_col=0)
-        factors = pd.read_csv(output / f"factors_{tag}.csv", index_col=0)
-        portfolio = pd.read_csv(output / f"portfolio_{tag}.csv", index_col=0)
+        screening = pd.read_csv(output / f"screening_{tag}.csv", index_col=0, encoding="utf-8-sig")
+        factors = pd.read_csv(output / f"factors_{tag}.csv", index_col=0, encoding="utf-8-sig")
+        portfolio = pd.read_csv(output / f"portfolio_{tag}.csv", index_col=0, encoding="utf-8-sig")
     except (FileNotFoundError, pd.errors.ParserError) as e:
         st.error(f"스크리닝 결과 로드 실패: {e}. 파이프라인을 다시 실행하세요.")
         st.stop()
@@ -882,7 +882,7 @@ def _render_accuracy_cards(acc_data: pd.DataFrame, horizons: list[int]) -> bool:
 
 
 if _accuracy_path.exists():
-    _acc_df = pd.read_csv(_accuracy_path)
+    _acc_df = pd.read_csv(_accuracy_path, encoding="utf-8-sig")
     if not _acc_df.empty:
         _acc_top30 = _acc_df[_acc_df["source"] == "top30"]
         # 강력 매수: 텔레그램 알림 대상 = composite_score >= 65 (상승 가능성 매우 높음)
@@ -937,7 +937,7 @@ if _accuracy_path.exists():
     else:
         st.info("적중률 데이터 축적 중...")
 elif _history_path.exists():
-    _hist_df = pd.read_csv(_history_path)
+    _hist_df = pd.read_csv(_history_path, encoding="utf-8-sig")
     _days = _hist_df["date"].nunique() if not _hist_df.empty else 0
     st.info(f"데이터 축적 중 ({_days}일 / 최소 1일 후 첫 적중률 표시)")
 else:
@@ -1083,7 +1083,7 @@ if _bt_files:
     # 누적 수익률 차트
     _cum_files = sorted(_bt_metrics_path.glob("cumulative_*.csv"), reverse=True)
     if _cum_files:
-        _cum_df = pd.read_csv(_cum_files[0], index_col=0, parse_dates=True)
+        _cum_df = pd.read_csv(_cum_files[0], index_col=0, parse_dates=True, encoding="utf-8-sig")
         if not _cum_df.empty:
             st.line_chart(_cum_df, width="stretch")
             st.caption("파란선: 포트폴리오, 빨간선: 벤치마크 (SPY)")

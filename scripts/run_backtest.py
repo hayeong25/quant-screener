@@ -111,16 +111,16 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
     today = pd.Timestamp.now().strftime("%Y%m%d")
 
-    result.portfolio_returns.to_csv(output_dir / f"returns_{today}.csv")
-    result.period_returns.to_csv(output_dir / f"periods_{today}.csv", index=False)
-    result.trades.to_csv(output_dir / f"trades_{today}.csv", index=False)
+    result.portfolio_returns.to_csv(output_dir / f"returns_{today}.csv", encoding="utf-8-sig")
+    result.period_returns.to_csv(output_dir / f"periods_{today}.csv", index=False, encoding="utf-8-sig")
+    result.trades.to_csv(output_dir / f"trades_{today}.csv", index=False, encoding="utf-8-sig")
 
     # 누적 수익률 저장
     cum_df = pd.DataFrame({
         "portfolio": result.cumulative_portfolio,
         "benchmark": result.cumulative_benchmark,
     })
-    cum_df.to_csv(output_dir / f"cumulative_{today}.csv")
+    cum_df.to_csv(output_dir / f"cumulative_{today}.csv", encoding="utf-8-sig")
 
     # 메트릭 저장
     import json

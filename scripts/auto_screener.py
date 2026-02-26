@@ -835,10 +835,10 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         return
 
     try:
-        screening.to_csv(output_dir / f"screening_{suffix}.csv")
-        portfolio.to_csv(output_dir / f"portfolio_{suffix}.csv")
-        factor_df.to_csv(output_dir / f"factors_{suffix}.csv")
-        trend.to_csv(output_dir / f"trend_analysis_{suffix}.csv")
+        screening.to_csv(output_dir / f"screening_{suffix}.csv", encoding="utf-8-sig")
+        portfolio.to_csv(output_dir / f"portfolio_{suffix}.csv", encoding="utf-8-sig")
+        factor_df.to_csv(output_dir / f"factors_{suffix}.csv", encoding="utf-8-sig")
+        trend.to_csv(output_dir / f"trend_analysis_{suffix}.csv", encoding="utf-8-sig")
     except OSError as e:
         logger.error("CSV 저장 실패: %s — 파이프라인 중단", e)
         raise

@@ -385,7 +385,7 @@ def send_screening_alert(market: str = "US") -> bool:
         logger.warning("%s 스크리닝 결과 없음", market)
         return False
 
-    screening = pd.read_csv(csvs[-1], index_col=0)
+    screening = pd.read_csv(csvs[-1], index_col=0, encoding="utf-8-sig")
 
     # 기업명 매핑
     if market == "KR":
@@ -393,7 +393,7 @@ def send_screening_alert(market: str = "US") -> bool:
         factor_csvs = sorted(output_dir.glob(f"factors_{market}_*.csv"))
         kr_names = {}
         if factor_csvs:
-            factors = pd.read_csv(factor_csvs[-1], index_col=0)
+            factors = pd.read_csv(factor_csvs[-1], index_col=0, encoding="utf-8-sig")
             if "company_name" in factors.columns:
                 kr_names = factors["company_name"].to_dict()
     else:

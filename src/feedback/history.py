@@ -183,16 +183,16 @@ def save_recommendations(
     try:
         if history_path.exists():
             try:
-                existing = pd.read_csv(history_path, on_bad_lines="skip")
+                existing = pd.read_csv(history_path, on_bad_lines="skip", encoding="utf-8-sig")
             except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
                 logger.warning("추천 이력 CSV 손상 — 새 파일로 저장: %s", e)
-                new_df.to_csv(history_path, index=False)
+                new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
                 logger.info("추천 이력 저장 (복구): %d건 (%s)", len(new_df), date)
                 return
             # 스키마 마이그레이션: 기존 CSV에 buy_style 컬럼 없으면 추가
             if not existing.empty and "buy_style" not in existing.columns:
                 existing["buy_style"] = ""
-                existing.to_csv(history_path, index=False)
+                existing.to_csv(history_path, index=False, encoding="utf-8-sig")
                 logger.info("추천 이력 CSV 마이그레이션: buy_style 컬럼 추가")
             if not existing.empty and all(c in existing.columns for c in ("date", "ticker", "source")):
                 existing_keys = set(
@@ -207,9 +207,9 @@ def save_recommendations(
             if new_df.empty:
                 logger.info("추천 이력: 중복 — 새 기록 없음 (%s)", date)
                 return
-            new_df.to_csv(history_path, mode="a", header=False, index=False)
+            new_df.to_csv(history_path, mode="a", header=False, index=False, encoding="utf-8-sig")
         else:
-            new_df.to_csv(history_path, index=False)
+            new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
 
         logger.info("추천 이력 저장: %d건 (%s)", len(new_df), date)
     except OSError as e:
