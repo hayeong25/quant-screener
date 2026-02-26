@@ -24,7 +24,7 @@ with open(ROOT / "config/my_holdings.yaml", encoding="utf-8") as f:
     holdings = (yaml.safe_load(f) or {}).get("holdings", [])
 
 fx = yf.download("KRW=X", period="5d", progress=False)["Close"]
-fx_rate = float(fx.iloc[-1]) if len(fx) > 0 else 1450
+fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else 1450
 
 tickers = [h["ticker"] for h in holdings]
 if not tickers:
@@ -258,14 +258,21 @@ print("  전체 보유 종목 요약")
 print("=" * 95)
 print()
 
-total_cost = sum(h["cost_krw"] for h in holdings)
+total_cost = 0
 total_val = 0
+_missing_tickers = []
 for h in holdings:
     tk = h["ticker"]
     if tk in prices_5y.columns:
         c = prices_5y[tk].dropna()
         if len(c) > 0:
+            total_cost += h["cost_krw"]
             total_val += c.iloc[-1] * fx_rate * h["shares"]
+            continue
+    # 가격 데이터 없는 종목은 PnL 계산에서 제외
+    _missing_tickers.append(tk)
+if _missing_tickers:
+    print(f"  ※ 가격 데이터 없는 종목 제외: {', '.join(_missing_tickers)}")
 total_pnl = total_val - total_cost
 total_pct = (total_pnl / total_cost * 100) if total_cost > 0 else 0
 

@@ -189,6 +189,12 @@ def save_recommendations(
                 new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
                 logger.info("추천 이력 저장 (복구): %d건 (%s)", len(new_df), date)
                 return
+            # 필수 컬럼 없으면 손상된 파일로 간주
+            if not all(c in existing.columns for c in ("date", "ticker", "source")):
+                logger.warning("추천 이력 CSV 컬럼 손상 — 새 파일로 저장")
+                new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
+                logger.info("추천 이력 저장 (복구): %d건 (%s)", len(new_df), date)
+                return
             # 스키마 마이그레이션: 기존 CSV에 buy_style 컬럼 없으면 추가
             if not existing.empty and "buy_style" not in existing.columns:
                 existing["buy_style"] = ""

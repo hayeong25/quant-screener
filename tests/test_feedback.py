@@ -1,10 +1,11 @@
-"""피드백 모듈 (적중률, 가중치 최적화) 테스트."""
+"""피드백 모듈 (적중률, 가중치 최적화, 추천 이력) 테스트."""
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from src.feedback.accuracy import _load_transaction_costs, evaluate_accuracy, HORIZONS
+from src.feedback.history import save_recommendations, HISTORY_COLS
 
 
 class TestLoadTransactionCosts:
@@ -170,3 +171,120 @@ class TestOptimizerHelpers:
         # max(0.3 - 0.001, 0.01) = 0.299 → total > 0 → not fallback
         # but result should still sum to 1.0
         assert sum(result.values()) == pytest.approx(1.0, abs=1e-8)
+
+
+class TestSaveRecommendations:
+    """추천 이력 저장 (history.py) 테스트."""
+
+    @pytest.fixture
+    def setup(self, tmp_path):
+        """테스트용 데이터 구성."""
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        (output_dir / "feedback").mkdir()
+
+        # config/my_holdings.yaml 생성
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        (config_dir / "my_holdings.yaml").write_text(
+            "holdings:\n  - ticker: MSFT\n    shares: 10\n    cost_krw: 5000000\n",
+            encoding="utf-8",
+        )
+
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        prices = pd.DataFrame(
+            {"AAPL": np.linspace(150, 170, 60), "MSFT": np.linspace(300, 340, 60)},
+            index=dates,
+        )
+        screening = pd.DataFrame(
+            {"composite_score": [85.0], "rank": [1],
+             "score_risk": [70.0], "score_quality": [80.0],
+             "score_value": [75.0], "score_momentum": [60.0], "score_growth": [65.0]},
+            index=["AAPL"],
+        )
+        factors = pd.DataFrame(
+            {"sector": ["Technology"], "composite_score": [85.0]},
+            index=["AAPL"],
+        )
+        trend = pd.DataFrame(
+            {"r_squared": [0.8], "trend_return": [0.05], "smoothness": [5.0],
+             "pos_months": [8], "above_ma200": [True], "golden_cross": [False]},
+            index=["AAPL"],
+        )
+        spy = pd.Series(np.linspace(450, 470, 60), index=dates)
+        sector_outlook = {"Technology": 1.05}
+
+        return {
+            "screening": screening, "factors": factors, "trend": trend,
+            "sector_outlook": sector_outlook, "prices": prices, "spy": spy,
+            "output_dir": output_dir, "date": "20240301",
+        }
+
+    def test_creates_new_history(self, setup):
+        """최초 실행 시 CSV 생성."""
+        save_recommendations(**setup)
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        assert path.exists()
+        df = pd.read_csv(path, encoding="utf-8-sig")
+        assert len(df) > 0
+        assert "AAPL" in df["ticker"].values
+
+    def test_dedup_same_date(self, setup):
+        """동일 날짜 중복 실행 시 중복 저장 방지."""
+        save_recommendations(**setup)
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        count1 = len(pd.read_csv(path, encoding="utf-8-sig"))
+
+        save_recommendations(**setup)
+        count2 = len(pd.read_csv(path, encoding="utf-8-sig"))
+        assert count2 == count1
+
+    def test_appends_different_date(self, setup):
+        """다른 날짜면 append."""
+        save_recommendations(**setup)
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        count1 = len(pd.read_csv(path, encoding="utf-8-sig"))
+
+        setup["date"] = "20240302"
+        save_recommendations(**setup)
+        count2 = len(pd.read_csv(path, encoding="utf-8-sig"))
+        assert count2 > count1
+
+    def test_holdings_included(self, setup):
+        """보유 종목(MSFT)이 source=holding으로 저장."""
+        save_recommendations(**setup)
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        df = pd.read_csv(path, encoding="utf-8-sig")
+        holding_rows = df[df["source"] == "holding"]
+        assert len(holding_rows) > 0
+        assert "MSFT" in holding_rows["ticker"].values
+
+    def test_corrupted_csv_recovery(self, setup):
+        """손상된 CSV 발견 시 새 파일로 저장."""
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        path.write_text("corrupted\x00\x01binary\n", encoding="utf-8-sig")
+
+        save_recommendations(**setup)
+        df = pd.read_csv(path, encoding="utf-8-sig")
+        assert len(df) > 0
+        for col in ("date", "ticker", "source"):
+            assert col in df.columns
+
+    def test_all_columns_present(self, setup):
+        """HISTORY_COLS의 모든 컬럼이 CSV에 존재."""
+        save_recommendations(**setup)
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        df = pd.read_csv(path, encoding="utf-8-sig")
+        for col in HISTORY_COLS:
+            assert col in df.columns, f"Missing column: {col}"
+
+    def test_empty_screening(self, setup):
+        """빈 screening → 보유 종목만 저장."""
+        setup["screening"] = pd.DataFrame(
+            columns=["composite_score", "rank", "score_risk", "score_quality",
+                     "score_value", "score_momentum", "score_growth"]
+        )
+        save_recommendations(**setup)
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        df = pd.read_csv(path, encoding="utf-8-sig")
+        assert all(df["source"] == "holding")
