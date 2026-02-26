@@ -443,7 +443,7 @@ def send_screening_alert(market: str = "US") -> bool:
                 if _fk in row.index:
                     _fs[_fk] = float(row[_fk])
             style, _ = classify_buy_style(ts, _fs)
-            style_tag = f"[{style}]" if style and style != "판단 불가" else ""
+            style_tag = f"[{html_mod.escape(style)}]" if style and style != "판단 불가" else ""
 
             display_name = f"{html_mod.escape(name)} {style_tag}" if style_tag else html_mod.escape(name)
             if timing == "지금 매수":

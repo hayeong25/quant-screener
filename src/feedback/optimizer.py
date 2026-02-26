@@ -156,7 +156,10 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         except (json.JSONDecodeError, OSError) as e:
             logger.warning("가중치 파일 손상, 재생성 예정: %s", e)
             existing = {}
-        last_opt = existing.get("current_weights", {}).get("effective_date", "")
+        last_opt = (
+            existing.get("current_weights", {}).get("effective_date", "")
+            or existing.get("last_attempted_date", "")
+        )
         if last_opt:
             try:
                 days_since = (datetime.now() - datetime.strptime(last_opt, "%Y-%m-%d")).days
@@ -289,7 +292,11 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     new_cat_weights = _clamp_weights(new_cat_weights, baseline_cat, MAX_WEIGHT_CHANGE)
 
     # 검증: validate에서 개선되었는지 확인
-    _val_data = windowed_validate if windowed_validate else windowed_train
+    if not windowed_validate:
+        logger.info("검증 데이터 부족 — 과적합 방지를 위해 기존 가중치 유지")
+        _save_log(weights_path, baseline, new_cat_weights, 0.0, len(window_data), accepted=False)
+        return
+    _val_data = windowed_validate
     old_val_score = -_evaluate_weights(x0, _val_data)
     new_x = np.array([np.log(max(new_cat_weights[c], 0.01)) for c in CATEGORY_NAMES])
     new_val_score = -_evaluate_weights(new_x, _val_data)
@@ -368,6 +375,7 @@ def _save_log(
             "history": [],
         }
 
+    data["last_attempted_date"] = today
     data["history"].append({
         "date": today,
         "old_weights": baseline.get("category_weights", {}),

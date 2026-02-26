@@ -232,6 +232,8 @@ def load_dividend_etfs() -> pd.DataFrame:
     # 3개월 가격 데이터
     try:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(tickers[0])
     except Exception:
         return pd.DataFrame()
 
@@ -350,6 +352,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
 
     try:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(tickers[0])
     except Exception:
         return pd.DataFrame()
 
@@ -771,7 +775,9 @@ if my_holdings:
             # 섹터 집중도 분석
             _sector_values = {}
             for _h in my_holdings:
-                _tk = _h["ticker"]
+                _tk = _h.get("ticker", "")
+                if not _tk:
+                    continue
                 _finfo = fund_data.get(_tk, {})
                 _sec = _finfo.get("sector", "Unknown")
                 if not _sec or pd.isna(_sec):
@@ -809,7 +815,9 @@ if my_holdings:
                     # 종목 당 최대 비중
                     _pos_values = []
                     for _h in my_holdings:
-                        _tk = _h["ticker"]
+                        _tk = _h.get("ticker", "")
+                        if not _tk:
+                            continue
                         _p = hold_latest.get(_tk)
                         if _p is None and not hold_prices.empty and _tk in hold_prices.columns:
                             _ts_fb = hold_prices[_tk].dropna()
