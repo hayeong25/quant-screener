@@ -1,0 +1,109 @@
+"""시장 레짐 감지 모듈 테스트."""
+
+import numpy as np
+import pandas as pd
+
+from src.scoring.regime import detect_regime, REGIME_ADJUSTMENTS
+
+
+class TestDetectRegime:
+    def test_insufficient_data(self):
+        ts = pd.Series(range(10))
+        result = detect_regime(ts)
+        assert result.regime == "sideways"
+        assert result.confidence == 0.0
+        assert "error" in result.signals
+
+    def test_strong_bull_market(self):
+        # 꾸준한 상승 추세 (260일)
+        np.random.seed(42)
+        ts = pd.Series(
+            np.cumsum(np.random.normal(0.5, 0.3, 260)) + 100,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        result = detect_regime(ts)
+        assert result.regime == "bull"
+        assert result.label == "상승장"
+        assert result.confidence > 0.0
+        assert result.adjustments == REGIME_ADJUSTMENTS["bull"]
+
+    def test_strong_bear_market(self):
+        # 꾸준한 하락 추세 (260일)
+        np.random.seed(42)
+        ts = pd.Series(
+            np.cumsum(np.random.normal(-0.5, 0.3, 260)) + 200,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        result = detect_regime(ts)
+        assert result.regime == "bear"
+        assert result.label == "하락장"
+        assert result.adjustments == REGIME_ADJUSTMENTS["bear"]
+
+    def test_sideways_market(self):
+        # 횡보: 상승→하락 반복으로 추세 없는 시장
+        np.random.seed(42)
+        cycle = np.sin(np.linspace(0, 8 * np.pi, 260)) * 3  # 진동
+        ts = pd.Series(
+            100 + cycle + np.random.normal(0, 0.5, 260),
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        result = detect_regime(ts)
+        # 횡보장은 bull_score가 -3~+3 사이
+        assert result.regime in ["sideways", "bull"]  # 약한 상승도 허용
+
+    def test_with_vix_data(self):
+        np.random.seed(42)
+        bench = pd.Series(
+            np.cumsum(np.random.normal(0.3, 0.3, 260)) + 100,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        vix = pd.Series(
+            np.full(260, 35.0),  # 높은 VIX = 공포
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        result = detect_regime(bench, vix_prices=vix)
+        assert "VIX" in result.signals
+        assert "공포" in result.signals["VIX"]
+
+    def test_dataframe_input_squeezed(self):
+        # DataFrame 입력 → Series 변환 확인
+        np.random.seed(42)
+        ts = pd.DataFrame(
+            {"Close": np.cumsum(np.random.normal(0.3, 0.3, 100)) + 100},
+            index=pd.bdate_range("2024-01-01", periods=100),
+        )
+        result = detect_regime(ts)
+        assert result.regime in ["bull", "bear", "sideways"]
+
+    def test_regime_adjustments_keys(self):
+        for regime in ["bull", "bear", "sideways"]:
+            adj = REGIME_ADJUSTMENTS[regime]
+            assert "momentum_boost" in adj
+            assert "risk_weight" in adj
+            assert "cash_ratio" in adj
+            assert "stop_loss_pct" in adj
+
+
+class TestETFScoring:
+    """ETF 스코어링 모듈 테스트."""
+
+    def test_compute_etf_score_high_yield(self):
+        from src.scoring.etf_scoring import compute_etf_score
+        score = compute_etf_score(div_yield=0.05, vol=0.1, ret_3m=5.0, beta=0.8)
+        assert score > 0
+
+    def test_compute_etf_score_high_beta_penalty(self):
+        from src.scoring.etf_scoring import compute_etf_score
+        low_beta = compute_etf_score(div_yield=0.03, vol=0.15, ret_3m=3.0, beta=0.8)
+        high_beta = compute_etf_score(div_yield=0.03, vol=0.15, ret_3m=3.0, beta=1.5)
+        assert low_beta > high_beta  # 저베타 우대
+
+    def test_compute_etf_score_no_beta(self):
+        from src.scoring.etf_scoring import compute_etf_score
+        score = compute_etf_score(div_yield=0.03, vol=0.15, ret_3m=3.0, beta=None)
+        assert isinstance(score, float)
+
+    def test_compute_etf_qty(self):
+        from src.scoring.etf_scoring import compute_etf_qty
+        assert compute_etf_qty(60, 3) == "5주"
+        assert compute_etf_qty(20, 0) == "-"
