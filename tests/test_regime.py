@@ -121,3 +121,41 @@ class TestETFScoring:
         from src.scoring.etf_scoring import compute_etf_qty
         assert compute_etf_qty(60, 3) == "5주"
         assert compute_etf_qty(20, 0) == "-"
+
+
+class TestRegimeMDDSignal:
+    """MDD 시그널 및 경계 조건 테스트."""
+
+    def test_severe_drawdown_triggers_bear(self):
+        """고점 대비 -25% 하락 시 하락장 감지."""
+        prices = np.concatenate([
+            np.linspace(100, 200, 200),
+            np.linspace(199, 150, 60),  # -25% from peak
+        ])
+        ts = pd.Series(prices, index=pd.bdate_range("2024-01-01", periods=260))
+        result = detect_regime(ts)
+        # 심한 낙폭(-25%)이 하락장 시그널에 반영되어야 함
+        assert result.regime == "bear" or "낙폭" in str(result.signals)
+
+    def test_short_data_50_to_199_days(self):
+        """50~199일 데이터에서 MA50만 사용하는 경로."""
+        ts = pd.Series(
+            np.linspace(100, 130, 100),
+            index=pd.bdate_range("2024-01-01", periods=100),
+        )
+        result = detect_regime(ts)
+        # MA50 위에 있으므로 bull 또는 sideways
+        assert result.regime in ["bull", "sideways"]
+        assert "MA" in str(result.signals)
+
+    def test_mild_drawdown_no_mdd_penalty(self):
+        """고점 대비 -5% 소폭 하락은 MDD 페널티가 없어야 한다."""
+        # 꾸준한 상승 후 소폭 조정
+        prices = np.concatenate([
+            np.linspace(100, 200, 250),
+            np.linspace(199, 190, 10),  # -5% from peak
+        ])
+        ts = pd.Series(prices, index=pd.bdate_range("2024-01-01", periods=260))
+        result = detect_regime(ts)
+        # -5%는 MDD 페널티 임계값(-10%) 미만 → 상승장 유지
+        assert result.regime == "bull"

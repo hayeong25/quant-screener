@@ -100,7 +100,7 @@ class CompositeScorer:
 
                 # RSI 비선형 변환: 55~65 최적 구간, 70+ 과매수 페널티
                 if factor.name == "rsi_14":
-                    raw = raw.copy()
+                    raw = raw.astype(float).copy()
                     mid = (raw > 50) & (raw < 70)
                     high = raw >= 70
                     # 50~70 구간: 60이 정점(65), 50과 70은 50으로 수렴

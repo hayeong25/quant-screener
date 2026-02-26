@@ -186,7 +186,7 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
 
                 records.append(row)
             except Exception as e:
-                logger.debug("  %s 건너뜀: %s", symbol, e)
+                logger.warning("  %s 건너뜀: %s", symbol, e)
 
         time.sleep(1.0)  # rate limit 방지 (0.2s → 1.0s)
 
@@ -197,7 +197,10 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
         return df
 
     df = pd.DataFrame(records).set_index("ticker")
-    logger.info("재무 데이터 수집 완료: %d개 종목", len(df))
+    coverage = len(df) / max(len(tickers), 1)
+    logger.info("재무 데이터 수집 완료: %d/%d종목 (%.0f%%)", len(df), len(tickers), coverage * 100)
+    if coverage < 0.3:
+        logger.error("재무 데이터 수집률 %.0f%% — 심각한 데이터 부재, 결과 신뢰도 부족", coverage * 100)
     return df
 
 

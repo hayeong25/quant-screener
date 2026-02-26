@@ -125,6 +125,53 @@ class TestCompositeScorer:
         assert result.loc["LOW_PE", "score_value"] > result.loc["HIGH_PE", "score_value"]
 
 
+class TestRSITransform:
+    """RSI 비선형 변환 테스트."""
+
+    @pytest.fixture
+    def rsi_registry(self):
+        """RSI 팩터만 포함하는 레지스트리."""
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False}, "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(
+                name="momentum", weight=1.0,
+                factors=[
+                    FactorDef(name="rsi_14", category="momentum", weight=1.0, direction="desc"),
+                ],
+            ),
+        ]
+        return reg
+
+    def test_rsi_60_beats_rsi_80(self, rsi_registry):
+        """RSI=60 (건강한 모멘텀)이 RSI=80 (과매수)보다 높은 점수를 받아야 한다."""
+        scorer = CompositeScorer(rsi_registry)
+        df = pd.DataFrame({"rsi_14": [60, 80, 40, 50, 70]},
+                          index=["A", "B", "C", "D", "E"])
+        result = scorer.score(df)
+        assert result.loc["A", "composite_score"] > result.loc["B", "composite_score"]
+
+    def test_rsi_optimal_zone_55_65(self, rsi_registry):
+        """RSI 55-65 구간이 30이나 80보다 높은 점수를 받아야 한다."""
+        scorer = CompositeScorer(rsi_registry)
+        df = pd.DataFrame({"rsi_14": [30, 55, 60, 65, 80, 90]},
+                          index=["A", "B", "C", "D", "E", "F"])
+        result = scorer.score(df)
+        # 55-65 모두 80보다 높아야 함
+        for idx in ["B", "C", "D"]:
+            assert result.loc[idx, "composite_score"] > result.loc["E", "composite_score"], \
+                f"RSI optimal zone stock {idx} should beat overbought stock E"
+
+    def test_rsi_70_plus_heavily_penalized(self, rsi_registry):
+        """RSI >= 70은 과매수 페널티를 받아야 한다 (RSI=90은 매우 낮은 점수)."""
+        scorer = CompositeScorer(rsi_registry)
+        df = pd.DataFrame({"rsi_14": [50, 60, 70, 80, 90]},
+                          index=["A", "B", "C", "D", "E"])
+        result = scorer.score(df)
+        # RSI=90은 RSI=50보다 낮아야 함
+        assert result.loc["E", "composite_score"] < result.loc["A", "composite_score"]
+
+
 class TestHoldingsScoring:
     """보유종목 평가 회귀 테스트."""
 

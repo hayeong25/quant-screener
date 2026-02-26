@@ -781,6 +781,13 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         except Exception as e:
             logger.warning("KR 수급 데이터 수집 오류 (무시): %s", e)
 
+    # 4-3) 유니버스 수집률 검증
+    _coverage = len(fundamentals) / max(len(tickers), 1)
+    if _coverage < 0.3 and not fundamentals.empty:
+        logger.error("유니버스 수집률 %.0f%% (%d/%d) — 결과 신뢰도 부족, 파이프라인 중단",
+                     _coverage * 100, len(fundamentals), len(tickers))
+        raise RuntimeError(f"유니버스 수집률 {_coverage:.0%} — 스크리닝 불가")
+
     # 5) 팩터 계산
     factor_df = calculate_factors(fundamentals, close, spy, volume)
     factor_df.insert(0, "company_name", factor_df.index.map(lambda t: name_map.get(t, "")))
