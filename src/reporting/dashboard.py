@@ -692,8 +692,12 @@ if my_holdings:
                 add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
 
         total_value += current_val
-        pnl = current_val - cost
-        pnl_pct = (pnl / cost * 100) if cost > 0 else 0
+        if current_val > 0 and cost > 0:
+            pnl = current_val - cost
+            pnl_pct = pnl / cost * 100
+        else:
+            pnl = 0
+            pnl_pct = 0
 
         hold_rows.append({
             "기업명": nm,
@@ -703,7 +707,7 @@ if my_holdings:
             "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
             "투자원금(원)": f"₩{cost:,}",
             "현재가치(원)": f"₩{current_val:,}" if current_val else "-",
-            "수익률": f"{pnl_pct:+.1f}%",
+            "수익률": f"{pnl_pct:+.1f}%" if current_val else "-",
             "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
         })
