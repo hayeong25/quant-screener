@@ -514,16 +514,19 @@ def send_screening_alert(market: str = "US") -> bool:
     if sell_alerts:
         lines.append("")
         lines.append("⚠️ <b>4. 매도 시그널</b>")
-        for sa in sell_alerts[:10]:
+        _sell_display = sell_alerts[:10]
+        for sa in _sell_display:
             _esc_name = html_mod.escape(sa["name"])
             _esc_tk = html_mod.escape(sa.get("ticker", ""))
             _reasons = " / ".join(html_mod.escape(r) for r in (sa.get("reasons") or []))
             _icon = "🔴" if sa["urgency"] >= 4 else "🟡" if sa["urgency"] >= 2 else "⚪"
             lines.append(
                 f"{_icon} {_esc_name}({_esc_tk}) — "
-                f"<b>{sa['label']}</b> ({sa.get('pnl_pct', 0):+.1f}%)"
+                f"<b>{html_mod.escape(sa['label'])}</b> ({sa.get('pnl_pct', 0):+.1f}%)"
             )
             lines.append(f"   └ {_reasons}")
+        if len(sell_alerts) > len(_sell_display):
+            lines.append(f"   ... 외 {len(sell_alerts) - len(_sell_display)}건")
 
     msg = "\n".join(lines)
     logger.info("텔레그램 알림 전송 중... (%d자)", len(msg))
