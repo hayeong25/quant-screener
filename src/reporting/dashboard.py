@@ -492,7 +492,8 @@ _market_code = "US" if _market_selection == "미국" else "KR"
 st.query_params["market"] = _market_code
 _calendar = "XNYS" if _market_code == "US" else "XKRX"
 
-if _is_market_open(_calendar):
+_market_open = _is_market_open(_calendar)
+if _market_open:
     st_autorefresh(interval=60_000, key=f"{_market_code}_refresh")
 
 screening, factors, portfolio = load_data(_market_code)
@@ -513,14 +514,25 @@ else:
 
 # ── TOP 30 종목 테이블 ──
 updated_at = _meta.get("last_updated", "")
-_market_open = _is_market_open(_calendar)
 if _market_code == "US":
     _market_status = "미국 장 운영 중 (실시간 반영)" if _market_open else "미국 장 마감"
 else:
     _market_status = "한국 장 운영 중 (실시간 반영)" if _market_open else "한국 장 마감"
+
+# 데이터 신선도 경고: 스크리닝 결과가 2일 이상 오래된 경우
+_stale_warning = ""
+if updated_at:
+    try:
+        _updated_dt = pd.Timestamp(updated_at)
+        _age_hours = (pd.Timestamp.now() - _updated_dt).total_seconds() / 3600
+        if _age_hours > 48:
+            _stale_warning = f" | :warning: 데이터가 {_age_hours / 24:.0f}일 전 기준입니다. 파이프라인 실행이 필요합니다."
+    except Exception:
+        pass
+
 st.subheader("TOP 30")
 if updated_at:
-    st.caption(f"{updated_at} 기준 | {_market_status}")
+    st.caption(f"{updated_at} 기준 | {_market_status}{_stale_warning}")
 else:
     st.caption(_market_status)
 
@@ -991,17 +1003,21 @@ if my_holdings:
                     _sell_cfg = (yaml.safe_load(_scf) or {}).get("sell_signals")
         except Exception:
             pass
-        # 매도 시그널용 FX: 이미 로드된 hold_fx 사용 (미정의 시 fallback)
-        _sell_fx = hold_fx if "hold_fx" in dir() and hold_fx > 0 else 1.0
+        # 매도 시그널용 FX: 이미 로드된 hold_fx 사용
+        _sell_fx = hold_fx
         _sell_rows = []
         for h in my_holdings:
             _tk = h["ticker"]
             try:
-                import yfinance as _yf_sell
-                _sell_ts = _yf_sell.download(_tk, period="3mo", auto_adjust=True, progress=False)["Close"]
-                if isinstance(_sell_ts, pd.DataFrame):
-                    _sell_ts = _sell_ts.iloc[:, 0]
-                _sell_ts = _sell_ts.dropna()
+                # 이미 로드된 hold_prices 재사용 (중복 다운로드 방지 + 가격 일관성 보장)
+                if not hold_prices.empty and _tk in hold_prices.columns:
+                    _sell_ts = hold_prices[_tk].dropna()
+                else:
+                    import yfinance as _yf_sell
+                    _sell_ts = _yf_sell.download(_tk, period="3mo", auto_adjust=True, progress=False)["Close"]
+                    if isinstance(_sell_ts, pd.DataFrame):
+                        _sell_ts = _sell_ts.iloc[:, 0]
+                    _sell_ts = _sell_ts.dropna()
                 if len(_sell_ts) < 5:
                     _kr_name = get_korean_name(_tk, h.get("name", _tk))
                     _sell_rows.append({
@@ -1012,7 +1028,7 @@ if my_holdings:
                         "사유": "가격 데이터 부족",
                     })
                     continue
-                _cur_price = float(_sell_ts.iloc[-1])
+                _cur_price = hold_latest.get(_tk, float(_sell_ts.iloc[-1]))
                 # KR 시장: cost_krw는 총 투자금, 주당 단가 계산
                 _shares = h.get("shares", 1)
                 _cost_per = h.get("cost_krw", 0) / _shares if _shares > 0 else 0
@@ -1059,7 +1075,14 @@ if my_holdings:
 
 # ── 백테스트 결과 ──
 _bt_metrics_path = ROOT / "output" / "backtest"
-_bt_files = sorted(_bt_metrics_path.glob("metrics_*.json"), reverse=True) if _bt_metrics_path.exists() else []
+# 시장별 백테스트 파일 필터링: metrics_{market}_*.json 우선, 없으면 기존 형식 fallback (US만)
+_bt_files = sorted(_bt_metrics_path.glob(f"metrics_{_market_code}_*.json"), reverse=True) if _bt_metrics_path.exists() else []
+if not _bt_files and _market_code == "US" and _bt_metrics_path.exists():
+    _bt_files = sorted(
+        p for p in _bt_metrics_path.glob("metrics_*.json")
+        if not any(f"_{m}_" in p.stem for m in ("KR", "JP", "CN", "EU"))
+    )
+    _bt_files = sorted(_bt_files, reverse=True)
 if _bt_files:
     st.markdown("---")
     st.subheader("백테스트 성과")
@@ -1089,11 +1112,18 @@ if _bt_files:
     with _bc8:
         st.metric("총 거래비용", f"{_bt.get('total_cost', 0)*100:.3f}%")
 
-    # 누적 수익률 차트
-    _cum_files = sorted(_bt_metrics_path.glob("cumulative_*.csv"), reverse=True)
+    # 누적 수익률 차트 (시장별 필터링)
+    _cum_files = sorted(_bt_metrics_path.glob(f"cumulative_{_market_code}_*.csv"), reverse=True)
+    if not _cum_files and _market_code == "US":
+        _cum_files = sorted(
+            (p for p in _bt_metrics_path.glob("cumulative_*.csv")
+             if not any(f"_{m}_" in p.stem for m in ("KR", "JP", "CN", "EU"))),
+            reverse=True,
+        )
     if _cum_files:
         _cum_df = pd.read_csv(_cum_files[0], index_col=0, parse_dates=True, encoding="utf-8-sig")
         if not _cum_df.empty:
             st.line_chart(_cum_df, width="stretch")
-            st.caption("파란선: 포트폴리오, 빨간선: 벤치마크 (SPY)")
+            _bench_name = "KOSPI" if _market_code == "KR" else "SPY"
+            st.caption(f"파란선: 포트폴리오, 빨간선: 벤치마크 ({_bench_name})")
 
