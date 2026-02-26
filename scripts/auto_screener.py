@@ -268,7 +268,7 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
 
     try:
         with open(_cfg_path, encoding="utf-8") as f:
-            cfg = yaml.safe_load(f)
+            cfg = yaml.safe_load(f) or {}
     except Exception:
         return {}
 
