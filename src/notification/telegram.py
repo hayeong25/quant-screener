@@ -324,9 +324,9 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
 
         s = _holding_score(ts, pnl_pct, fund_info)
         if s >= 5:
-            aggressive_buy.append(f"{nm}({tk})")
+            aggressive_buy.append(f"{html_mod.escape(nm)}({html_mod.escape(tk)})")
         elif s <= -3:
-            stop_loss_list.append(f"{nm}({tk})")
+            stop_loss_list.append(f"{html_mod.escape(nm)}({html_mod.escape(tk)})")
 
         # 매도 시그널 분석
         hold_days = 0
@@ -450,12 +450,12 @@ def send_screening_alert(market: str = "US") -> bool:
     logger.info("배당 ETF 데이터 수집 중...")
     etf_results = _fetch_kr_etf_timings() if market == "KR" else _fetch_etf_timings()
     etf_buy_now = [
-        name if market == "KR" else f"{name}({tk})"
+        html_mod.escape(name) if market == "KR" else f"{html_mod.escape(name)}({html_mod.escape(tk)})"
         for name, tk, timing in etf_results
         if timing == "지금 매수"
     ]
     etf_buy_ok = [
-        name if market == "KR" else f"{name}({tk})"
+        html_mod.escape(name) if market == "KR" else f"{html_mod.escape(name)}({html_mod.escape(tk)})"
         for name, tk, timing in etf_results
         if timing == "매수 괜찮음"
     ]
