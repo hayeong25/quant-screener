@@ -11,6 +11,8 @@ import html as html_mod
 import json
 import logging
 import os
+import time
+import urllib.error
 import urllib.request
 import urllib.parse
 from pathlib import Path
@@ -35,8 +37,8 @@ CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 MAX_MSG_LEN = 4096  # 텔레그램 메시지 최대 길이
 
 
-def _send_message(text: str, parse_mode: str = "HTML") -> bool:
-    """텔레그램 메시지를 전송한다."""
+def _send_message(text: str, parse_mode: str = "HTML", _retries: int = 3) -> bool:
+    """텔레그램 메시지를 전송한다 (429/5xx 시 재시도)."""
     if not BOT_TOKEN or not CHAT_ID:
         logger.warning("텔레그램 설정 없음 (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)")
         return False
@@ -48,17 +50,29 @@ def _send_message(text: str, parse_mode: str = "HTML") -> bool:
         "parse_mode": parse_mode,
     }).encode("utf-8")
 
-    try:
-        req = urllib.request.Request(url, data=data)
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            result = json.loads(resp.read())
-            if result.get("ok"):
-                return True
-            logger.error("텔레그램 API 오류: %s", result)
+    for attempt in range(_retries):
+        try:
+            req = urllib.request.Request(url, data=data)
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                result = json.loads(resp.read())
+                if result.get("ok"):
+                    return True
+                logger.error("텔레그램 API 오류: %s", result)
+                return False
+        except urllib.error.HTTPError as e:
+            if e.code == 429 or e.code >= 500:
+                wait = min(2 ** attempt * 3, 30)
+                logger.warning("텔레그램 HTTP %d — %d초 후 재시도 (%d/%d)",
+                               e.code, wait, attempt + 1, _retries)
+                time.sleep(wait)
+                continue
+            logger.error("텔레그램 전송 실패 (HTTP %d): %s", e.code, e)
             return False
-    except Exception as e:
-        logger.error("텔레그램 전송 실패: %s", e)
-        return False
+        except Exception as e:
+            logger.error("텔레그램 전송 실패: %s", e)
+            return False
+    logger.error("텔레그램 전송 실패: %d회 재시도 후 포기", _retries)
+    return False
 
 
 def _split_and_send(text: str) -> bool:
@@ -87,7 +101,9 @@ def _split_and_send(text: str) -> bool:
         chunks.append(current)
 
     success = True
-    for chunk in chunks:
+    for i, chunk in enumerate(chunks):
+        if i > 0:
+            time.sleep(1.5)  # Telegram rate limit 방어 (20 msg/min)
         if not _send_message(chunk):
             success = False
     return success
