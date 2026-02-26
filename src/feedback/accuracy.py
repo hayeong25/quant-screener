@@ -108,7 +108,8 @@ def evaluate_accuracy(
                 rec_dt = pd.Timestamp(f"{rec_date_str[:4]}-{rec_date_str[4:6]}-{rec_date_str[6:8]}")
             else:
                 rec_dt = pd.Timestamp(rec_date_str)
-        except Exception:
+        except Exception as e:
+            logger.debug("날짜 파싱 실패 (ticker=%s, date=%s): %s", ticker, rec_date_str, e)
             continue
 
         # 추천일에 가장 가까운 거래일 찾기
