@@ -36,8 +36,11 @@ def load_korean_names() -> dict[str, str]:
     """config/korean_names.yaml에서 한글 기업명 매핑을 로드한다."""
     path = ROOT / "config" / "korean_names.yaml"
     if path.exists():
-        with open(path, encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
+        try:
+            with open(path, encoding="utf-8") as f:
+                return yaml.safe_load(f) or {}
+        except Exception as e:
+            logger.warning("korean_names.yaml 파싱 실패: %s", e)
     return {}
 
 
@@ -93,8 +96,11 @@ def load_meta(market: str = "US") -> dict:
     if not meta_path.exists() and market == "US":
         meta_path = output / "meta.json"  # 기존 형식 fallback
     if meta_path.exists():
-        with open(meta_path, encoding="utf-8") as f:
-            return json.load(f)
+        try:
+            with open(meta_path, encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError) as e:
+            logger.warning("메타 파일 손상: %s", e)
     return {}
 
 
@@ -344,8 +350,12 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     if not etf_path.exists():
         return pd.DataFrame()
 
-    with open(etf_path, encoding="utf-8") as f:
-        etf_cfg = yaml.safe_load(f) or {}
+    try:
+        with open(etf_path, encoding="utf-8") as f:
+            etf_cfg = yaml.safe_load(f) or {}
+    except Exception as e:
+        logger.warning("korean_etfs.yaml 파싱 실패: %s", e)
+        return pd.DataFrame()
 
     etf_list = {e["ticker"]: e["name"] for e in etf_cfg.get("etfs", [])}
     tickers = list(etf_list.keys())
@@ -911,7 +921,11 @@ def _render_accuracy_cards(acc_data: pd.DataFrame, horizons: list[int]) -> bool:
 
 
 if _accuracy_path.exists():
-    _acc_df = pd.read_csv(_accuracy_path, encoding="utf-8-sig")
+    try:
+        _acc_df = pd.read_csv(_accuracy_path, encoding="utf-8-sig", on_bad_lines="skip")
+    except Exception as _ae:
+        logger.warning("적중률 CSV 파싱 실패: %s", _ae)
+        _acc_df = pd.DataFrame()
     if not _acc_df.empty:
         _acc_top30 = _acc_df[_acc_df["source"] == "top30"]
         # 강력 매수: 텔레그램 알림 대상 = composite_score >= 65 (상승 가능성 매우 높음)
@@ -974,8 +988,12 @@ else:
 
 # 가중치 조정 이력
 if _weights_path.exists():
-    with open(_weights_path, encoding="utf-8") as _wf:
-        _w_data = json.load(_wf)
+    try:
+        with open(_weights_path, encoding="utf-8") as _wf:
+            _w_data = json.load(_wf)
+    except (json.JSONDecodeError, OSError) as _we:
+        logger.warning("가중치 파일 손상: %s", _we)
+        _w_data = {}
     _current = _w_data.get("current_weights", {})
     _baseline = _w_data.get("baseline_weights", {})
     if _current.get("category_weights"):
@@ -1096,8 +1114,12 @@ if not _bt_files and _market_code == "US" and _bt_metrics_path.exists():
 if _bt_files:
     st.markdown("---")
     st.subheader("백테스트 성과")
-    with open(_bt_files[0], encoding="utf-8") as _bf:
-        _bt = json.load(_bf)
+    try:
+        with open(_bt_files[0], encoding="utf-8") as _bf:
+            _bt = json.load(_bf)
+    except (json.JSONDecodeError, OSError) as _bte:
+        logger.warning("백테스트 메트릭 파일 손상: %s", _bte)
+        _bt = {}
 
     _bc1, _bc2, _bc3, _bc4 = st.columns(4)
     with _bc1:

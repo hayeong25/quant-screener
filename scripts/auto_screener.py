@@ -210,7 +210,6 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, fundamentals: pd.DataFra
     for sec in factor_df["sector"].dropna().unique():
         mask = factor_df["sector"] == sec
         sub = factor_df[mask]
-        fund_sub = fundamentals.reindex(sub.index)
         bench = {}
         if "pe_ratio" in sub.columns:
             bench["pe"] = round(float(sub["pe_ratio"].median()), 1) if sub["pe_ratio"].notna().sum() >= 5 else None
@@ -639,6 +638,8 @@ def comprehensive_scoring(
         effective_top_n = max(5, int(top_n * adj.get("top_n_multiplier", 1.0)))
         if effective_top_n != top_n:
             top = top.head(effective_top_n)
+            result = result.loc[top.index]
+            result["rank"] = range(1, len(result) + 1)
             logger.info("레짐 조정: TOP %d → %d (%s)", top_n, effective_top_n, _regime.label)
     else:
         effective_top_n = top_n
