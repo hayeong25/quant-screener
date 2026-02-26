@@ -76,14 +76,26 @@ class _PipelineLock:
                 with open(self._path, encoding="utf-8") as f:
                     info = json.load(f)
                 pid = info.get("pid", 0)
-                # 프로세스가 아직 살아있는지 확인
-                try:
-                    os.kill(pid, 0)
-                    logger.warning("파이프라인 이미 실행 중 (PID %d) — 건너뜀", pid)
-                    return False
-                except OSError:
-                    # 프로세스 죽었음 — stale lock
-                    logger.info("Stale lock 감지 (PID %d) — 정리 후 계속", pid)
+                started = info.get("started", "")
+                # 24시간 이상 된 lock은 무조건 stale 처리 (PID 재활용 방어)
+                _stale_by_age = False
+                if started:
+                    try:
+                        _age = (datetime.now() - datetime.fromisoformat(started)).total_seconds()
+                        _stale_by_age = _age > 86400  # 24시간
+                    except (ValueError, TypeError):
+                        pass
+                if _stale_by_age:
+                    logger.info("Lock 파일 24시간 초과 (PID %d) — stale 처리", pid)
+                else:
+                    # 프로세스가 아직 살아있는지 확인
+                    try:
+                        os.kill(pid, 0)
+                        logger.warning("파이프라인 이미 실행 중 (PID %d) — 건너뜀", pid)
+                        return False
+                    except OSError:
+                        # 프로세스 죽었음 — stale lock
+                        logger.info("Stale lock 감지 (PID %d) — 정리 후 계속", pid)
             except (json.JSONDecodeError, OSError, KeyError):
                 logger.info("손상된 lock 파일 — 정리 후 계속")
 
