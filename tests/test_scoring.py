@@ -269,6 +269,28 @@ class TestHoldingsScoring:
         # -4.9%는 손절 미달이므로 veto 안 됨, 결과는 score에 따라 다름
         assert "손절 권장" not in rec  # 매수 비추가 아닌 이상
 
+    def test_stop_loss_veto_overrides_high_score(self):
+        """score 높아도 pnl=-5.0%이면 qty='-' (veto)."""
+        ts = self._make_ts(100, 100)
+        fund = {"returnOnEquity": 0.30, "profitMargins": 0.25, "currentRatio": 3.0}
+        rec, action, qty = assess_holding(ts, -5.0, fund)
+        assert qty == "-"
+        assert "손절" in action
+
+    def test_small_loss_not_stop_loss(self):
+        """-4.9% 손실은 손절 아님 — qty 가능."""
+        ts = self._make_ts(100, 100)
+        fund = {"returnOnEquity": 0.20}
+        _, action, _ = assess_holding(ts, -4.9, fund)
+        assert "손절 권장" != action
+
+    def test_zero_pnl_neutral(self):
+        """PnL=0% — 손절 veto 없음."""
+        ts = self._make_ts(100, 100)
+        fund = {}
+        _, action, _ = assess_holding(ts, 0.0, fund)
+        assert "손절 권장" != action
+
     def test_high_3m_uses_recent_window(self):
         """3개월 고점은 최근 63거래일 기준이어야 한다 (전체 기간이 아님)."""
         # 200일 시리즈: 처음 100일 200→150, 이후 100일 100→110

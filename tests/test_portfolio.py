@@ -264,3 +264,48 @@ class TestRebalancer:
         target = pd.DataFrame({"weight": [0.4, 0.6]}, index=["A", "B"])
         turnover = rebalancer.estimate_turnover(current, target)
         assert turnover == pytest.approx(0.2)  # |0.2| + |-0.2| / 2 = 0.2
+
+
+class TestConstraintInteraction:
+    """apply_constraints 제약조건 충돌 테스트."""
+
+    @pytest.fixture
+    def constructor(self, tmp_path):
+        cfg = tmp_path / "universe.yaml"
+        cfg.write_text("portfolio:\n  top_n: 10\n  max_position: 0.05\n", encoding="utf-8")
+        return PortfolioConstructor(str(cfg))
+
+    def test_both_sector_and_position_constraints(self, constructor):
+        """섹터 + 포지션 제약 동시 적용 시 비중 합 = 1.0."""
+        df = pd.DataFrame(
+            {"weight": [0.3, 0.3, 0.2, 0.1, 0.1], "composite_score": [90, 85, 80, 70, 60]},
+            index=["A", "B", "C", "D", "E"],
+        )
+        sector_map = pd.Series(["Tech", "Tech", "Tech", "Health", "Health"])
+        sector_map.index = df.index
+        result = constructor.apply_constraints(
+            df, max_position=0.25, max_sector_weight=0.40, sector_map=sector_map,
+        )
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        assert result["weight"].max() <= 0.25 + 1e-8
+
+    def test_all_same_sector(self, constructor):
+        """전체 동일 섹터 — 섹터 제약이 실제로 위반 불가 (100%)."""
+        df = pd.DataFrame(
+            {"weight": [0.5, 0.3, 0.2], "composite_score": [90, 80, 70]},
+            index=["A", "B", "C"],
+        )
+        sector_map = pd.Series(["Tech", "Tech", "Tech"], index=df.index)
+        result = constructor.apply_constraints(
+            df, max_position=0.4, max_sector_weight=0.50, sector_map=sector_map,
+        )
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+
+    def test_single_stock_portfolio(self, constructor):
+        """종목 1개 포트폴리오 — 비중 1.0."""
+        df = pd.DataFrame(
+            {"weight": [1.0], "composite_score": [90]},
+            index=["A"],
+        )
+        result = constructor.apply_constraints(df, max_position=0.05)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
