@@ -996,6 +996,7 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
     logger.info("자동 스크리너 스케줄러 시작 (간격: %.1f시간, 시장: %s)", interval_hours, market)
 
     while True:
+        _loop_start = time.time()
         try:
             run_pipeline(config_dir, top_n=top_n, market=market)
         except Exception as e:
@@ -1006,9 +1007,15 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
             except Exception:
                 pass
 
-        next_run = datetime.now() + timedelta(hours=interval_hours)
-        logger.info("다음 실행: %s", next_run.strftime("%Y-%m-%d %H:%M"))
-        time.sleep(interval_hours * 3600)
+        # 실행 시간을 감안하여 남은 시간만 sleep (드리프트 방지)
+        _elapsed = time.time() - _loop_start
+        _remaining = interval_hours * 3600 - _elapsed
+        if _remaining > 0:
+            next_run = datetime.now() + timedelta(seconds=_remaining)
+            logger.info("다음 실행: %s", next_run.strftime("%Y-%m-%d %H:%M"))
+            time.sleep(_remaining)
+        else:
+            logger.info("실행 시간(%.0f초)이 간격(%.0f초)을 초과 — 즉시 재실행", _elapsed, interval_hours * 3600)
 
 
 # =========================================================================
@@ -1029,7 +1036,7 @@ def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
     fail_count = 0
 
     while True:
-        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        now_utc = datetime.now(timezone.utc)
         if cal.is_open_on_minute(now_utc):
             was_open = True
             run_count += 1
@@ -1077,7 +1084,7 @@ def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
     fail_count = 0
 
     while True:
-        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        now_utc = datetime.now(timezone.utc)
         if cal.is_open_on_minute(now_utc):
             was_open = True
             run_count += 1
