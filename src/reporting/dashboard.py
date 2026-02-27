@@ -391,8 +391,9 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             tk_obj = yf.Ticker(tk)
             divs = tk_obj.dividends
             if len(divs) > 0:
-                one_year_ago = pd.Timestamp.now(tz="Asia/Seoul") - pd.Timedelta(days=365)
-                recent = divs[divs.index >= one_year_ago]
+                one_year_ago = pd.Timestamp.now() - pd.Timedelta(days=365)
+                _div_idx = divs.index.tz_localize(None) if divs.index.tz else divs.index
+                recent = divs[_div_idx >= one_year_ago]
                 total_div = recent.sum()
                 price_now = _kr_etf_latest.get(tk) or (prices[tk].dropna().iloc[-1] if tk in prices.columns else 0)
                 if price_now > 0:

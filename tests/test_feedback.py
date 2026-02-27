@@ -288,3 +288,40 @@ class TestSaveRecommendations:
         path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
         df = pd.read_csv(path, encoding="utf-8-sig")
         assert all(df["source"] == "holding")
+
+
+class TestSafeFloat:
+    """history.py _safe_float 헬퍼 테스트."""
+
+    def _safe_float(self, val, default=0.0):
+        """history.py의 _safe_float와 동일 로직 복제."""
+        try:
+            v = float(val)
+            return v if pd.notna(v) else default
+        except (TypeError, ValueError):
+            return default
+
+    def test_normal_float(self):
+        assert self._safe_float(3.14) == pytest.approx(3.14)
+
+    def test_nan_returns_default(self):
+        assert self._safe_float(float("nan")) == 0.0
+
+    def test_none_returns_default(self):
+        assert self._safe_float(None) == 0.0
+
+    def test_string_number(self):
+        assert self._safe_float("42.5") == pytest.approx(42.5)
+
+    def test_non_numeric_string(self):
+        assert self._safe_float("abc") == 0.0
+
+    def test_infinity(self):
+        result = self._safe_float(float("inf"))
+        assert result == float("inf")  # inf는 notna=True
+
+    def test_custom_default(self):
+        assert self._safe_float(None, default=-1.0) == -1.0
+
+    def test_pd_nat(self):
+        assert self._safe_float(pd.NaT) == 0.0

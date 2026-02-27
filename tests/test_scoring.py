@@ -477,3 +477,82 @@ class TestApplyConstraintsEdgeCases:
         assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
         # 재정규화 후 절대 제약은 보장 안 되지만 집중도는 줄어야 함
         assert tech_w < 0.75  # 원래 0.7에서 줄었어야 함
+
+
+class TestCompositeRankUniqueness:
+    """rank 고유성 검증."""
+
+    @pytest.fixture
+    def mini_registry(self):
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False}, "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(
+                name="value", weight=1.0,
+                factors=[
+                    FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+                ],
+            ),
+        ]
+        return reg
+
+    def test_rank_unique_no_ties(self, mini_registry):
+        """동점 composite_score에도 rank가 고유해야 한다 (method='first')."""
+        scorer = CompositeScorer(mini_registry)
+        df = pd.DataFrame({"pe_ratio": [10.0, 10.0, 10.0, 20.0, 30.0]},
+                          index=["A", "B", "C", "D", "E"])
+        result = scorer.score(df)
+        ranks = result["rank"].tolist()
+        assert len(set(ranks)) == len(ranks), f"Duplicate ranks found: {ranks}"
+
+    def test_rank_covers_all(self, mini_registry):
+        """rank가 1부터 N까지 빠짐없이 존재."""
+        scorer = CompositeScorer(mini_registry)
+        df = pd.DataFrame({"pe_ratio": [10, 20, 30, 40, 50]},
+                          index=["A", "B", "C", "D", "E"])
+        result = scorer.score(df)
+        assert sorted(result["rank"].tolist()) == [1, 2, 3, 4, 5]
+
+
+class TestSectorNeutralNormalization:
+    """섹터 중립 정규화 테스트."""
+
+    @pytest.fixture
+    def sector_registry(self):
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {
+            "method": "percentile",
+            "winsorize": {"enabled": False},
+            "sector_neutral": True,
+        }
+        reg.categories = [
+            CategoryDef(
+                name="value", weight=1.0,
+                factors=[
+                    FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+                ],
+            ),
+        ]
+        return reg
+
+    def test_sector_neutral_small_group_fallback(self, sector_registry):
+        """섹터 종목 < 5개 → 전체 기준 정규화 fallback."""
+        scorer = CompositeScorer(sector_registry)
+        df = pd.DataFrame({
+            "pe_ratio": [10, 20, 30, 40, 50, 60, 70],
+            "sector": ["Tech", "Tech", "Tech", "Health", "Health", "Health", "Health"],
+        }, index=["A", "B", "C", "D", "E", "F", "G"])
+        # Tech 3개 (< 5) → 전체 기준 fallback
+        result = scorer.score(df)
+        assert "rank" in result.columns
+        assert len(result) == 7
+
+    def test_sector_neutral_large_groups(self, sector_registry):
+        """섹터 종목 >= 5개 → 섹터별 정규화."""
+        scorer = CompositeScorer(sector_registry)
+        df = pd.DataFrame({
+            "pe_ratio": list(range(10, 70, 5)),
+            "sector": ["Tech"] * 6 + ["Health"] * 6,
+        }, index=[f"S{i}" for i in range(12)])
+        result = scorer.score(df)
+        assert sorted(result["rank"].tolist()) == list(range(1, 13))
