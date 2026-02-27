@@ -179,7 +179,7 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
         for symbol in batch:
             try:
                 tk_obj = ticker_objs.tickers[symbol]
-                info = tk_obj.info
+                info = tk_obj.info or {}
                 row = {"ticker": symbol}
                 for f in fields:
                     row[f] = info.get(f)
@@ -361,7 +361,7 @@ def _fill_kr_valuation(
 
         for tk in batch:
             try:
-                info = ticker_objs.tickers[tk].info
+                info = ticker_objs.tickers[tk].info or {}
             except Exception as e:
                 logger.debug("KR 밸류에이션 %s info 조회 실패: %s", tk, e)
                 info = {}
