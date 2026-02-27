@@ -80,6 +80,13 @@ def _send_message(text: str, parse_mode: str = "HTML", _retries: int = 3) -> boo
                 continue
             logger.error("텔레그램 전송 실패 (HTTP %d): %s", e.code, e)
             return False
+        except urllib.error.URLError as e:
+            # 네트워크 오류(timeout, DNS 실패 등) — 재시도
+            wait = min(2 ** attempt * 3, 30)
+            logger.warning("텔레그램 네트워크 오류 — %d초 후 재시도 (%d/%d): %s",
+                           wait, attempt + 1, _retries, e)
+            time.sleep(wait)
+            continue
         except Exception as e:
             logger.error("텔레그램 전송 실패: %s", e)
             return False

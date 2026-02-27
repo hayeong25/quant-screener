@@ -209,3 +209,26 @@ class TestMetricsEdgeCases:
         result = PerformanceMetrics.calculate_all(returns)
         assert result["cagr"] == 0.0
         assert result["volatility"] == 0.0
+
+
+class TestEngineSingleTickerSignal:
+    """signals.loc[date]가 단일 ticker일 때 Series→DataFrame 변환 검증."""
+
+    def test_single_ticker_day_scores(self):
+        """단일 종목 시그널 → DataFrame 변환되어 정상 처리."""
+        dates = pd.date_range("2024-01-01", periods=60, freq="B")
+        prices = pd.DataFrame({"AAPL": np.linspace(100, 120, 60)}, index=dates)
+
+        # 단일 종목 MultiIndex 시그널
+        sig_dates = [dates[0], dates[30]]
+        idx = pd.MultiIndex.from_tuples(
+            [(d, "AAPL") for d in sig_dates],
+            names=["date", "ticker"],
+        )
+        signals = pd.DataFrame({"composite_score": [80, 85]}, index=idx)
+
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.0
+        result = engine.run(signals, prices, top_n=5)
+        # 크래시 없이 결과 반환
+        assert isinstance(result, BacktestResult)

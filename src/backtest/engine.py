@@ -137,6 +137,10 @@ class BacktestEngine:
             except KeyError:
                 continue
 
+            # 단일 ticker → Series 반환 시 DataFrame으로 변환
+            if isinstance(day_scores, pd.Series):
+                day_scores = day_scores.to_frame().T
+
             if "composite_score" not in day_scores.columns:
                 continue
 
