@@ -414,3 +414,60 @@ class TestCleanupOldOutputs:
         f.write_text("bad date", encoding="utf-8")
         _cleanup_old_outputs(tmp_path, keep_days=1)
         # 잘못된 날짜라도 에러 없이 처리
+
+
+class TestAtomicWrite:
+    """_atomic_csv_write / _atomic_json_write 테스트."""
+
+    def test_atomic_csv_creates_file(self, tmp_path):
+        """정상 쓰기."""
+        from scripts.auto_screener import _atomic_csv_write
+        path = tmp_path / "test.csv"
+        df = pd.DataFrame({"a": [1, 2, 3]})
+        _atomic_csv_write(path, df, index=False, encoding="utf-8-sig")
+        assert path.exists()
+        result = pd.read_csv(path, encoding="utf-8-sig")
+        assert len(result) == 3
+
+    def test_atomic_csv_overwrites(self, tmp_path):
+        """기존 파일 덮어쓰기."""
+        from scripts.auto_screener import _atomic_csv_write
+        path = tmp_path / "test.csv"
+        path.write_text("old data", encoding="utf-8")
+        df = pd.DataFrame({"b": [10, 20]})
+        _atomic_csv_write(path, df, index=False, encoding="utf-8-sig")
+        result = pd.read_csv(path, encoding="utf-8-sig")
+        assert "b" in result.columns
+
+    def test_atomic_csv_no_temp_on_success(self, tmp_path):
+        """성공 시 임시 파일 남지 않음."""
+        from scripts.auto_screener import _atomic_csv_write
+        path = tmp_path / "clean.csv"
+        _atomic_csv_write(path, pd.DataFrame({"x": [1]}), index=False)
+        tmp_files = list(tmp_path.glob("*.tmp"))
+        assert len(tmp_files) == 0
+
+    def test_atomic_json_creates_file(self, tmp_path):
+        """JSON 정상 쓰기."""
+        from scripts.auto_screener import _atomic_json_write
+        path = tmp_path / "test.json"
+        _atomic_json_write(path, {"key": "value", "num": 42})
+        assert path.exists()
+        result = json.loads(path.read_text(encoding="utf-8"))
+        assert result["key"] == "value"
+        assert result["num"] == 42
+
+    def test_atomic_json_korean(self, tmp_path):
+        """한글 JSON 쓰기 (ensure_ascii=False)."""
+        from scripts.auto_screener import _atomic_json_write
+        path = tmp_path / "korean.json"
+        _atomic_json_write(path, {"name": "삼성전자", "sector": "기술"})
+        result = json.loads(path.read_text(encoding="utf-8"))
+        assert result["name"] == "삼성전자"
+
+    def test_atomic_csv_creates_parent_dir(self, tmp_path):
+        """부모 디렉토리가 없으면 생성."""
+        from scripts.auto_screener import _atomic_csv_write
+        path = tmp_path / "subdir" / "nested" / "test.csv"
+        _atomic_csv_write(path, pd.DataFrame({"x": [1]}), index=False)
+        assert path.exists()
