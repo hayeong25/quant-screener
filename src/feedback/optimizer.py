@@ -333,8 +333,8 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
             with open(weights_path, encoding="utf-8") as f:
                 old_data = json.load(f)
             result_data["history"] = old_data.get("history", [])
-        except (json.JSONDecodeError, OSError):
-            pass  # 손상 시 이력 초기화
+        except (json.JSONDecodeError, OSError) as e:
+            logger.warning("가중치 이력 로드 실패 (초기화): %s", e)
 
     result_data["history"].append({
         "date": today,

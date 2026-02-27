@@ -55,7 +55,8 @@ def _cleanup_old_outputs(output_dir: Path, keep_days: int = 30) -> None:
             continue
         try:
             file_date = pd.Timestamp(m.group(1))
-        except Exception:
+        except Exception as e:
+            logger.debug("출력 파일 날짜 파싱 실패 (%s): %s", f.name, e)
             continue
         if file_date < cutoff:
             try:
@@ -324,12 +325,14 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
     """KRX 업종별 ETF 모멘텀으로 한국 섹터 센티멘트를 분석한다."""
     _cfg_path = PROJECT_ROOT / "config" / "korean_sector_etfs.yaml"
     if not _cfg_path.exists():
+        logger.debug("korean_sector_etfs.yaml 없음 — KR 센티먼트 건너뜀")
         return {}
 
     try:
         with open(_cfg_path, encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
-    except Exception:
+    except Exception as e:
+        logger.warning("korean_sector_etfs.yaml 파싱 실패: %s", e)
         return {}
 
     sectors = cfg.get("sectors", {})

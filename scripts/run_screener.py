@@ -342,8 +342,8 @@ def _fill_kr_valuation(
                     if _info and _info.get("symbol"):
                         _batch_ok = True
                         break
-                except Exception:
-                    pass
+                except Exception as e:
+                    logger.debug("KR 밸류에이션 프로브 실패 (%s): %s", _tk, e)
             if _batch_ok:
                 _consecutive_empty = 0
                 break
@@ -362,7 +362,8 @@ def _fill_kr_valuation(
         for tk in batch:
             try:
                 info = ticker_objs.tickers[tk].info
-            except Exception:
+            except Exception as e:
+                logger.debug("KR 밸류에이션 %s info 조회 실패: %s", tk, e)
                 info = {}
 
             price = info.get("currentPrice") or info.get("regularMarketPrice")
@@ -487,8 +488,8 @@ def calculate_factors(
     try:
         with open(PROJECT_ROOT / "config" / "universe.yaml", encoding="utf-8") as _f:
             _tax_cfg = (yaml.safe_load(_f) or {}).get("tax_rates", {})
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("세율 config 로드 실패, 기본값 사용: %s", e)
     _us_tax = _tax_cfg.get("us_corporate", 0.21)
     _kr_tax = _tax_cfg.get("kr_corporate", 0.25)
     _default_tax = pd.Series(_us_tax, index=tickers)
