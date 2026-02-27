@@ -359,7 +359,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         logger.warning("korean_etfs.yaml 파싱 실패: %s", e)
         return pd.DataFrame()
 
-    etf_list = {e["ticker"]: e["name"] for e in etf_cfg.get("etfs", [])}
+    etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_cfg.get("etfs", []) if "ticker" in e}
     tickers = list(etf_list.keys())
 
     try:

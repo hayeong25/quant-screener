@@ -227,7 +227,7 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
     with open(etf_path, encoding="utf-8") as f:
         etf_cfg = yaml.safe_load(f) or {}
 
-    etf_list = {e["ticker"]: e["name"] for e in etf_cfg.get("etfs", [])}
+    etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_cfg.get("etfs", []) if "ticker" in e}
     tickers = list(etf_list.keys())
 
     try:
@@ -313,7 +313,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         with open(settings_path, encoding="utf-8") as f:
             sell_cfg = (yaml.safe_load(f) or {}).get("sell_signals")
 
-    tickers = [h["ticker"] for h in holdings]
+    tickers = [h.get("ticker", "") for h in holdings if h.get("ticker")]
     try:
         prices = yf.download(tickers, period="1y", auto_adjust=True, progress=False)["Close"]
         if isinstance(prices, pd.Series):
@@ -336,9 +336,11 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
     sell_alerts = []
 
     for h in holdings:
-        tk = h["ticker"]
-        nm = h["name"]
-        shares = h["shares"]
+        tk = h.get("ticker", "")
+        if not tk:
+            continue
+        nm = h.get("name", tk)
+        shares = h.get("shares", 0)
         cost_krw = h.get("cost_krw", 0)
 
         if tk not in prices.columns:

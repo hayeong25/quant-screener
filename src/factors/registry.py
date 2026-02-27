@@ -50,7 +50,7 @@ class FactorRegistry:
                 for f in cat_cfg.get("factors", [])
             ]
             self.categories.append(
-                CategoryDef(name=cat_name, weight=cat_cfg["weight"], factors=factors)
+                CategoryDef(name=cat_name, weight=cat_cfg.get("weight", 0.2), factors=factors)
             )
         # 카테고리 가중치 합계 검증 및 정규화
         cat_weight_sum = sum(c.weight for c in self.categories)
