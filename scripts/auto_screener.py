@@ -387,56 +387,12 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
 
 
 # =========================================================================
-# 2. 유니버스 수집 (run_screener.py에서 가져옴)
+# 2. 유니버스 수집 — run_screener.py의 fetch_universe()를 재사용
 # =========================================================================
 def fetch_universe() -> tuple[list[str], dict[str, str]]:
-    """S&P 1500 + NASDAQ-100 유니버스를 수집한다."""
-    import io
-    import urllib.request
-
-    def _fetch_wiki(url, sym_col, nm_col):
-        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            html = resp.read().decode("utf-8")
-        tables = pd.read_html(io.StringIO(html))
-        df = tables[0]
-        s_col = n_col = None
-        for c in df.columns:
-            cl = str(c).lower().strip()
-            if cl in (sym_col.lower(), "symbol", "ticker", "ticker symbol"):
-                s_col = c
-            if cl in (nm_col.lower(), "security", "company", "company name", "name"):
-                n_col = c
-        if s_col is None:
-            s_col = df.columns[0]
-        if n_col is None:
-            n_col = df.columns[1]
-        result = df[[s_col, n_col]].copy()
-        result.columns = ["symbol", "name"]
-        result["symbol"] = result["symbol"].astype(str).str.strip().str.replace(".", "-", regex=False)
-        valid = result["symbol"].str.match(r"^[A-Z][A-Z0-9\-]{0,5}$")
-        return result[valid].reset_index(drop=True)
-
-    logger.info("유니버스 수집 중...")
-    all_stocks = pd.DataFrame(columns=["symbol", "name"])
-    sources = [
-        ("S&P 500", "https://en.wikipedia.org/wiki/List_of_S%26P_500_companies", "symbol", "security"),
-        ("S&P 400", "https://en.wikipedia.org/wiki/List_of_S%26P_400_companies", "symbol", "security"),
-        ("S&P 600", "https://en.wikipedia.org/wiki/List_of_S%26P_600_companies", "symbol", "security"),
-    ]
-    for label, url, sc, nc in sources:
-        try:
-            df = _fetch_wiki(url, sc, nc)
-            all_stocks = pd.concat([all_stocks, df], ignore_index=True)
-            logger.info("  %s: %d종목", label, len(df))
-        except Exception as e:
-            logger.warning("  %s 실패: %s", label, e)
-
-    all_stocks = all_stocks.drop_duplicates(subset="symbol", keep="first")
-    tickers = all_stocks["symbol"].tolist()
-    name_map = dict(zip(all_stocks["symbol"], all_stocks["name"]))
-    logger.info("유니버스: %d종목", len(tickers))
-    return tickers, name_map
+    """S&P 1500 + NASDAQ-100 유니버스를 수집한다 (run_screener 위임)."""
+    from scripts.run_screener import fetch_universe as _fetch
+    return _fetch()
 
 
 # =========================================================================

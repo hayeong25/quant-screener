@@ -18,6 +18,9 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
+# 타이밍 점수 → 정렬 우선순위 (낮을수록 먼저)
+_TIMING_SORT_ORDER = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
+
 # 프로젝트 루트
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
@@ -326,7 +329,7 @@ def load_dividend_etfs() -> pd.DataFrame:
             "3개월 평균(원)": f"₩{avg_3m_val:,}" if avg_3m_val else "-",
             "_score": score,
             "_fx": fx_rate,
-            "_timing_order": {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}.get(timing_score, 5),
+            "_timing_order": _TIMING_SORT_ORDER.get(timing_score, 5),
             "_div_yield_raw": div_yield,
         })
 
@@ -454,7 +457,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
             "3개월 평균(원)": f"₩{avg_3m_val:,}" if avg_3m_val else "-",
             "_score": score,
-            "_timing_order": {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}.get(timing_score, 5),
+            "_timing_order": _TIMING_SORT_ORDER.get(timing_score, 5),
             "_div_yield_raw": div_yield,
         })
 
