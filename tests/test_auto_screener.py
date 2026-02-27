@@ -424,3 +424,174 @@ class TestRegimeWeightAdjustment:
         # 상승장: 현금 비중 0% → 총 비중 ~1.0
         total_weight = portfolio_bull["weight"].sum()
         assert total_weight == pytest.approx(1.0, abs=0.01)
+
+
+# ── _download_prices_with_retry ────────────────────────────────────
+
+
+from unittest.mock import patch, MagicMock
+from scripts.auto_screener import (
+    _download_prices_with_retry,
+    _validate_and_save_results,
+)
+
+
+class TestDownloadPricesWithRetry:
+    """가격 다운로드 재시도 로직 테스트."""
+
+    @patch("scripts.auto_screener.time.sleep")
+    @patch("scripts.auto_screener.yf.download")
+    def test_success_on_first_attempt(self, mock_dl, mock_sleep):
+        """첫 시도 성공 시 재시도 없이 결과 반환."""
+        df = pd.DataFrame({"Close": [100, 101]})
+        mock_dl.return_value = df
+        result = _download_prices_with_retry(["AAPL"], period="2y", max_retries=3, retry_delay=0.01)
+        assert not result.empty
+        mock_dl.assert_called_once()
+        mock_sleep.assert_not_called()
+
+    @patch("scripts.auto_screener.time.sleep")
+    @patch("scripts.auto_screener.yf.download")
+    def test_success_on_second_attempt(self, mock_dl, mock_sleep):
+        """첫 시도 실패, 두 번째 시도 성공."""
+        df_ok = pd.DataFrame({"Close": [100, 101]})
+        mock_dl.side_effect = [Exception("network"), df_ok]
+        result = _download_prices_with_retry(["AAPL"], period="2y", max_retries=3, retry_delay=0.01)
+        assert not result.empty
+        assert mock_dl.call_count == 2
+        mock_sleep.assert_called_once()
+
+    @patch("scripts.auto_screener.time.sleep")
+    @patch("scripts.auto_screener.yf.download")
+    def test_all_retries_exhausted_returns_empty(self, mock_dl, mock_sleep):
+        """모든 재시도 실패 시 빈 DataFrame 반환."""
+        mock_dl.side_effect = Exception("persistent failure")
+        result = _download_prices_with_retry(["AAPL"], period="2y", max_retries=3, retry_delay=0.01)
+        assert result.empty
+        assert mock_dl.call_count == 3
+
+    @patch("scripts.auto_screener.time.sleep")
+    @patch("scripts.auto_screener.yf.download")
+    def test_empty_result_triggers_retry(self, mock_dl, mock_sleep):
+        """yfinance가 빈 DataFrame을 반환하면 재시도."""
+        empty_df = pd.DataFrame()
+        ok_df = pd.DataFrame({"Close": [100]})
+        mock_dl.side_effect = [empty_df, ok_df]
+        result = _download_prices_with_retry(["AAPL"], period="2y", max_retries=3, retry_delay=0.01)
+        assert not result.empty
+        assert mock_dl.call_count == 2
+
+
+# ── _validate_and_save_results ─────────────────────────────────────
+
+
+class TestValidateAndSaveResults:
+    """결과 검증 및 저장 테스트."""
+
+    def _make_screening(self, n=10):
+        """테스트용 스크리닝 DataFrame 생성."""
+        return pd.DataFrame({
+            "composite_score": np.random.uniform(30, 90, n),
+            "ticker": [f"T{i}" for i in range(n)],
+        }, index=[f"T{i}" for i in range(n)])
+
+    def _make_portfolio(self, n=10):
+        """테스트용 포트폴리오 DataFrame 생성."""
+        weights = np.ones(n) / n
+        return pd.DataFrame({
+            "weight": weights,
+            "ticker": [f"T{i}" for i in range(n)],
+        }, index=[f"T{i}" for i in range(n)])
+
+    def test_empty_screening_returns_false(self, tmp_path):
+        """빈 스크리닝 결과 시 False 반환, 파일 미생성."""
+        result = _validate_and_save_results(
+            screening=pd.DataFrame(),
+            portfolio=self._make_portfolio(),
+            factor_df=pd.DataFrame({"a": [1]}),
+            trend=pd.DataFrame({"b": [1]}),
+            output_dir=tmp_path,
+            suffix="US_20260228",
+            meta={"last_updated": "2026-02-28"},
+            market="US",
+        )
+        assert result is False
+        assert not (tmp_path / "screening_US_20260228.csv").exists()
+
+    def test_empty_portfolio_returns_false(self, tmp_path):
+        """빈 포트폴리오 결과 시 False 반환."""
+        result = _validate_and_save_results(
+            screening=self._make_screening(),
+            portfolio=pd.DataFrame(),
+            factor_df=pd.DataFrame({"a": [1]}),
+            trend=pd.DataFrame({"b": [1]}),
+            output_dir=tmp_path,
+            suffix="US_20260228",
+            meta={"last_updated": "2026-02-28"},
+            market="US",
+        )
+        assert result is False
+
+    def test_degenerate_scoring_returns_false(self, tmp_path):
+        """모든 종목이 동일 점수면 False 반환 (degenerate scoring)."""
+        screening = pd.DataFrame({
+            "composite_score": [50.0] * 10,
+        }, index=[f"T{i}" for i in range(10)])
+        result = _validate_and_save_results(
+            screening=screening,
+            portfolio=self._make_portfolio(),
+            factor_df=pd.DataFrame({"a": range(10)}),
+            trend=pd.DataFrame({"b": range(10)}),
+            output_dir=tmp_path,
+            suffix="US_20260228",
+            meta={"last_updated": "2026-02-28"},
+            market="US",
+        )
+        assert result is False
+
+    def test_valid_results_saved_successfully(self, tmp_path):
+        """정상 결과는 4개 CSV + 1개 meta JSON 생성."""
+        np.random.seed(42)
+        result = _validate_and_save_results(
+            screening=self._make_screening(),
+            portfolio=self._make_portfolio(),
+            factor_df=pd.DataFrame({"f": range(10)}),
+            trend=pd.DataFrame({"t": range(10)}),
+            output_dir=tmp_path,
+            suffix="US_20260228",
+            meta={"last_updated": "2026-02-28"},
+            market="US",
+        )
+        assert result is True
+        assert (tmp_path / "screening_US_20260228.csv").exists()
+        assert (tmp_path / "portfolio_US_20260228.csv").exists()
+        assert (tmp_path / "factors_US_20260228.csv").exists()
+        assert (tmp_path / "trend_analysis_US_20260228.csv").exists()
+        assert (tmp_path / "meta_US.json").exists()
+
+
+# ── _run_hourly_loop ──────────────────────────────────────────────
+
+
+from scripts.auto_screener import _run_hourly_loop
+
+
+class TestRunHourlyLoop:
+    """장중 파이프라인 루프 테스트."""
+
+    @patch("scripts.auto_screener._resolve_session_date")
+    def test_holiday_exits_immediately(self, mock_resolve):
+        """휴장일이면 즉시 종료 (무한 루프 방지)."""
+        mock_cal = MagicMock()
+        mock_cal.is_session.return_value = False
+
+        mock_resolve.return_value = pd.Timestamp("2026-01-01")
+
+        mock_ecals = MagicMock()
+        mock_ecals.get_calendar.return_value = mock_cal
+
+        with patch.dict("sys.modules", {"exchange_calendars": mock_ecals}):
+            _run_hourly_loop("config", 30, "KR", "XKRX")
+
+        # is_open_on_minute이 호출되지 않아야 함 (루프 진입 없이 종료)
+        mock_cal.is_open_on_minute.assert_not_called()

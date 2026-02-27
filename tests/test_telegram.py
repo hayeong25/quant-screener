@@ -566,3 +566,125 @@ class TestEtfRateLimiting:
         with patch("yfinance.download", side_effect=Exception("network error")):
             results = _fetch_etf_timings()
         assert results == []
+
+
+# ── _score_etf_timings 헬퍼 테스트 ────────────────────────────────────
+
+from src.notification.telegram import _score_etf_timings
+
+
+class TestScoreEtfTimings:
+    """_score_etf_timings 공유 ETF 스코어링 헬퍼 테스트."""
+
+    def _make_etf_prices(self, tickers, n=60, start=100.0, trend=0.001):
+        """ETF 가격 DataFrame 생성."""
+        dates = pd.bdate_range("2025-09-01", periods=n)
+        data = {tk: [start * (1 + trend) ** i for i in range(n)] for tk in tickers}
+        return pd.DataFrame(data, index=dates)
+
+    @patch("src.notification.telegram.compute_etf_score", return_value=75.0)
+    @patch("src.notification.telegram.compute_timing_score",
+           return_value=("지금 매수", 2, 0.8, 0.3))
+    def test_basic_scoring_returns_sorted(self, mock_timing, mock_etf):
+        """정상 입력 시 (이름, 티커, 타이밍) 튜플 리스트 반환."""
+        etf_list = {"SCHD": "Schwab Dividend", "VYM": "Vanguard HY"}
+        prices = self._make_etf_prices(["SCHD", "VYM"])
+        div_map = {"SCHD": 0.035, "VYM": 0.03}
+        beta_map = {"SCHD": 0.8, "VYM": 0.9}
+
+        result = _score_etf_timings(etf_list, prices, div_map, beta_map)
+
+        assert len(result) == 2
+        # 각 항목은 (name, ticker, timing)
+        for name, tk, timing in result:
+            assert isinstance(name, str)
+            assert tk in etf_list
+            assert timing == "지금 매수"
+
+    def test_empty_etf_list_returns_empty(self):
+        """빈 ETF 목록 시 빈 리스트 반환."""
+        result = _score_etf_timings({}, pd.DataFrame(), {}, {})
+        assert result == []
+
+    @patch("src.notification.telegram.compute_etf_score", return_value=50.0)
+    @patch("src.notification.telegram.compute_timing_score",
+           return_value=("매수 괜찮음", 1, 0.5, 0.5))
+    def test_ticker_not_in_prices_skipped(self, mock_timing, mock_etf):
+        """가격 데이터에 없는 티커는 건너뜀."""
+        etf_list = {"SCHD": "Schwab", "MISSING": "No Data"}
+        prices = self._make_etf_prices(["SCHD"])
+        result = _score_etf_timings(etf_list, prices, {"SCHD": 0.03}, {"SCHD": 0.8})
+        assert len(result) == 1
+        assert result[0][1] == "SCHD"
+
+    def test_all_nan_prices_skipped(self):
+        """모든 가격이 NaN인 ETF는 건너뜀 (dropna 후 len < 20)."""
+        import numpy as np
+        etf_list = {"NAN_ETF": "NaN Fund"}
+        dates = pd.bdate_range("2025-09-01", periods=60)
+        prices = pd.DataFrame({"NAN_ETF": [float("nan")] * 60}, index=dates)
+        result = _score_etf_timings(etf_list, prices, {"NAN_ETF": 0.02}, {"NAN_ETF": None})
+        assert result == []
+
+    @patch("src.notification.telegram.compute_etf_score", return_value=50.0)
+    @patch("src.notification.telegram.compute_timing_score",
+           return_value=("매수 괜찮음", 1, 0.5, 0.5))
+    def test_short_price_series_skipped(self, mock_timing, mock_etf):
+        """가격 데이터가 20일 미만이면 건너뜀."""
+        etf_list = {"SHORT": "Short Data"}
+        dates = pd.bdate_range("2025-09-01", periods=15)
+        prices = pd.DataFrame({"SHORT": [100 + i for i in range(15)]}, index=dates)
+        result = _score_etf_timings(etf_list, prices, {"SHORT": 0.02}, {"SHORT": 0.9})
+        assert result == []
+
+    @patch("src.notification.telegram.time.sleep")
+    @patch("src.notification.telegram.compute_etf_score", return_value=60.0)
+    @patch("src.notification.telegram.compute_timing_score",
+           return_value=("매수 괜찮음", 1, 0.5, 0.5))
+    def test_rate_limit_delay_applied(self, mock_timing, mock_etf, mock_sleep):
+        """rate_limit_delay > 0이면 5건마다 sleep 호출."""
+        tickers = [f"ETF{i}" for i in range(12)]
+        etf_list = {tk: f"ETF Name {i}" for i, tk in enumerate(tickers)}
+        prices = self._make_etf_prices(tickers)
+        div_map = {tk: 0.03 for tk in tickers}
+        beta_map = {tk: 0.8 for tk in tickers}
+
+        _score_etf_timings(etf_list, prices, div_map, beta_map, rate_limit_delay=0.5)
+
+        # 12 tickers: sleep at idx 4, 9 → 2 calls
+        assert mock_sleep.call_count == 2
+        for call in mock_sleep.call_args_list:
+            assert call[0][0] == 0.5
+
+    @patch("src.notification.telegram.time.sleep")
+    @patch("src.notification.telegram.compute_etf_score", return_value=60.0)
+    @patch("src.notification.telegram.compute_timing_score",
+           return_value=("매수 괜찮음", 1, 0.5, 0.5))
+    def test_no_delay_when_zero(self, mock_timing, mock_etf, mock_sleep):
+        """rate_limit_delay=0이면 sleep 호출 없음."""
+        tickers = [f"ETF{i}" for i in range(10)]
+        etf_list = {tk: f"Name {i}" for i, tk in enumerate(tickers)}
+        prices = self._make_etf_prices(tickers)
+        div_map = {tk: 0.03 for tk in tickers}
+        beta_map = {tk: 0.8 for tk in tickers}
+
+        _score_etf_timings(etf_list, prices, div_map, beta_map, rate_limit_delay=0.0)
+        mock_sleep.assert_not_called()
+
+    @patch("src.notification.telegram.compute_etf_score")
+    @patch("src.notification.telegram.compute_timing_score",
+           return_value=("지금 매수", 2, 0.8, 0.3))
+    def test_results_sorted_by_score_descending(self, mock_timing, mock_etf):
+        """결과가 ETF 점수 내림차순으로 정렬됨."""
+        # 서로 다른 점수 반환
+        mock_etf.side_effect = [30.0, 90.0, 60.0]
+        etf_list = {"A": "Low", "B": "High", "C": "Mid"}
+        prices = self._make_etf_prices(["A", "B", "C"])
+        div_map = {tk: 0.03 for tk in "ABC"}
+        beta_map = {tk: 0.8 for tk in "ABC"}
+
+        result = _score_etf_timings(etf_list, prices, div_map, beta_map)
+        # B(90) > C(60) > A(30)
+        assert result[0][1] == "B"
+        assert result[1][1] == "C"
+        assert result[2][1] == "A"
