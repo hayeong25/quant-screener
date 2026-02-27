@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
-import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -13,24 +11,9 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from src.utils import atomic_json_write as _atomic_json_write
+
 logger = logging.getLogger(__name__)
-
-
-def _atomic_json_write(path: Path, data: dict) -> None:
-    """JSON을 임시 파일에 쓴 후 원자적으로 교체한다."""
-    parent = path.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=parent, suffix=".tmp", prefix=path.stem + "_")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
 
 
 # 최적화 상수

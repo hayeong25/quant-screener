@@ -39,6 +39,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src.factors.registry import FactorRegistry
 from src.scoring.composite import CompositeScorer
 from src.portfolio.constructor import PortfolioConstructor
+from src.utils import atomic_json_write as _atomic_json_write
 
 logger = logging.getLogger("auto_screener")
 
@@ -78,24 +79,6 @@ def _atomic_csv_write(path: Path, df: pd.DataFrame, **kwargs) -> None:
         df.to_csv(tmp_path, **kwargs)
         os.replace(tmp_path, path)
     except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
-
-
-def _atomic_json_write(path: Path, data: dict) -> None:
-    """JSON을 임시 파일에 쓴 후 원자적으로 교체한다 (크래시 시 파일 손상 방지)."""
-    parent = path.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=parent, suffix=".tmp", prefix=path.stem + "_")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        os.replace(tmp_path, path)
-    except BaseException:
-        # 임시 파일 정리
         try:
             os.unlink(tmp_path)
         except OSError:
