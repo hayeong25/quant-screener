@@ -356,6 +356,7 @@ def _fill_kr_valuation(
             time.sleep(60)
 
         if _batch_skipped:
+            _consecutive_empty = 0  # 다음 배치에 재시도 기회 부여
             continue
 
         for tk in batch:

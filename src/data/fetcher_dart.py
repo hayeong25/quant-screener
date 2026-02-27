@@ -121,8 +121,13 @@ class DartFetcher:
         except (ValueError, TypeError):
             return None
 
-    def _extract_metrics(self, items: list[dict]) -> dict:
-        """DART 재무제표 항목 리스트에서 핵심 지표를 추출한다."""
+    def _extract_metrics(self, items: list[dict], reprt_code: str = "11011") -> dict:
+        """DART 재무제표 항목 리스트에서 핵심 지표를 추출한다.
+
+        Args:
+            items: DART API 응답 항목 리스트
+            reprt_code: 보고서 코드 (11011=사업, 11012=반기, 11014=3분기)
+        """
         result: dict = {}
         account_map = {
             "매출액": "revenue",
@@ -136,19 +141,27 @@ class DartFetcher:
             "매출원가": "cost_of_goods",
             "매출총이익": "gross_profit",
         }
+        # 손익계산서 항목: Q3(11014)→9개월 누적, H1(11012)→6개월 누적 → 연간화 필요
+        income_keys = {"revenue", "operating_income", "net_income", "cost_of_goods", "gross_profit"}
+        annualize_factor = 1.0
+        if reprt_code == "11014":
+            annualize_factor = 12.0 / 9.0
+        elif reprt_code == "11012":
+            annualize_factor = 12.0 / 6.0
+
         for item in items:
             name = item.get("account_nm", "").strip()
             if name in account_map:
                 key = account_map[name]
                 val = self._parse_amount(item.get("thstrm_amount"))
                 if val is not None and key not in result:
-                    result[key] = val
+                    result[key] = val * annualize_factor if key in income_keys else val
                 # 전기(전년도) 데이터도 추출
                 prev_val = self._parse_amount(item.get("frmtrm_amount"))
                 if prev_val is not None:
                     prev_key = f"{key}_prev"
                     if prev_key not in result:
-                        result[prev_key] = prev_val
+                        result[prev_key] = prev_val * annualize_factor if key in income_keys else prev_val
         return result
 
     # ── 전체 KR 유니버스 재무데이터 수집 ──────────────────────────────
@@ -201,7 +214,7 @@ class DartFetcher:
             if not items:
                 continue
 
-            metrics = self._extract_metrics(items)
+            metrics = self._extract_metrics(items, reprt_code=reprt_code)
             if metrics:
                 metrics["ticker"] = tk
                 records.append(metrics)
