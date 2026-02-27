@@ -31,7 +31,7 @@ from src.scoring.holdings import (
     recommend_qty as _recommend_qty_fn,
     assess_holding,
 )
-from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty
+from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty, compute_kr_etf_div_beta
 
 
 @st.cache_data(ttl=3600)
@@ -213,29 +213,14 @@ def load_dividend_etfs() -> pd.DataFrame:
     """배당 ETF 데이터를 수집하여 안정성 + 배당 수익률 기준으로 순위를 매긴다."""
     import yfinance as yf
 
-    # 주요 배당 ETF 목록
-    etf_list = {
-        "SCHD": "슈왑 미국 배당 ETF",
-        "VYM": "뱅가드 고배당 ETF",
-        "HDV": "iShares 고배당 ETF",
-        "DVY": "iShares 셀렉트 배당 ETF",
-        "SPYD": "SPDR 고배당 ETF",
-        "VIG": "뱅가드 배당 성장 ETF",
-        "DGRO": "iShares 배당 성장 ETF",
-        "NOBL": "ProShares 배당 귀족 ETF",
-        "SDY": "SPDR 배당 귀족 ETF",
-        "DIVO": "Amplify CWP 배당 인컴 ETF",
-        "JEPI": "JP모건 프리미엄 인컴 ETF",
-        "JEPQ": "JP모건 나스닥 프리미엄 인컴 ETF",
-        "QYLD": "Global X 나스닥 커버드콜 ETF",
-        "XYLD": "Global X S&P500 커버드콜 ETF",
-        "DGRW": "WisdomTree 배당 성장 ETF",
-        "FDL": "First Trust 고배당 ETF",
-        "SPHD": "Invesco 고배당 저변동 ETF",
-        "LVHD": "Legg Mason 저변동 고배당 ETF",
-        "CDC": "VictoryShares 배당 가속 ETF",
-        "RDVY": "First Trust 배당 상승 ETF",
-    }
+    # 주요 배당 ETF 목록 (config 파일에서 로드)
+    etf_cfg_path = ROOT / "config" / "us_dividend_etfs.yaml"
+    if not etf_cfg_path.exists():
+        logger.warning("config/us_dividend_etfs.yaml 없음")
+        return pd.DataFrame()
+    with open(etf_cfg_path, encoding="utf-8") as f:
+        _etf_cfg = yaml.safe_load(f) or {}
+    etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in _etf_cfg.get("etfs", []) if "ticker" in e}
 
     tickers = list(etf_list.keys())
 
@@ -389,28 +374,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     except Exception as e:
         logger.debug("KR ETF 장중 가격 조회 실패: %s", e)
 
-    # 배당금 이력 + 베타 수집
-    div_yield_map: dict[str, float] = {}
-    beta_map: dict[str, float] = {}
-    for tk in tickers:
-        try:
-            tk_obj = yf.Ticker(tk)
-            divs = tk_obj.dividends
-            if len(divs) > 0:
-                one_year_ago = pd.Timestamp.now() - pd.Timedelta(days=365)
-                _div_idx = divs.index.tz_localize(None) if divs.index.tz else divs.index
-                recent = divs[_div_idx >= one_year_ago]
-                total_div = recent.sum()
-                _ts_clean = prices[tk].dropna() if tk in prices.columns else pd.Series(dtype=float)
-                price_now = _kr_etf_latest.get(tk) or (_ts_clean.iloc[-1] if len(_ts_clean) > 0 else 0)
-                if price_now > 0:
-                    div_yield_map[tk] = total_div / float(price_now)
-            # 베타 조회
-            beta_val = (tk_obj.info or {}).get("beta")
-            if beta_val and beta_val > 0:
-                beta_map[tk] = float(beta_val)
-        except Exception as e:
-            logger.debug("KR ETF %s 배당/베타 조회 실패: %s", tk, e)
+    # 배당금 이력 + 베타 수집 (공유 모듈 위임)
+    div_yield_map, beta_map = compute_kr_etf_div_beta(tickers, prices, _kr_etf_latest)
 
     rows = []
     for tk in tickers:

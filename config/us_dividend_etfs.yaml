@@ -1,0 +1,52 @@
+# US 배당/인컴 ETF 목록
+# telegram.py, dashboard.py 공용 설정
+# 2026-02-28 기준
+
+etfs:
+  # 고배당
+  - ticker: "SCHD"
+    name: "슈왑 미국 배당"
+  - ticker: "VYM"
+    name: "뱅가드 고배당"
+  - ticker: "HDV"
+    name: "iShares 고배당"
+  - ticker: "DVY"
+    name: "iShares 셀렉트 배당"
+  - ticker: "SPYD"
+    name: "SPDR 고배당"
+
+  # 배당 성장
+  - ticker: "VIG"
+    name: "뱅가드 배당 성장"
+  - ticker: "DGRO"
+    name: "iShares 배당 성장"
+  - ticker: "NOBL"
+    name: "ProShares 배당 귀족"
+  - ticker: "SDY"
+    name: "SPDR 배당 귀족"
+  - ticker: "DGRW"
+    name: "WisdomTree 배당 성장"
+
+  # 프리미엄 인컴 / 커버드콜
+  - ticker: "DIVO"
+    name: "Amplify 배당 인컴"
+  - ticker: "JEPI"
+    name: "JP모건 프리미엄 인컴"
+  - ticker: "JEPQ"
+    name: "JP모건 나스닥 인컴"
+  - ticker: "QYLD"
+    name: "Global X 나스닥 커버드콜"
+  - ticker: "XYLD"
+    name: "Global X S&P500 커버드콜"
+
+  # 기타 배당
+  - ticker: "FDL"
+    name: "First Trust 고배당"
+  - ticker: "SPHD"
+    name: "Invesco 고배당 저변동"
+  - ticker: "LVHD"
+    name: "Legg Mason 저변동 고배당"
+  - ticker: "CDC"
+    name: "VictoryShares 배당 가속"
+  - ticker: "RDVY"
+    name: "First Trust 배당 상승"
