@@ -83,6 +83,14 @@ def detect_regime(
             signals={"error": "데이터 부족"}, adjustments=REGIME_ADJUSTMENTS["sideways"],
         )
 
+    # 후미 NaN 제거 (yfinance 데이터에서 흔히 발생)
+    benchmark_prices = benchmark_prices.dropna()
+    if len(benchmark_prices) < 50:
+        return MarketRegime(
+            regime="sideways", label="횡보장", confidence=0.0,
+            signals={"error": "데이터 부족 (NaN 제거 후)"}, adjustments=REGIME_ADJUSTMENTS["sideways"],
+        )
+
     current = float(benchmark_prices.iloc[-1])
 
     # ── 1) 이동평균 위치 (가중치: 3) ──

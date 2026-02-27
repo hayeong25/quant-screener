@@ -77,7 +77,11 @@ def main():
 
     # 2. 가격 데이터
     close_prices, volume_data = fetch_prices(tickers, period=args.period)
-    spy = yf.download("SPY", period=args.period, auto_adjust=True, progress=False)["Close"]
+    _spy_raw = yf.download("SPY", period=args.period, auto_adjust=True, progress=False)
+    if _spy_raw.empty:
+        logger.error("SPY 벤치마크 데이터 수집 실패 — 백테스트 중단")
+        return
+    spy = _spy_raw["Close"]
     if isinstance(spy, pd.DataFrame):
         spy = spy.iloc[:, 0]
 

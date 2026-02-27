@@ -124,6 +124,35 @@ class TestRegimeMultiColumnDataFrame:
         assert result.confidence == 0.0
 
 
+class TestRegimeNaNHandling:
+    """후미 NaN이 포함된 benchmark_prices 처리 테스트."""
+
+    def test_trailing_nan_dropped_before_analysis(self):
+        """후미 NaN이 있어도 정상 레짐이 감지되어야 한다."""
+        prices = pd.Series(
+            np.cumsum(np.random.normal(0.5, 0.3, 260)) + 100,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        # 후미 NaN 5개 추가
+        nan_tail = pd.Series(
+            [float("nan")] * 5,
+            index=pd.bdate_range("2025-01-07", periods=5),
+        )
+        prices_with_nan = pd.concat([prices, nan_tail])
+        result = detect_regime(prices_with_nan)
+        assert result.regime in ["bull", "bear", "sideways"]
+        # 시그널 값에 'nan' 문자열이 없어야 한다
+        for v in result.signals.values():
+            assert "nan" not in str(v).lower(), f"NaN leaked into signal: {v}"
+
+    def test_all_nan_returns_sideways(self):
+        """전체 NaN 입력 시 sideways (데이터 부족)."""
+        prices = pd.Series([float("nan")] * 100)
+        result = detect_regime(prices)
+        assert result.regime == "sideways"
+        assert result.confidence == 0.0
+
+
 class TestETFScoring:
     """ETF 스코어링 모듈 테스트."""
 
