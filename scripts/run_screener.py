@@ -676,7 +676,7 @@ def apply_universe_filter(
     before = len(factor_df)
 
     # KR 시장: config 값이 USD 기준이므로 KRW 환산 (근사 환율)
-    _fx = 1400.0 if market == "KR" else 1.0
+    _fx = 1450.0 if market == "KR" else 1.0
 
     # 시가총액 필터
     min_mcap = filters.get("min_market_cap", 0) * _fx

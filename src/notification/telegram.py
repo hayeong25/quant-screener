@@ -312,8 +312,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         try:
             fx = float(yf.Ticker("USDKRW=X").history(period="1d")["Close"].iloc[-1])
         except Exception as e:
-            logger.warning("USDKRW 환율 조회 실패, 기본값 1400 사용: %s", e)
-            fx = 1400.0
+            logger.warning("USDKRW 환율 조회 실패, 기본값 1450 사용: %s", e)
+            fx = 1450.0
 
     aggressive_buy = []
     stop_loss_list = []
