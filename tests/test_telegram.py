@@ -1,8 +1,18 @@
-"""텔레그램 메시지 분할 테스트."""
+"""텔레그램 메시지 분할 및 알림 기능 테스트."""
 
-from unittest.mock import patch
+from unittest.mock import patch, MagicMock, PropertyMock
+import json
 
-from src.notification.telegram import _split_and_send, MAX_MSG_LEN
+import pandas as pd
+import pytest
+
+from src.notification.telegram import (
+    _split_and_send,
+    _fetch_holdings_combined,
+    _fetch_etf_timings,
+    send_screening_alert,
+    MAX_MSG_LEN,
+)
 
 
 class TestSplitAndSend:
@@ -119,3 +129,440 @@ class TestSplitAndSend:
         msg = "<b>Title</b>\nBody text"
         assert _split_and_send(msg) is True
         mock_send.assert_called_once_with(msg)
+
+
+# ── 가격 시계열 헬퍼 ──────────────────────────────────────────────────────
+
+def _make_price_df(tickers, start=100.0, n=60, trend=0.001):
+    """여러 티커에 대한 가격 DataFrame 생성."""
+    dates = pd.bdate_range("2025-09-01", periods=n)
+    data = {}
+    for tk in tickers:
+        data[tk] = [start * (1 + trend) ** i for i in range(n)]
+    return pd.DataFrame(data, index=dates)
+
+
+def _setup_holdings_yaml(tmp_path, content):
+    """config 디렉토리에 holdings YAML 파일 생성."""
+    config_dir = tmp_path / "config"
+    config_dir.mkdir(exist_ok=True)
+    (config_dir / "my_holdings.yaml").write_text(content, encoding="utf-8")
+
+
+def _mock_yf_download(prices_df):
+    """yfinance.download mock — ["Close"] 접근 시 prices_df 반환."""
+    mock_result = MagicMock()
+    mock_result.__getitem__ = MagicMock(return_value=prices_df)
+    return mock_result
+
+
+# ── _fetch_holdings_combined 테스트 ─────────────────────────────────────
+
+class TestFetchHoldingsCombined:
+    """_fetch_holdings_combined 보유종목 통합 분석 테스트."""
+
+    def test_no_holdings_yaml_returns_empty(self, tmp_path):
+        """my_holdings.yaml 파일이 없으면 빈 리스트 반환."""
+        # config 디렉토리 없음
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            agg, stop, sell = _fetch_holdings_combined("US")
+        assert agg == []
+        assert stop == []
+        assert sell == []
+
+    def test_empty_holdings_list_returns_empty(self, tmp_path):
+        """holdings 키가 빈 리스트면 빈 결과 반환."""
+        _setup_holdings_yaml(tmp_path, "holdings: []\n")
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            agg, stop, sell = _fetch_holdings_combined("US")
+        assert agg == []
+        assert stop == []
+        assert sell == []
+
+    def test_empty_holdings_kr_returns_empty(self, tmp_path):
+        """KR 시장에서 holdings_kr 키가 없으면 빈 결과 반환."""
+        _setup_holdings_yaml(
+            tmp_path,
+            "holdings:\n  - ticker: AAPL\n    name: Apple\n    shares: 10\n",
+        )
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            agg, stop, sell = _fetch_holdings_combined("KR")
+        assert agg == []
+        assert stop == []
+        assert sell == []
+
+    def test_missing_ticker_in_price_data_skipped(self, tmp_path):
+        """가격 데이터에 없는 티커는 건너뛴다."""
+        _setup_holdings_yaml(
+            tmp_path,
+            "holdings:\n"
+            "  - ticker: AAPL\n"
+            "    name: Apple\n"
+            "    shares: 10\n"
+            "    cost_krw: 1450000\n"
+            "  - ticker: MISSING\n"
+            "    name: Missing Corp\n"
+            "    shares: 5\n"
+            "    cost_krw: 500000\n",
+        )
+
+        # AAPL 가격만 있고 MISSING은 없음
+        prices_df = _make_price_df(["AAPL"], start=100, n=60, trend=0.001)
+
+        mock_fx_ticker = MagicMock()
+        mock_fx_ticker.history.return_value = pd.DataFrame({"Close": [1450.0]})
+        mock_aapl_ticker = MagicMock()
+        mock_aapl_ticker.info = {"trailingPE": 25}
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
+             patch("yfinance.Ticker", side_effect=lambda tk: mock_fx_ticker if tk == "USDKRW=X" else mock_aapl_ticker), \
+             patch("src.notification.telegram.compute_holding_score", return_value=3), \
+             patch("src.notification.telegram.compute_sell_signals") as mock_sell:
+            mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=0)
+            agg, stop, sell = _fetch_holdings_combined("US")
+
+        # MISSING은 prices.columns에 없으므로 건너뜀 — 에러 없이 완료
+        assert isinstance(agg, list)
+        assert isinstance(stop, list)
+        assert isinstance(sell, list)
+
+    def test_positive_pnl_aggressive_buy(self, tmp_path):
+        """holding_score >= 5이면 적극 추가 매수 리스트에 포함."""
+        _setup_holdings_yaml(
+            tmp_path,
+            "holdings:\n"
+            "  - ticker: AAPL\n"
+            "    name: Apple\n"
+            "    shares: 10\n"
+            "    cost_krw: 1000000\n",
+        )
+
+        prices_df = _make_price_df(["AAPL"], start=100, n=60, trend=0.002)
+
+        mock_fx_ticker = MagicMock()
+        mock_fx_ticker.history.return_value = pd.DataFrame({"Close": [1450.0]})
+        mock_tk = MagicMock()
+        mock_tk.info = {}
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
+             patch("yfinance.Ticker", side_effect=lambda tk: mock_fx_ticker if tk == "USDKRW=X" else mock_tk), \
+             patch("src.notification.telegram.compute_holding_score", return_value=6), \
+             patch("src.notification.telegram.compute_sell_signals") as mock_sell:
+            mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=5.0)
+            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+
+        assert len(agg) == 1
+        assert "Apple" in agg[0]
+        assert len(stop) == 0
+
+    def test_negative_pnl_stop_loss(self, tmp_path):
+        """holding_score <= -3이면 손절 검토 리스트에 포함."""
+        _setup_holdings_yaml(
+            tmp_path,
+            "holdings:\n"
+            "  - ticker: BAD\n"
+            "    name: BadCorp\n"
+            "    shares: 10\n"
+            "    cost_krw: 2000000\n",
+        )
+
+        prices_df = _make_price_df(["BAD"], start=80, n=60, trend=-0.002)
+
+        mock_fx_ticker = MagicMock()
+        mock_fx_ticker.history.return_value = pd.DataFrame({"Close": [1450.0]})
+        mock_tk = MagicMock()
+        mock_tk.info = {}
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
+             patch("yfinance.Ticker", side_effect=lambda tk: mock_fx_ticker if tk == "USDKRW=X" else mock_tk), \
+             patch("src.notification.telegram.compute_holding_score", return_value=-4), \
+             patch("src.notification.telegram.compute_sell_signals") as mock_sell:
+            mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=-10.0)
+            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+
+        assert len(stop) == 1
+        assert "BadCorp" in stop[0]
+        assert len(agg) == 0
+
+    def test_sell_signal_high_urgency(self, tmp_path):
+        """sell urgency >= 1이면 매도 시그널 리스트에 포함."""
+        _setup_holdings_yaml(
+            tmp_path,
+            "holdings:\n"
+            "  - ticker: SELL\n"
+            "    name: SellCorp\n"
+            "    shares: 10\n"
+            "    cost_krw: 1500000\n",
+        )
+
+        prices_df = _make_price_df(["SELL"], start=90, n=60, trend=-0.001)
+
+        mock_fx_ticker = MagicMock()
+        mock_fx_ticker.history.return_value = pd.DataFrame({"Close": [1450.0]})
+        mock_tk = MagicMock()
+        mock_tk.info = {}
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
+             patch("yfinance.Ticker", side_effect=lambda tk: mock_fx_ticker if tk == "USDKRW=X" else mock_tk), \
+             patch("src.notification.telegram.compute_holding_score", return_value=0), \
+             patch("src.notification.telegram.compute_sell_signals") as mock_sell, \
+             patch("src.notification.telegram.sell_urgency_label", return_value="위험"):
+            mock_sell.return_value = MagicMock(
+                urgency=4, action="전량 매도", reasons=["손절 기준 도달", "RSI 과매도"],
+                pnl_pct=-8.0,
+            )
+            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+
+        assert len(sell_alerts) == 1
+        assert sell_alerts[0]["ticker"] == "SELL"
+        assert sell_alerts[0]["urgency"] == 4
+
+    def test_kr_market_fx_rate_is_one(self, tmp_path):
+        """KR 시장에서는 fx=1.0 (USDKRW 환율 조회 안 함)."""
+        _setup_holdings_yaml(
+            tmp_path,
+            "holdings_kr:\n"
+            "  - ticker: 005930.KS\n"
+            "    name: Samsung\n"
+            "    shares: 10\n"
+            "    cost_krw: 700000\n",
+        )
+
+        prices_df = _make_price_df(["005930.KS"], start=70000, n=60, trend=0.001)
+
+        mock_tk = MagicMock()
+        mock_tk.info = {}
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=_mock_yf_download(prices_df)) as mock_dl, \
+             patch("yfinance.Ticker", return_value=mock_tk) as mock_ticker_cls, \
+             patch("src.notification.telegram.compute_holding_score", return_value=3), \
+             patch("src.notification.telegram.compute_sell_signals") as mock_sell:
+            mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=5.0)
+            agg, stop, sell_alerts = _fetch_holdings_combined("KR")
+
+            # USDKRW=X 조회를 하지 않아야 함
+            for call in mock_ticker_cls.call_args_list:
+                assert call[0][0] != "USDKRW=X"
+
+    def test_fx_rate_fallback_on_failure(self, tmp_path):
+        """USDKRW 환율 조회 실패 시 기본값 1450 사용."""
+        _setup_holdings_yaml(
+            tmp_path,
+            "holdings:\n"
+            "  - ticker: AAPL\n"
+            "    name: Apple\n"
+            "    shares: 10\n"
+            "    cost_krw: 1450000\n",
+        )
+
+        prices_df = _make_price_df(["AAPL"], start=100, n=60, trend=0.001)
+
+        # USDKRW=X 조회 실패
+        mock_fx_ticker = MagicMock()
+        mock_fx_ticker.history.side_effect = Exception("network error")
+        mock_tk = MagicMock()
+        mock_tk.info = {}
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
+             patch("yfinance.Ticker", side_effect=lambda tk: mock_fx_ticker if tk == "USDKRW=X" else mock_tk), \
+             patch("src.notification.telegram.compute_holding_score", return_value=3), \
+             patch("src.notification.telegram.compute_sell_signals") as mock_sell:
+            mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=0.5)
+            # 에러 없이 정상 완료해야 함 (fallback 1450 사용)
+            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+
+        assert isinstance(agg, list)
+
+    def test_price_download_failure_returns_empty(self, tmp_path):
+        """가격 다운로드 실패 시 빈 결과 반환."""
+        _setup_holdings_yaml(
+            tmp_path,
+            "holdings:\n"
+            "  - ticker: AAPL\n"
+            "    name: Apple\n"
+            "    shares: 10\n"
+            "    cost_krw: 1000000\n",
+        )
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", side_effect=Exception("API error")):
+            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+
+        assert agg == []
+        assert stop == []
+        assert sell_alerts == []
+
+    def test_zero_cost_krw_uses_current_price(self, tmp_path):
+        """cost_krw=0이면 cost_per_share=current로 PnL~0%."""
+        _setup_holdings_yaml(
+            tmp_path,
+            "holdings:\n"
+            "  - ticker: AAPL\n"
+            "    name: Apple\n"
+            "    shares: 10\n"
+            "    cost_krw: 0\n",
+        )
+
+        prices_df = _make_price_df(["AAPL"], start=100, n=60, trend=0.001)
+
+        mock_fx_ticker = MagicMock()
+        mock_fx_ticker.history.return_value = pd.DataFrame({"Close": [1450.0]})
+        mock_tk = MagicMock()
+        mock_tk.info = {}
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
+             patch("yfinance.Ticker", side_effect=lambda tk: mock_fx_ticker if tk == "USDKRW=X" else mock_tk), \
+             patch("src.notification.telegram.compute_holding_score", return_value=0) as mock_hold, \
+             patch("src.notification.telegram.compute_sell_signals") as mock_sell:
+            mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=0.0)
+            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+
+        # cost_krw=0 → cost_per_share=current → pnl~0
+        mock_hold.assert_called_once()
+        call_args = mock_hold.call_args
+        assert abs(call_args[0][1]) < 1e-5  # pnl_pct ~= 0
+
+
+# ── send_screening_alert 테스트 ─────────────────────────────────────────
+
+class TestSendScreeningAlert:
+    """send_screening_alert 메인 함수 테스트."""
+
+    def test_no_bot_token_returns_false(self):
+        """BOT_TOKEN 미설정 시 False 반환."""
+        with patch("src.notification.telegram.BOT_TOKEN", ""), \
+             patch("src.notification.telegram.CHAT_ID", "123"):
+            result = send_screening_alert("US")
+        assert result is False
+
+    def test_no_chat_id_returns_false(self):
+        """CHAT_ID 미설정 시 False 반환."""
+        with patch("src.notification.telegram.BOT_TOKEN", "tok"), \
+             patch("src.notification.telegram.CHAT_ID", ""):
+            result = send_screening_alert("US")
+        assert result is False
+
+    def test_no_meta_json_returns_false(self, tmp_path):
+        """meta_{market}.json 없으면 False 반환."""
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+
+        with patch("src.notification.telegram.BOT_TOKEN", "tok"), \
+             patch("src.notification.telegram.CHAT_ID", "123"), \
+             patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            result = send_screening_alert("US")
+        assert result is False
+
+    def test_no_screening_csv_returns_false(self, tmp_path):
+        """스크리닝 CSV 없으면 False 반환."""
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        meta = {"last_updated": "2026-02-27"}
+        (output_dir / "meta_US.json").write_text(json.dumps(meta), encoding="utf-8")
+
+        with patch("src.notification.telegram.BOT_TOKEN", "tok"), \
+             patch("src.notification.telegram.CHAT_ID", "123"), \
+             patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            result = send_screening_alert("US")
+        assert result is False
+
+    def test_corrupt_meta_json_returns_false(self, tmp_path):
+        """meta JSON 파싱 실패 시 False 반환."""
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        (output_dir / "meta_US.json").write_text("NOT JSON {{", encoding="utf-8")
+
+        with patch("src.notification.telegram.BOT_TOKEN", "tok"), \
+             patch("src.notification.telegram.CHAT_ID", "123"), \
+             patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            result = send_screening_alert("US")
+        assert result is False
+
+    def test_us_fallback_meta_path(self, tmp_path):
+        """US 시장에서 meta_US.json 없으면 meta.json 폴백 시도."""
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        # meta.json만 있고 meta_US.json은 없음, CSV도 없으면 결국 False
+        meta = {"last_updated": "2026-02-27"}
+        (output_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+
+        with patch("src.notification.telegram.BOT_TOKEN", "tok"), \
+             patch("src.notification.telegram.CHAT_ID", "123"), \
+             patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            # meta 로드 성공, CSV 없어서 False
+            result = send_screening_alert("US")
+        assert result is False
+
+
+# ── ETF rate limiting 테스트 ────────────────────────────────────────────
+
+class TestEtfRateLimiting:
+    """ETF 가격 수집 시 rate limiting 로직 테스트."""
+
+    @patch("src.notification.telegram.time.sleep")
+    @patch("src.notification.telegram.compute_etf_score", return_value=50.0)
+    @patch("src.notification.telegram.compute_timing_score", return_value=("매수 괜찮음", 1, 0.5, 0.5))
+    def test_us_etf_rate_limit_sleep_every_5(self, mock_timing, mock_etf_score, mock_sleep):
+        """US 배당 ETF: 5건마다 0.5초 sleep."""
+        etf_tickers = [
+            "SCHD", "VYM", "HDV", "DVY", "SPYD",
+            "VIG", "DGRO", "NOBL", "SDY", "DIVO",
+            "JEPI", "JEPQ", "QYLD", "XYLD", "DGRW",
+            "FDL", "SPHD", "LVHD", "CDC", "RDVY",
+        ]
+        dates = pd.bdate_range("2025-09-01", periods=60)
+        prices_data = {tk: [100 + i * 0.1 for i in range(60)] for tk in etf_tickers}
+        prices_df = pd.DataFrame(prices_data, index=dates)
+
+        mock_info = MagicMock()
+        mock_info.info = {"yield": 0.03, "beta3Year": 0.8}
+
+        with patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
+             patch("yfinance.Ticker", return_value=mock_info):
+            results = _fetch_etf_timings()
+
+        # 20개 ETF → 인덱스 4,9,14,19에서 sleep (5건마다) = 4회
+        assert mock_sleep.call_count == 4
+        for call in mock_sleep.call_args_list:
+            assert call[0][0] == 0.5
+
+    @patch("src.notification.telegram.time.sleep")
+    @patch("src.notification.telegram.compute_etf_score", return_value=50.0)
+    @patch("src.notification.telegram.compute_timing_score", return_value=("지금 매수", 2, 0.8, 0.3))
+    def test_us_etf_info_failure_skips_ticker(self, mock_timing, mock_etf_score, mock_sleep):
+        """ETF info 조회 실패 시 해당 티커 건너뛰기 (continue)."""
+        etf_tickers = [
+            "SCHD", "VYM", "HDV", "DVY", "SPYD",
+            "VIG", "DGRO", "NOBL", "SDY", "DIVO",
+            "JEPI", "JEPQ", "QYLD", "XYLD", "DGRW",
+            "FDL", "SPHD", "LVHD", "CDC", "RDVY",
+        ]
+        dates = pd.bdate_range("2025-09-01", periods=60)
+        prices_data = {tk: [100 + i * 0.1 for i in range(60)] for tk in etf_tickers}
+        prices_df = pd.DataFrame(prices_data, index=dates)
+
+        # info 조회 시 예외 발생
+        mock_ticker = MagicMock()
+        type(mock_ticker).info = PropertyMock(side_effect=Exception("timeout"))
+
+        with patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
+             patch("yfinance.Ticker", return_value=mock_ticker):
+            results = _fetch_etf_timings()
+
+        # 모든 ETF가 info 실패로 스킵됨 → 빈 리스트
+        assert results == []
+
+    def test_us_etf_download_failure_returns_empty(self):
+        """ETF 가격 다운로드 전체 실패 시 빈 리스트 반환."""
+        with patch("yfinance.download", side_effect=Exception("network error")):
+            results = _fetch_etf_timings()
+        assert results == []
