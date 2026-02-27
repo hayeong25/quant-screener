@@ -481,3 +481,93 @@ class TestTurnoverEdgeCases:
         """둘 다 비어있으면 turnover = 0."""
         turnover = BacktestEngine._calc_turnover({}, {})
         assert turnover == pytest.approx(0.0)
+
+
+class TestConvictionWeightBranches:
+    """conviction_weight 추가 분기 테스트."""
+
+    @pytest.fixture
+    def pc(self):
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+        return pc
+
+    def test_high_score_low_vol_gets_higher_weight(self, pc):
+        """고점수 + 저변동성 → 고비중."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        scored = pd.DataFrame({
+            "composite_score": [90.0, 90.0, 50.0],
+            "rank": [1, 2, 3],
+        }, index=["HIGH_LOWVOL", "HIGH_HIVOL", "LOW_LOWVOL"])
+        prices = pd.DataFrame({
+            "HIGH_LOWVOL": 100 * np.cumprod(1 + np.random.normal(0, 0.005, 60)),
+            "HIGH_HIVOL": 100 * np.cumprod(1 + np.random.normal(0, 0.05, 60)),
+            "LOW_LOWVOL": 100 * np.cumprod(1 + np.random.normal(0, 0.005, 60)),
+        }, index=dates)
+        result = pc.conviction_weight(scored, prices=prices)
+        # 같은 점수에서 저변동성이 고변동성보다 높은 비중
+        assert result.loc["HIGH_LOWVOL", "weight"] > result.loc["HIGH_HIVOL", "weight"]
+        # 점수가 높으면 같은 변동성이라도 높은 비중
+        assert result.loc["HIGH_LOWVOL", "weight"] > result.loc["LOW_LOWVOL", "weight"]
+
+    def test_none_prices_falls_back_to_score_weight(self, pc):
+        """prices=None → score_weight fallback."""
+        scored = pd.DataFrame({
+            "composite_score": [80.0, 60.0, 40.0],
+            "rank": [1, 2, 3],
+        }, index=["A", "B", "C"])
+        result_conv = pc.conviction_weight(scored, prices=None)
+        result_score = pc.score_weight(scored)
+        pd.testing.assert_frame_equal(result_conv, result_score)
+
+    def test_all_tickers_short_data_falls_back(self, pc):
+        """모든 종목 가격 < 20일 → score_weight fallback."""
+        scored = pd.DataFrame({
+            "composite_score": [80.0, 70.0],
+            "rank": [1, 2],
+        }, index=["A", "B"])
+        # 10일치 데이터 (< 20일 필요)
+        prices = pd.DataFrame({
+            "A": np.linspace(100, 105, 10),
+            "B": np.linspace(50, 55, 10),
+        })
+        result_conv = pc.conviction_weight(scored, prices=prices)
+        result_score = pc.score_weight(scored)
+        pd.testing.assert_frame_equal(result_conv, result_score)
+
+    def test_weights_sum_to_one(self, pc):
+        """확신도 비중 합계 = 1.0."""
+        np.random.seed(123)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        scored = pd.DataFrame({
+            "composite_score": [90.0, 80.0, 70.0, 60.0, 50.0],
+            "rank": [1, 2, 3, 4, 5],
+        }, index=[f"S{i}" for i in range(5)])
+        prices = pd.DataFrame({
+            f"S{i}": 100 * np.cumprod(1 + np.random.normal(0.001, 0.02, 60))
+            for i in range(5)
+        }, index=dates)
+        result = pc.conviction_weight(scored, prices=prices)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+
+    def test_negative_composite_scores_clipped_to_zero(self, pc):
+        """음수 composite_score → 0으로 클리핑, 비중 0."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        scored = pd.DataFrame({
+            "composite_score": [80.0, -10.0, 60.0],
+            "rank": [1, 2, 3],
+        }, index=["POS", "NEG", "MID"])
+        prices = pd.DataFrame({
+            "POS": 100 * np.cumprod(1 + np.random.normal(0, 0.02, 60)),
+            "NEG": 100 * np.cumprod(1 + np.random.normal(0, 0.02, 60)),
+            "MID": 100 * np.cumprod(1 + np.random.normal(0, 0.02, 60)),
+        }, index=dates)
+        result = pc.conviction_weight(scored, prices=prices)
+        # 음수 점수 클리핑 → 비중 0
+        assert result.loc["NEG", "weight"] == pytest.approx(0.0, abs=1e-10)
+        # 양수 점수만 비중 배분
+        assert result.loc["POS", "weight"] > 0
+        assert result.loc["MID", "weight"] > 0
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)

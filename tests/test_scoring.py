@@ -978,3 +978,80 @@ class TestCompositeSectorNeutralSmallGroup:
         # Small 섹터 종목도 유효한 점수를 가져야 함
         assert pd.notna(result.loc["T0", "composite_score"])
         assert pd.notna(result.loc["T1", "composite_score"])
+
+
+class TestHoldingsFundamentals:
+    """compute_holding_score 펀더멘탈 분기 테스트."""
+
+    def _make_ts(self, start=100, end=100, n=60):
+        return pd.Series(np.linspace(start, end, n))
+
+    def test_low_pe_adds_score(self):
+        """PE ratio < 0.65 × benchmark → +2 점."""
+        from src.scoring.holdings import compute_holding_score, MARKET_BENCH
+        ts = self._make_ts()
+        low_pe = MARKET_BENCH["pe"] * 0.5  # 0.5 < 0.65
+        fund = {"forwardPE": low_pe}
+        score_low = compute_holding_score(ts, 0.0, fund)
+        score_none = compute_holding_score(ts, 0.0, {})
+        assert score_low - score_none == 2
+
+    def test_high_pe_subtracts_score(self):
+        """PE ratio > 1.5 × benchmark → -1 점."""
+        from src.scoring.holdings import compute_holding_score, MARKET_BENCH
+        ts = self._make_ts()
+        high_pe = MARKET_BENCH["pe"] * 2.0  # 2.0 > 1.5
+        fund = {"forwardPE": high_pe}
+        score_high = compute_holding_score(ts, 0.0, fund)
+        score_none = compute_holding_score(ts, 0.0, {})
+        assert score_high - score_none == -1
+
+    def test_negative_roe_subtracts_score(self):
+        """ROE < 0 → -1 점."""
+        from src.scoring.holdings import compute_holding_score
+        ts = self._make_ts()
+        fund = {"returnOnEquity": -0.05}
+        score_neg = compute_holding_score(ts, 0.0, fund)
+        score_none = compute_holding_score(ts, 0.0, {})
+        assert score_neg - score_none == -1
+
+    def test_high_debt_to_equity_subtracts_score(self):
+        """D/E ratio > 1.8 × benchmark → -1 점."""
+        from src.scoring.holdings import compute_holding_score, MARKET_BENCH
+        ts = self._make_ts()
+        high_de = MARKET_BENCH["de"] * 2.0  # 2.0 > 1.8
+        fund = {"debtToEquity": high_de}
+        score_high_de = compute_holding_score(ts, 0.0, fund)
+        score_none = compute_holding_score(ts, 0.0, {})
+        assert score_high_de - score_none == -1
+
+    def test_all_nan_fundamentals_no_contribution(self):
+        """모든 펀더멘탈이 NaN → 펀더멘탈 기여분 0."""
+        from src.scoring.holdings import compute_holding_score
+        ts = self._make_ts()
+        fund_nan = {
+            "forwardPE": float("nan"),
+            "returnOnEquity": float("nan"),
+            "profitMargins": float("nan"),
+            "debtToEquity": float("nan"),
+            "revenueGrowth": float("nan"),
+            "earningsGrowth": float("nan"),
+        }
+        score_nan = compute_holding_score(ts, 0.0, fund_nan)
+        score_empty = compute_holding_score(ts, 0.0, {})
+        assert score_nan == score_empty
+
+    def test_missing_benchmark_keys_use_defaults(self):
+        """벤치마크에 키가 없으면 MARKET_BENCH 기본값 사용."""
+        from src.scoring.holdings import compute_holding_score, MARKET_BENCH
+        ts = self._make_ts()
+        # industry/sector 매칭 없으면 MARKET_BENCH fallback
+        fund = {
+            "industry": "NonExistentIndustry999",
+            "sector": "NonExistentSector999",
+            "forwardPE": MARKET_BENCH["pe"] * 0.5,  # low PE → +2
+        }
+        score = compute_holding_score(ts, 0.0, fund)
+        score_base = compute_holding_score(ts, 0.0, {})
+        # MARKET_BENCH 기본값 기준으로 low PE → +2 적용
+        assert score - score_base == 2
