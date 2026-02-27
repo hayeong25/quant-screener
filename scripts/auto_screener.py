@@ -734,92 +734,40 @@ def _check_stale_data(output_dir: Path, market: str, threshold_hours: int = 48) 
         pass
 
 
-def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") -> None:
-    """파이프라인 내부 구현 (락 획득 후 호출)."""
-    start = time.time()
-    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
-    logger.info("=== 파이프라인 시작: %s [%s] ===", timestamp, market)
+def _download_prices_with_retry(
+    tickers: list[str], period: str = "2y", max_retries: int = 3, retry_delay: float = 30,
+) -> pd.DataFrame:
+    """가격 데이터를 다운로드한다 (최대 max_retries회 재시도).
 
-    # 0) 데이터 신선도 검사 (연속 실패 감지)
-    _check_stale_data(PROJECT_ROOT / "output", market)
-
-    # 1) 섹터 전망 분석
-    if market == "KR":
-        sector_outlook = analyze_kr_market_sentiment()
-        if not sector_outlook:
-            logger.info("한국 시장 — 섹터 가중치 기본값(1.0) 사용")
-    else:
-        sector_outlook = analyze_market_sentiment()
-
-    # 2) 유니버스
-    kr_sector_map = {}
-    if market == "KR":
-        from src.data.fetcher_kr import fetch_korean_universe
-        tickers, name_map, kr_sector_map = fetch_korean_universe()
-    else:
-        tickers, name_map = fetch_universe()
-
-    # 3) 가격 데이터
-    if not tickers:
-        logger.error("유니버스 0종목 — 파이프라인 중단 (데이터 소스 미준비 가능)")
-        return
+    Returns:
+        yfinance raw DataFrame (Close, Volume 등). 실패 시 빈 DataFrame.
+    """
     logger.info("가격 데이터 다운로드 (%d종목)...", len(tickers))
-    _raw = pd.DataFrame()
-    for _dl_attempt in range(3):
+    for attempt in range(max_retries):
         try:
-            _raw = yf.download(tickers, period="2y", auto_adjust=True, progress=False)
-            if not _raw.empty:
-                break
+            raw = yf.download(tickers, period=period, auto_adjust=True, progress=False)
+            if not raw.empty:
+                return raw
         except Exception as e:
-            logger.warning("가격 다운로드 시도 %d/3 실패: %s", _dl_attempt + 1, e)
-        if _dl_attempt < 2:
-            logger.info("30초 후 재시도...")
-            time.sleep(30)
-    if _raw.empty:
-        logger.error("가격 데이터 다운로드 실패 (3회 시도)")
-        return
-    close = _raw["Close"]
-    volume = _raw["Volume"]
-    # 단일 ticker → Series 반환 시 DataFrame으로 변환
-    if isinstance(close, pd.Series):
-        close = close.to_frame(name=tickers[0])
-    if isinstance(volume, pd.Series):
-        volume = volume.to_frame(name=tickers[0])
+            logger.warning("가격 다운로드 시도 %d/%d 실패: %s", attempt + 1, max_retries, e)
+        if attempt < max_retries - 1:
+            logger.info("%.0f초 후 재시도...", retry_delay)
+            time.sleep(retry_delay)
+    logger.error("가격 데이터 다운로드 실패 (%d회 시도)", max_retries)
+    return pd.DataFrame()
 
-    # all-NaN 종목 제거 (상장폐지/데이터 부재)
-    _all_nan = close.isna().all()
-    if _all_nan.any():
-        bad = _all_nan[_all_nan].index.tolist()
-        logger.warning("가격 데이터 전체 NaN 종목 %d개 제거: %s", len(bad), bad[:10])
-        close = close.drop(columns=bad)
-        volume = volume.drop(columns=bad)
-        tickers = [t for t in tickers if t not in bad]
 
-    if close.empty:
-        logger.error("유효한 가격 데이터 0종목 — 파이프라인 중단")
-        return
+def _fetch_fundamentals_with_rate_limit_wait(
+    tickers: list[str], market: str,
+) -> pd.DataFrame:
+    """재무 데이터를 수집한다. rate limit 시 1분 간격으로 재시도 (최대 2시간).
 
-    # 데이터 신선도 검증: 마지막 거래일이 3일 이상 오래되면 경고
-    _last_date = close.index[-1]
-    _data_age = (pd.Timestamp.now() - _last_date).days
-    if _data_age > 3:
-        logger.warning("⚠️ 가격 데이터가 %d일 전 기준 (마지막: %s) — yfinance 응답 확인 필요",
-                        _data_age, _last_date.strftime("%Y-%m-%d"))
+    KR 시장인 경우 DART OpenAPI로 재무데이터를 보완한다.
 
-    logger.info("가격 데이터: %d일 × %d종목", *close.shape)
-
-    # 벤치마크: US → SPY, KR → ^KS11 (KOSPI)
-    benchmark_ticker = "^KS11" if market == "KR" else "SPY"
-    _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False)
-    if _bm_raw.empty:
-        logger.error("벤치마크(%s) 다운로드 실패", benchmark_ticker)
-        return
-    spy = _bm_raw["Close"]
-    if isinstance(spy, pd.DataFrame):
-        spy = spy.iloc[:, 0]
-
-    # 4) 재무 데이터 (rate limit 시 1분 간격 재시도)
-    from scripts.run_screener import fetch_fundamentals, calculate_factors, apply_universe_filter
+    Raises:
+        RuntimeError: rate limit 대기 시간 초과 시
+    """
+    from scripts.run_screener import fetch_fundamentals
     fundamentals = fetch_fundamentals(tickers)
 
     # KR 시장: DART OpenAPI로 재무데이터 보완
@@ -861,7 +809,188 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             logger.error("rate limit 대기 시간 초과 (%d분) — 파이프라인 중단", max_wait_attempts)
             raise RuntimeError("yfinance rate limit 미해제 — 스크리닝 불가")
 
-    # 4-2) KR 외국인/기관 수급 데이터
+    return fundamentals
+
+
+def _validate_and_save_results(
+    screening: pd.DataFrame,
+    portfolio: pd.DataFrame,
+    factor_df: pd.DataFrame,
+    trend: pd.DataFrame,
+    output_dir: Path,
+    suffix: str,
+    meta: dict,
+    market: str,
+) -> bool:
+    """결과 품질을 검증하고 파일에 저장한다.
+
+    Returns:
+        True: 저장 성공, False: 빈/저품질 결과로 저장 건너뜀
+    """
+    # 빈/저품질 결과 보호: 이전 결과를 덮어쓰지 않음
+    if screening.empty or portfolio.empty:
+        logger.warning("포트폴리오 결과가 비어있습니다! "
+                       "(필터 통과 종목 0개 — 시장 폭락 또는 데이터 부재 확인 필요)")
+        logger.warning("기존 결과 보호를 위해 파일 저장을 건너뜁니다.")
+        return False
+
+    # 결과 품질 검증
+    if "composite_score" in screening.columns:
+        _score_std = screening["composite_score"].std()
+        if pd.notna(_score_std) and _score_std < 1e-6:
+            logger.error("모든 종목 동일 점수 (std=%.2e) — degenerate scoring 감지. 저장 건너뜀.", _score_std)
+            return False
+    if "weight" in portfolio.columns:
+        _wsum = portfolio["weight"].sum()
+        if abs(_wsum - 1.0) > 0.05:
+            logger.warning("포트폴리오 비중 합 %.4f != 1.0 — 보정 필요", _wsum)
+
+    try:
+        _atomic_csv_write(output_dir / f"screening_{suffix}.csv", screening, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"portfolio_{suffix}.csv", portfolio, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"factors_{suffix}.csv", factor_df, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"trend_analysis_{suffix}.csv", trend, encoding="utf-8-sig")
+    except OSError as e:
+        logger.error("CSV 저장 실패: %s — 파이프라인 중단", e)
+        raise
+
+    # 메타 정보 저장 (대시보드에서 표시용)
+    try:
+        _atomic_json_write(output_dir / f"meta_{market}.json", meta)
+    except OSError as e:
+        logger.error("메타 정보 저장 실패: %s", e)
+
+    return True
+
+
+def _run_feedback_loop(
+    screening: pd.DataFrame,
+    factor_df: pd.DataFrame,
+    trend: pd.DataFrame,
+    sector_outlook: dict[str, float],
+    close: pd.DataFrame,
+    spy: pd.Series,
+    output_dir: Path,
+    config_dir: str,
+    today: str,
+    market: str,
+) -> None:
+    """추천 이력 저장 → 적중률 평가 → 가중치 자동 조정 → 텔레그램 알림."""
+    # 추천 이력 저장
+    try:
+        from src.feedback.history import save_recommendations
+        save_recommendations(
+            screening=screening, factors=factor_df, trend=trend,
+            sector_outlook=sector_outlook, prices=close, spy=spy,
+            output_dir=output_dir, date=today, market=market,
+        )
+    except Exception as e:
+        logger.warning("추천 이력 저장 오류 (무시): %s", e)
+
+    # 적중률 평가
+    try:
+        from src.feedback.accuracy import evaluate_accuracy
+        evaluate_accuracy(prices=close, spy_prices=spy, output_dir=output_dir, market=market)
+    except Exception as e:
+        logger.warning("적중률 평가 오류 (무시): %s", e)
+
+    # 가중치 자동 조정
+    try:
+        from src.feedback.optimizer import maybe_optimize_weights
+        maybe_optimize_weights(output_dir=output_dir, config_dir=config_dir, market=market)
+    except Exception as e:
+        logger.warning("가중치 자동 조정 오류 (무시): %s", e)
+
+    # 텔레그램 알림 전송
+    try:
+        from src.notification.telegram import send_screening_alert
+        if send_screening_alert(market=market):
+            logger.info("텔레그램 알림 전송 완료 [%s]", market)
+        else:
+            logger.warning("텔레그램 알림 전송 실패 또는 미설정")
+    except Exception as e:
+        logger.warning("텔레그램 알림 오류 (무시): %s", e)
+
+
+def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") -> None:
+    """파이프라인 내부 구현 (락 획득 후 호출)."""
+    from scripts.run_screener import calculate_factors, apply_universe_filter
+
+    start = time.time()
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+    logger.info("=== 파이프라인 시작: %s [%s] ===", timestamp, market)
+
+    # 0) 데이터 신선도 검사 (연속 실패 감지)
+    _check_stale_data(PROJECT_ROOT / "output", market)
+
+    # 1) 섹터 전망 분석
+    if market == "KR":
+        sector_outlook = analyze_kr_market_sentiment()
+        if not sector_outlook:
+            logger.info("한국 시장 — 섹터 가중치 기본값(1.0) 사용")
+    else:
+        sector_outlook = analyze_market_sentiment()
+
+    # 2) 유니버스
+    kr_sector_map = {}
+    if market == "KR":
+        from src.data.fetcher_kr import fetch_korean_universe
+        tickers, name_map, kr_sector_map = fetch_korean_universe()
+    else:
+        tickers, name_map = fetch_universe()
+
+    if not tickers:
+        logger.error("유니버스 0종목 — 파이프라인 중단 (데이터 소스 미준비 가능)")
+        return
+
+    # 3) 가격 데이터
+    _raw = _download_prices_with_retry(tickers)
+    if _raw.empty:
+        return
+    close = _raw["Close"]
+    volume = _raw["Volume"]
+    # 단일 ticker → Series 반환 시 DataFrame으로 변환
+    if isinstance(close, pd.Series):
+        close = close.to_frame(name=tickers[0])
+    if isinstance(volume, pd.Series):
+        volume = volume.to_frame(name=tickers[0])
+
+    # all-NaN 종목 제거 (상장폐지/데이터 부재)
+    _all_nan = close.isna().all()
+    if _all_nan.any():
+        bad = _all_nan[_all_nan].index.tolist()
+        logger.warning("가격 데이터 전체 NaN 종목 %d개 제거: %s", len(bad), bad[:10])
+        close = close.drop(columns=bad)
+        volume = volume.drop(columns=bad)
+        tickers = [t for t in tickers if t not in bad]
+
+    if close.empty:
+        logger.error("유효한 가격 데이터 0종목 — 파이프라인 중단")
+        return
+
+    # 데이터 신선도 검증: 마지막 거래일이 3일 이상 오래되면 경고
+    _last_date = close.index[-1]
+    _data_age = (pd.Timestamp.now() - _last_date).days
+    if _data_age > 3:
+        logger.warning("가격 데이터가 %d일 전 기준 (마지막: %s) — yfinance 응답 확인 필요",
+                        _data_age, _last_date.strftime("%Y-%m-%d"))
+
+    logger.info("가격 데이터: %d일 × %d종목", *close.shape)
+
+    # 벤치마크: US → SPY, KR → ^KS11 (KOSPI)
+    benchmark_ticker = "^KS11" if market == "KR" else "SPY"
+    _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False)
+    if _bm_raw.empty:
+        logger.error("벤치마크(%s) 다운로드 실패", benchmark_ticker)
+        return
+    spy = _bm_raw["Close"]
+    if isinstance(spy, pd.DataFrame):
+        spy = spy.iloc[:, 0]
+
+    # 4) 재무 데이터
+    fundamentals = _fetch_fundamentals_with_rate_limit_wait(tickers, market)
+
+    # KR 외국인/기관 수급 데이터
     kr_flow_df = pd.DataFrame()
     if market == "KR":
         try:
@@ -870,7 +999,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         except Exception as e:
             logger.warning("KR 수급 데이터 수집 오류 (무시): %s", e)
 
-    # 4-3) 유니버스 수집률 검증
+    # 유니버스 수집률 검증
     _coverage = len(fundamentals) / max(len(tickers), 1)
     if _coverage < 0.3 and not fundamentals.empty:
         logger.error("유니버스 수집률 %.0f%% (%d/%d) — 결과 신뢰도 부족, 파이프라인 중단",
@@ -929,7 +1058,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         regime=regime_info,
     )
 
-    # 7-1) 동적 벤치마크 갱신 (유니버스 중앙값 → benchmarks_dynamic.json)
+    # 동적 벤치마크 갱신 (유니버스 중앙값 → benchmarks_dynamic.json)
     try:
         _update_dynamic_benchmarks(factor_df, output_dir=PROJECT_ROOT / "output", market=market)
     except Exception as e:
@@ -939,37 +1068,8 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     output_dir = PROJECT_ROOT / "output"
     output_dir.mkdir(exist_ok=True)
     today = pd.Timestamp.now().strftime("%Y%m%d")
-
     suffix = f"{market}_{today}"
 
-    # 빈/저품질 결과 보호: 이전 결과를 덮어쓰지 않음
-    if screening.empty or portfolio.empty:
-        logger.warning("⚠️ 포트폴리오 결과가 비어있습니다! "
-                       "(필터 통과 종목 0개 — 시장 폭락 또는 데이터 부재 확인 필요)")
-        logger.warning("기존 결과 보호를 위해 파일 저장을 건너뜁니다.")
-        return
-
-    # 결과 품질 검증
-    if "composite_score" in screening.columns:
-        _score_std = screening["composite_score"].std()
-        if pd.notna(_score_std) and _score_std < 1e-6:
-            logger.error("⚠️ 모든 종목 동일 점수 (std=%.2e) — degenerate scoring 감지. 저장 건너뜀.", _score_std)
-            return
-    if "weight" in portfolio.columns:
-        _wsum = portfolio["weight"].sum()
-        if abs(_wsum - 1.0) > 0.05:
-            logger.warning("⚠️ 포트폴리오 비중 합 %.4f ≠ 1.0 — 보정 필요", _wsum)
-
-    try:
-        _atomic_csv_write(output_dir / f"screening_{suffix}.csv", screening, encoding="utf-8-sig")
-        _atomic_csv_write(output_dir / f"portfolio_{suffix}.csv", portfolio, encoding="utf-8-sig")
-        _atomic_csv_write(output_dir / f"factors_{suffix}.csv", factor_df, encoding="utf-8-sig")
-        _atomic_csv_write(output_dir / f"trend_analysis_{suffix}.csv", trend, encoding="utf-8-sig")
-    except OSError as e:
-        logger.error("CSV 저장 실패: %s — 파이프라인 중단", e)
-        raise
-
-    # 메타 정보 저장 (대시보드에서 표시용)
     meta = {
         "last_updated": timestamp,
         "market": market,
@@ -987,51 +1087,22 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             "confidence": round(regime_info.confidence, 3),
             "signals": regime_info.signals,
         }
-    try:
-        _atomic_json_write(output_dir / f"meta_{market}.json", meta)
-    except OSError as e:
-        logger.error("메타 정보 저장 실패: %s", e)
 
-    # 9) 추천 이력 저장
-    try:
-        from src.feedback.history import save_recommendations
-        save_recommendations(
-            screening=screening, factors=factor_df, trend=trend,
-            sector_outlook=sector_outlook, prices=close, spy=spy,
-            output_dir=output_dir, date=today, market=market,
-        )
-    except Exception as e:
-        logger.warning("추천 이력 저장 오류 (무시): %s", e)
+    if not _validate_and_save_results(screening, portfolio, factor_df, trend,
+                                       output_dir, suffix, meta, market):
+        return
 
-    # 10) 적중률 평가
-    try:
-        from src.feedback.accuracy import evaluate_accuracy
-        evaluate_accuracy(prices=close, spy_prices=spy, output_dir=output_dir, market=market)
-    except Exception as e:
-        logger.warning("적중률 평가 오류 (무시): %s", e)
-
-    # 11) 가중치 자동 조정
-    try:
-        from src.feedback.optimizer import maybe_optimize_weights
-        maybe_optimize_weights(output_dir=output_dir, config_dir=config_dir, market=market)
-    except Exception as e:
-        logger.warning("가중치 자동 조정 오류 (무시): %s", e)
-
+    # 9) 피드백 루프 (이력 저장 → 적중률 → 가중치 → 텔레그램)
     elapsed = time.time() - start
     logger.info("=== 파이프라인 완료 [%s]: %.1f분 소요 ===", market, elapsed / 60)
     logger.info("TOP %d 저장 완료: output/ [%s]", top_n, market)
 
-    # 텔레그램 알림 전송
-    try:
-        from src.notification.telegram import send_screening_alert
-        if send_screening_alert(market=market):
-            logger.info("텔레그램 알림 전송 완료 [%s]", market)
-        else:
-            logger.warning("텔레그램 알림 전송 실패 또는 미설정")
-    except Exception as e:
-        logger.warning("텔레그램 알림 오류 (무시): %s", e)
+    _run_feedback_loop(
+        screening, factor_df, trend, sector_outlook,
+        close, spy, output_dir, config_dir, today, market,
+    )
 
-    # 12) 오래된 출력 파일 정리 (30일 이전)
+    # 오래된 출력 파일 정리 (30일 이전)
     try:
         _cleanup_old_outputs(output_dir, keep_days=30)
     except Exception as e:
@@ -1069,136 +1140,100 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
 
 
 # =========================================================================
-# 7. 한국 장중 1시간마다 전체 파이프라인 실행
+# 7. 장중 1시간마다 전체 파이프라인 실행 (US/KR 공용)
 # =========================================================================
+def _resolve_session_date(calendar_code: str) -> pd.Timestamp:
+    """거래소 코드에 맞는 오늘 날짜를 반환한다.
+
+    US(XNYS)는 KST 22:30 시작이므로 ET 날짜를 사용하고,
+    KR(XKRX)는 로컬 시각 기준 날짜를 사용한다.
+    """
+    if calendar_code == "XNYS":
+        return pd.Timestamp.now(tz="US/Eastern").normalize().tz_localize(None)
+    return pd.Timestamp.now().normalize()
+
+
+def _run_hourly_loop(
+    config_dir: str,
+    top_n: int,
+    market: str,
+    calendar_code: str,
+) -> None:
+    """장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다.
+
+    장 마감 이후 자동 종료. 휴장일이면 즉시 종료 (무한 대기 방지).
+
+    Args:
+        config_dir: 설정 파일 디렉토리 경로
+        top_n: 포트폴리오 종목 수
+        market: 시장 코드 ("US" 또는 "KR")
+        calendar_code: exchange_calendars 거래소 코드 ("XNYS" 또는 "XKRX")
+    """
+    import exchange_calendars as ecals
+
+    cal = ecals.get_calendar(calendar_code)
+    logger.info("%s 장중 파이프라인 스케줄러 시작 (%s, 1시간 간격)", market, calendar_code)
+
+    # 휴장일 조기 종료
+    _session_date = _resolve_session_date(calendar_code)
+    try:
+        if not cal.is_session(_session_date):
+            logger.info("오늘(%s)은 %s 휴장일 — 장중 스케줄러 즉시 종료",
+                        _session_date.strftime("%Y-%m-%d"), calendar_code)
+            return
+    except Exception as _cal_err:
+        logger.warning("%s 캘린더 조회 오류: %s — 계속 시도", calendar_code, _cal_err)
+
+    was_open = False
+    run_count = 0
+    fail_count = 0
+    _max_wait = 8 * 3600  # 최대 8시간 대기 (안전 가드)
+    _wait_start = time.time()
+
+    while True:
+        now_utc = datetime.now(timezone.utc)
+        if cal.is_open_on_minute(now_utc):
+            was_open = True
+            run_count += 1
+            try:
+                _start = time.time()
+                run_pipeline(config_dir, top_n=top_n, market=market)
+                _elapsed = time.time() - _start
+                logger.info("%s 장중 파이프라인 완료 (실행 #%d, %.1f초)", market, run_count, _elapsed)
+            except Exception as e:
+                fail_count += 1
+                logger.error("%s 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
+                             market, run_count, fail_count, e, exc_info=True)
+                try:
+                    from src.notification.telegram import send_error_alert
+                    send_error_alert(market, str(e))
+                except Exception as te:
+                    logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
+            _remaining = 3600 - (time.time() - _start)
+            if _remaining > 0:
+                logger.info("다음 실행: %.0f초 후", _remaining)
+                time.sleep(_remaining)
+        else:
+            if was_open:
+                logger.info("%s 장 마감 — 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
+                            calendar_code, run_count, fail_count)
+                break
+            # 장 개장 전 대기 — 최대 대기 시간 초과 시 종료 (안전 가드)
+            if time.time() - _wait_start > _max_wait:
+                logger.warning("%s 개장 대기 %d시간 초과 — 스케줄러 종료",
+                               calendar_code, _max_wait // 3600)
+                break
+            time.sleep(60)
+
+
 def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
-    """KRX 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다.
-
-    장 마감(15:30 KST) 이후 자동 종료.
-    휴장일이면 즉시 종료 (무한 대기 방지).
-    """
-    import exchange_calendars as ecals
-
-    cal = ecals.get_calendar("XKRX")
-    logger.info("KR 장중 파이프라인 스케줄러 시작 (KRX 09:00~15:30 KST, 1시간 간격)")
-
-    # 휴장일 조기 종료: 오늘이 거래일이 아니면 즉시 종료 (무한 대기 방지)
-    _today = pd.Timestamp.now().normalize()
-    try:
-        if not cal.is_session(_today):
-            logger.info("오늘(%s)은 KRX 휴장일 — KR 장중 스케줄러 즉시 종료", _today.strftime("%Y-%m-%d"))
-            return
-    except Exception as _cal_err:
-        logger.warning("KRX 캘린더 조회 오류: %s — 계속 시도", _cal_err)
-
-    was_open = False
-    run_count = 0
-    fail_count = 0
-    _max_wait = 8 * 3600  # 최대 8시간 대기 (안전 가드)
-    _wait_start = time.time()
-
-    while True:
-        now_utc = datetime.now(timezone.utc)
-        if cal.is_open_on_minute(now_utc):
-            was_open = True
-            run_count += 1
-            try:
-                _start = time.time()
-                run_pipeline(config_dir, top_n=top_n, market="KR")
-                _elapsed = time.time() - _start
-                logger.info("KR 장중 파이프라인 완료 (실행 #%d, %.1f초)", run_count, _elapsed)
-            except Exception as e:
-                fail_count += 1
-                logger.error("KR 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
-                             run_count, fail_count, e, exc_info=True)
-                try:
-                    from src.notification.telegram import send_error_alert
-                    send_error_alert("KR", str(e))
-                except Exception as te:
-                    logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
-            _remaining = 3600 - (time.time() - _start)
-            if _remaining > 0:
-                logger.info("다음 실행: %.0f초 후", _remaining)
-                time.sleep(_remaining)
-        else:
-            if was_open:
-                logger.info("KRX 장 마감 — KR 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
-                            run_count, fail_count)
-                break
-            # 장 개장 전 대기 — 최대 대기 시간 초과 시 종료 (안전 가드)
-            if time.time() - _wait_start > _max_wait:
-                logger.warning("KRX 개장 대기 %d시간 초과 — 스케줄러 종료", _max_wait // 3600)
-                break
-            time.sleep(60)
+    """KRX 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다."""
+    _run_hourly_loop(config_dir, top_n, market="KR", calendar_code="XKRX")
 
 
-# =========================================================================
-# 8. 미국 장중 1시간마다 전체 파이프라인 실행
-# =========================================================================
 def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
-    """NYSE 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다.
-
-    장 마감(16:00 ET) 이후 자동 종료.
-    휴장일이면 즉시 종료 (무한 대기 방지).
-    """
-    import exchange_calendars as ecals
-
-    cal = ecals.get_calendar("XNYS")
-    logger.info("US 장중 파이프라인 스케줄러 시작 (NYSE 09:30~16:00 ET, 1시간 간격)")
-
-    # 휴장일 조기 종료: NYSE 기준 오늘이 거래일이 아니면 즉시 종료
-    # US_Hourly는 KST 22:30에 시작 → ET로는 같은 날 or 다음 날이므로
-    # UTC 기준 현재 시각의 ET 날짜를 확인
-    _today_utc = pd.Timestamp.now(tz="UTC").normalize()
-    try:
-        # US hourly는 KST 22:30 시작 → ET 날짜로 변환하여 확인
-        _now_et = pd.Timestamp.now(tz="US/Eastern").normalize().tz_localize(None)
-        if not cal.is_session(_now_et):
-            logger.info("오늘(%s ET)은 NYSE 휴장일 — US 장중 스케줄러 즉시 종료",
-                        _now_et.strftime("%Y-%m-%d"))
-            return
-    except Exception as _cal_err:
-        logger.warning("NYSE 캘린더 조회 오류: %s — 계속 시도", _cal_err)
-
-    was_open = False
-    run_count = 0
-    fail_count = 0
-    _max_wait = 8 * 3600  # 최대 8시간 대기 (안전 가드)
-    _wait_start = time.time()
-
-    while True:
-        now_utc = datetime.now(timezone.utc)
-        if cal.is_open_on_minute(now_utc):
-            was_open = True
-            run_count += 1
-            try:
-                _start = time.time()
-                run_pipeline(config_dir, top_n=top_n, market="US")
-                _elapsed = time.time() - _start
-                logger.info("US 장중 파이프라인 완료 (실행 #%d, %.1f초)", run_count, _elapsed)
-            except Exception as e:
-                fail_count += 1
-                logger.error("US 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
-                             run_count, fail_count, e, exc_info=True)
-                try:
-                    from src.notification.telegram import send_error_alert
-                    send_error_alert("US", str(e))
-                except Exception as te:
-                    logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
-            _remaining = 3600 - (time.time() - _start)
-            if _remaining > 0:
-                logger.info("다음 실행: %.0f초 후", _remaining)
-                time.sleep(_remaining)
-        else:
-            if was_open:
-                logger.info("NYSE 장 마감 — US 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
-                            run_count, fail_count)
-                break
-            # 장 개장 전 대기 — 최대 대기 시간 초과 시 종료 (안전 가드)
-            if time.time() - _wait_start > _max_wait:
-                logger.warning("NYSE 개장 대기 %d시간 초과 — 스케줄러 종료", _max_wait // 3600)
-                break
-            time.sleep(60)
+    """NYSE 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다."""
+    _run_hourly_loop(config_dir, top_n, market="US", calendar_code="XNYS")
 
 
 # =========================================================================

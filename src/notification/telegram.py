@@ -145,6 +145,55 @@ def _buy_timing_label(ts) -> str:
     return label
 
 
+def _score_etf_timings(
+    etf_list: dict[str, str],
+    prices: pd.DataFrame,
+    div_yield_map: dict[str, float],
+    beta_map: dict[str, float | None],
+    rate_limit_delay: float = 0.0,
+) -> list[tuple[str, str, str]]:
+    """ETF 목록에 대해 매수 타이밍 + ETF 점수를 계산하고 순위를 매긴다.
+
+    US/KR 공통 로직을 통합한 내부 헬퍼.
+
+    Args:
+        etf_list: {ticker: display_name} 매핑
+        prices: 3개월 일별 종가 DataFrame
+        div_yield_map: {ticker: 배당수익률(소수)} 매핑
+        beta_map: {ticker: 베타값 or None} 매핑
+        rate_limit_delay: N건마다 삽입할 대기(초). 0이면 대기 없음.
+
+    Returns:
+        [(기업명, 티커, 타이밍)] 리스트 (점수순 내림차순)
+    """
+    tickers = list(etf_list.keys())
+    results = []
+    for idx, tk in enumerate(tickers):
+        if tk not in prices.columns:
+            continue
+        ts = prices[tk].dropna()
+        if len(ts) < 20:
+            continue
+
+        div_yield = div_yield_map.get(tk, 0)
+        beta = beta_map.get(tk, None)
+        daily_ret = ts.pct_change(fill_method=None).dropna()
+        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
+        _base_price = float(ts.iloc[0])
+        ret_3m = (float(ts.iloc[-1]) / _base_price - 1) * 100 if abs(_base_price) > 1e-10 else 0.0
+
+        etf_score = compute_etf_score(div_yield, vol, ret_3m, beta)
+        timing = _buy_timing_label(ts)
+        results.append((etf_list[tk], tk, timing, etf_score))
+
+        # rate limit 방어 (US ETF는 info 개별 조회 필요)
+        if rate_limit_delay > 0 and (idx + 1) % 5 == 0:
+            time.sleep(rate_limit_delay)
+
+    results.sort(key=lambda x: x[3], reverse=True)
+    return [(name, tk, timing) for name, tk, timing, _ in results]
+
+
 def _fetch_etf_timings() -> list[tuple[str, str, str]]:
     """배당 ETF 목록의 매수 타이밍을 계산하여 (기업명, 티커, 타이밍) 리스트를 반환."""
     import yfinance as yf
@@ -166,39 +215,23 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
         logger.warning("US 배당 ETF 가격 수집 실패: %s", e)
         return []
 
-    results = []
+    # US ETF: yfinance info에서 배당수익률/베타 개별 조회
+    div_yield_map: dict[str, float] = {}
+    beta_map: dict[str, float | None] = {}
+    valid_etf_list: dict[str, str] = {}
     for idx, tk in enumerate(tickers):
-        if tk not in prices.columns:
-            continue
-        ts = prices[tk].dropna()
-        if len(ts) < 20:
-            continue
-
-        # 배당수익률 + 변동성 기반 간이 점수로 정렬
         try:
             info = yf.Ticker(tk).info or {}
         except Exception as e:
             logger.debug("ETF %s info 조회 실패: %s", tk, e)
             continue
-
-        div_yield = info.get("yield") or info.get("dividendYield") or 0
-        beta = info.get("beta3Year") or info.get("beta") or 0
-        daily_ret = ts.pct_change(fill_method=None).dropna()
-        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-        _base_price = float(ts.iloc[0])
-        ret_3m = (float(ts.iloc[-1]) / _base_price - 1) * 100 if abs(_base_price) > 1e-10 else 0.0
-
-        etf_score = compute_etf_score(div_yield, vol, ret_3m, beta or None)
-
-        timing = _buy_timing_label(ts)
-        results.append((etf_list[tk], tk, timing, etf_score))
-
-        # rate limit 방어: 5건마다 0.5초 대기
+        div_yield_map[tk] = info.get("yield") or info.get("dividendYield") or 0
+        beta_map[tk] = info.get("beta3Year") or info.get("beta") or None
+        valid_etf_list[tk] = etf_list[tk]
         if (idx + 1) % 5 == 0:
             time.sleep(0.5)
 
-    results.sort(key=lambda x: x[3], reverse=True)
-    return [(name, tk, timing) for name, tk, timing, _ in results]
+    return _score_etf_timings(valid_etf_list, prices, div_yield_map, beta_map)
 
 
 def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
@@ -223,31 +256,10 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
         logger.warning("KR 배당 ETF 가격 수집 실패: %s", e)
         return []
 
-    # 배당수익률 + 베타 직접 계산 (공유 모듈 위임)
+    # KR ETF: 배당수익률 + 베타 직접 계산 (공유 모듈 위임)
     div_yield_map, beta_map = compute_kr_etf_div_beta(tickers, prices)
 
-    results = []
-    for tk in tickers:
-        if tk not in prices.columns:
-            continue
-        ts = prices[tk].dropna()
-        if len(ts) < 20:
-            continue
-
-        div_yield = div_yield_map.get(tk, 0)
-        beta = beta_map.get(tk, None)
-        daily_ret = ts.pct_change(fill_method=None).dropna()
-        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-        _base_price_kr = float(ts.iloc[0])
-        ret_3m = (float(ts.iloc[-1]) / _base_price_kr - 1) * 100 if abs(_base_price_kr) > 1e-10 else 0.0
-
-        etf_score = compute_etf_score(div_yield, vol, ret_3m, beta)
-
-        timing = _buy_timing_label(ts)
-        results.append((etf_list[tk], tk, timing, etf_score))
-
-    results.sort(key=lambda x: x[3], reverse=True)
-    return [(name, tk, timing) for name, tk, timing, _ in results]
+    return _score_etf_timings(etf_list, prices, div_yield_map, beta_map)
 
 
 def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
