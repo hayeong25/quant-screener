@@ -152,8 +152,8 @@ def compute_sell_signals(
                 if avg_vol > 0 and recent_vol / avg_vol > 2.0 and last_ret < -0.01:
                     reasons.append(f"변동성 급등 (최근 {recent_vol/avg_vol:.1f}배)")
                     urgency += 1
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("변동성 분석 실패: %s", e)
 
     # ── 6) 연속 하락일 ──
     if len(ts) >= 5:

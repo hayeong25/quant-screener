@@ -229,7 +229,7 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     score_cols = [f"score_{c}" for c in CATEGORY_NAMES]
     for col in score_cols:
         if col not in train.columns:
-            logger.warning("컬럼 %s 없음 — 최적화 건너뜀", col)
+            logger.warning("컬럼 %s 없음 — %s 최적화 건너뜀", col, market)
             return
 
     def _evaluate_single(raw_params: np.ndarray, data: pd.DataFrame) -> float:
@@ -283,7 +283,7 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
                       options={"maxiter": 500, "xatol": 1e-4, "fatol": 1e-4})
 
     if not result.success:
-        logger.warning("최적화 미수렴: %s — baseline 유지", result.message)
+        logger.warning("최적화 미수렴 (%s): %s — baseline 유지", market, result.message)
         _save_log(weights_path, baseline, baseline_cat, 0.0, len(window_data), accepted=False)
         return
 
