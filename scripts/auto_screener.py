@@ -61,8 +61,8 @@ def _cleanup_old_outputs(output_dir: Path, keep_days: int = 30) -> None:
             try:
                 f.unlink()
                 removed += 1
-            except OSError:
-                pass
+            except OSError as e:
+                logger.warning("파일 삭제 실패 %s: %s", f.name, e)
     if removed > 0:
         logger.info("오래된 출력 파일 %d개 정리 (기준: %d일)", removed, keep_days)
 

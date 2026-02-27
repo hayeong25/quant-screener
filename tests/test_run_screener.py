@@ -4,8 +4,9 @@ import numpy as np
 import pandas as pd
 import pytest
 import yaml
+from types import SimpleNamespace
 
-from scripts.run_screener import _safe_float, apply_universe_filter
+from scripts.run_screener import _safe_float, apply_universe_filter, _extract_financial_statements
 
 
 class TestSafeFloat:
@@ -140,3 +141,92 @@ class TestApplyUniverseFilter:
         result = apply_universe_filter(factor_df, fundamentals, close_prices, str(path), market="KR")
         assert "AAPL" in result.index
         assert "TINY" not in result.index  # 500M < 1.4T
+
+
+class TestExtractFinancialStatements:
+    """_extract_financial_statements 모킹 테스트."""
+
+    def _make_ticker(self, income_data=None, balance_data=None):
+        """가짜 yfinance Ticker 객체 생성."""
+        tk = SimpleNamespace()
+        if income_data is not None:
+            cols = [pd.Timestamp(f"{2024 - i}-12-31") for i in range(len(list(income_data.values())[0]))]
+            tk.income_stmt = pd.DataFrame(income_data, index=cols).T
+        else:
+            tk.income_stmt = pd.DataFrame()
+        if balance_data is not None:
+            cols = [pd.Timestamp(f"{2024 - i}-12-31") for i in range(len(list(balance_data.values())[0]))]
+            tk.balance_sheet = pd.DataFrame(balance_data, index=cols).T
+        else:
+            tk.balance_sheet = pd.DataFrame()
+        return tk
+
+    def test_full_extraction(self):
+        """모든 항목이 있는 정상 케이스."""
+        tk = self._make_ticker(
+            income_data={
+                "EBIT": [500, 400, 300, 200],
+                "Tax Provision": [100, 80, 60, 40],
+                "Total Revenue": [5000, 4000, 3000, 2000],
+            },
+            balance_data={
+                "Invested Capital": [10000, 9000, 8000, 7000],
+                "Stockholders Equity": [6000, 5000, 4000, 3000],
+                "Total Debt": [4000, 4000, 4000, 4000],
+            },
+        )
+        row = {}
+        result = _extract_financial_statements(tk, row)
+        assert result["fs_ebit"] == 500.0
+        assert result["fs_tax_provision"] == 100.0
+        assert result["fs_revenue_latest"] == 5000.0
+        assert result["fs_revenue_3y_ago"] == 2000.0
+        assert result["fs_invested_capital"] == 10000.0
+        assert result["fs_cagr_years"] == pytest.approx(3.0, abs=0.1)
+
+    def test_empty_income_stmt(self):
+        """빈 income_stmt → 모든 필드 None."""
+        tk = self._make_ticker()
+        row = {}
+        result = _extract_financial_statements(tk, row)
+        assert result["fs_ebit"] is None
+        assert result["fs_revenue_latest"] is None
+
+    def test_operating_income_fallback(self):
+        """EBIT 없으면 Operating Income 사용."""
+        tk = self._make_ticker(
+            income_data={"Operating Income": [300, 200]},
+        )
+        row = {}
+        result = _extract_financial_statements(tk, row)
+        assert result["fs_ebit"] == 300.0
+
+    def test_invested_capital_fallback(self):
+        """Invested Capital 없으면 equity + debt."""
+        tk = self._make_ticker(
+            balance_data={
+                "Stockholders Equity": [6000, 5000],
+                "Total Debt": [3000, 2000],
+            },
+        )
+        row = {}
+        result = _extract_financial_statements(tk, row)
+        assert result["fs_invested_capital"] == 9000.0  # 6000 + 3000
+
+    def test_single_year_revenue_no_cagr(self):
+        """매출 1년만 → cagr_years None."""
+        tk = self._make_ticker(income_data={"Total Revenue": [5000]})
+        row = {}
+        result = _extract_financial_statements(tk, row)
+        assert result["fs_revenue_latest"] == 5000.0
+        assert result["fs_revenue_3y_ago"] is None
+        assert result["fs_cagr_years"] is None
+
+    def test_nan_values_converted_to_none(self):
+        """NaN 값은 None으로 변환."""
+        tk = self._make_ticker(
+            income_data={"EBIT": [float("nan"), 400]},
+        )
+        row = {}
+        result = _extract_financial_statements(tk, row)
+        assert result["fs_ebit"] is None
