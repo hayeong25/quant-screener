@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from .timing import compute_rsi, compute_timing_score, compute_macd_crossover, compute_bollinger
+from .timing import compute_rsi, compute_macd_crossover, compute_bollinger
 
 logger = logging.getLogger(__name__)
 

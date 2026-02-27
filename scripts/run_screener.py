@@ -29,8 +29,6 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.factors.value import ValueFactors
 from src.factors.momentum import MomentumFactors
-from src.factors.quality import QualityFactors
-from src.factors.growth import GrowthFactors
 from src.factors.risk import RiskFactors
 from src.factors.registry import FactorRegistry
 from src.scoring.composite import CompositeScorer

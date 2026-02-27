@@ -1,5 +1,5 @@
 """보유 종목 12개 종합 분석 스크립트."""
-import sys, os
+import sys
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 import pandas as pd
