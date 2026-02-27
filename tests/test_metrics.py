@@ -104,3 +104,53 @@ class TestCalmarEdgeCases:
         """MDD=0 → 칼마=0."""
         result = PerformanceMetrics.calmar_ratio(pd.Series([0.01, 0.02, 0.03]))
         assert result == 0.0
+
+    def test_with_drawdown(self):
+        """MDD < 0 → 양의 칼마."""
+        returns = pd.Series([0.02, -0.10, 0.03, 0.04, 0.01] * 50)
+        result = PerformanceMetrics.calmar_ratio(returns)
+        assert isinstance(result, float)
+        assert np.isfinite(result)
+
+    def test_empty(self):
+        assert PerformanceMetrics.calmar_ratio(pd.Series([], dtype=float)) == 0.0
+
+
+class TestSortinoEdgeCases:
+    """소르티노 비율 엣지 케이스."""
+
+    def test_empty(self):
+        assert PerformanceMetrics.sortino_ratio(pd.Series([], dtype=float)) == 0.0
+
+    def test_all_positive_zero_downside(self):
+        """모든 수익 양수 + 무위험이자율 0% → 하방 편차 ≈ 0 → 0.0."""
+        returns = pd.Series([0.01, 0.02, 0.015, 0.025, 0.01])
+        result = PerformanceMetrics.sortino_ratio(returns, risk_free=0.0)
+        assert result == 0.0
+
+    def test_mixed_returns(self):
+        """혼합 수익 → 유한한 결과."""
+        np.random.seed(42)
+        returns = pd.Series(np.random.normal(0.001, 0.02, 252))
+        result = PerformanceMetrics.sortino_ratio(returns)
+        assert isinstance(result, float)
+        assert np.isfinite(result)
+
+
+class TestVolatilityEdgeCases:
+    """변동성 엣지 케이스."""
+
+    def test_empty(self):
+        result = PerformanceMetrics.calculate_all(pd.Series([], dtype=float))
+        assert result["volatility"] == 0.0
+
+    def test_all_nan(self):
+        result = PerformanceMetrics.calculate_all(pd.Series([np.nan, np.nan]))
+        assert result["volatility"] == 0.0
+
+    def test_positive_volatility(self):
+        np.random.seed(42)
+        returns = pd.Series(np.random.normal(0, 0.01, 252))
+        result = PerformanceMetrics.calculate_all(returns)
+        assert result["volatility"] > 0
+        assert result["volatility"] == pytest.approx(0.01 * np.sqrt(252), rel=0.2)
