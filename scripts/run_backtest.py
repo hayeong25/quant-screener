@@ -127,11 +127,12 @@ def main():
     # 메트릭 저장
     import json
     with open(output_dir / f"metrics_{today}.json", "w", encoding="utf-8") as f:
-        json.dump(
-            {k: round(v, 6) if isinstance(v, float) else v
-             for k, v in result.metrics.items()},
-            f, ensure_ascii=False, indent=2,
-        )
+        _safe_metrics = {}
+        for k, v in result.metrics.items():
+            if isinstance(v, float):
+                v = 0.0 if (np.isnan(v) or np.isinf(v)) else round(v, 6)
+            _safe_metrics[k] = v
+        json.dump(_safe_metrics, f, ensure_ascii=False, indent=2)
 
     # 시장 레짐 저장
     with open(output_dir / f"regime_{today}.json", "w", encoding="utf-8") as f:
