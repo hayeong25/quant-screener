@@ -573,3 +573,94 @@ class TestAccuracyFiltering:
         })
         n_unique = len(df["ticker"].unique())
         assert n_unique == 3
+
+
+# =========================================================================
+# 적중률 CSV 필수 컬럼 누락 방어 테스트
+# =========================================================================
+
+class TestAccuracyColumnGuard:
+    """적중률 CSV에 필수 컬럼이 누락되었을 때 KeyError 방지."""
+
+    def test_missing_source_column_no_crash(self):
+        """source 컬럼이 없는 CSV에서 KeyError가 발생하지 않아야 한다."""
+        # 필수 컬럼이 누락된 DataFrame 시뮬레이션
+        df = pd.DataFrame({"some_col": [1, 2, 3]})
+        required = {"source", "horizon_days", "was_positive", "return_pct"}
+        # 대시보드 로직: 필수 컬럼 존재 확인 후 필터링
+        if not df.empty and required.issubset(df.columns):
+            _ = df[df["source"] == "top30"]
+            assert False, "should not reach here"
+        # 필수 컬럼이 없으므로 필터링 스킵 — 크래시 없음
+        assert True
+
+    def test_all_required_columns_present(self):
+        """필수 컬럼이 모두 있으면 정상 필터링."""
+        df = pd.DataFrame({
+            "source": ["top30", "hourly"],
+            "horizon_days": [7, 7],
+            "was_positive": [True, False],
+            "return_pct": [5.0, -2.0],
+        })
+        required = {"source", "horizon_days", "was_positive", "return_pct"}
+        assert required.issubset(df.columns)
+        top30 = df[df["source"] == "top30"]
+        assert len(top30) == 1
+
+    def test_partial_columns_missing(self):
+        """일부 필수 컬럼만 있으면 필터링 스킵."""
+        df = pd.DataFrame({
+            "source": ["top30"],
+            "horizon_days": [7],
+            # was_positive, return_pct 누락
+        })
+        required = {"source", "horizon_days", "was_positive", "return_pct"}
+        assert not required.issubset(df.columns)
+
+
+# =========================================================================
+# 리스크 분석 _h["shares"] KeyError 방어 테스트
+# =========================================================================
+
+class TestRiskAnalysisSharesGuard:
+    """리스크 분석에서 shares 키가 누락된 보유 종목 방어."""
+
+    def test_missing_shares_key_uses_default(self):
+        """shares 키가 없는 holdings에서 .get('shares', 0) 반환."""
+        holding = {"ticker": "AAPL", "name": "Apple"}  # shares 키 없음
+        shares = holding.get("shares", 0)
+        assert shares == 0
+
+    def test_shares_present(self):
+        """shares 키가 있으면 정상 반환."""
+        holding = {"ticker": "AAPL", "shares": 10}
+        shares = holding.get("shares", 0)
+        assert shares == 10
+
+    def test_sector_value_with_zero_shares(self):
+        """shares=0이면 섹터 가치가 0으로 계산."""
+        price = 150.0
+        fx = 1450.0
+        shares = 0  # .get("shares", 0) fallback
+        val = price * fx * shares
+        assert val == 0.0
+
+
+# =========================================================================
+# KR ETF info None 방어 테스트
+# =========================================================================
+
+class TestKrEtfInfoNoneGuard:
+    """yf.Ticker().info가 None을 반환할 때 .get() 호출 방어."""
+
+    def test_info_none_or_dict(self):
+        """(info or {}).get('beta')는 info=None이어도 안전."""
+        info = None
+        beta_val = (info or {}).get("beta")
+        assert beta_val is None
+
+    def test_info_valid(self):
+        """info가 정상 dict이면 값 반환."""
+        info = {"beta": 0.85}
+        beta_val = (info or {}).get("beta")
+        assert beta_val == 0.85

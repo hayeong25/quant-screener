@@ -403,7 +403,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
                 if price_now > 0:
                     div_yield_map[tk] = total_div / float(price_now)
             # 베타 조회
-            beta_val = tk_obj.info.get("beta")
+            beta_val = (tk_obj.info or {}).get("beta")
             if beta_val and beta_val > 0:
                 beta_map[tk] = float(beta_val)
         except Exception as e:
@@ -804,7 +804,7 @@ if my_holdings:
                 if not hold_prices.empty and _tk in hold_prices.columns:
                     _ts_tmp = hold_prices[_tk].dropna()
                     if len(_ts_tmp) > 0:
-                        _val = float(hold_latest.get(_tk, _ts_tmp.iloc[-1])) * hold_fx * _h["shares"]
+                        _val = float(hold_latest.get(_tk, _ts_tmp.iloc[-1])) * hold_fx * _h.get("shares", 0)
                 _sector_values[_sec] = _sector_values.get(_sec, 0) + _val
 
             if total_value > 0 and _sector_values:
@@ -841,7 +841,7 @@ if my_holdings:
                             _ts_fb = hold_prices[_tk].dropna()
                             _p = float(_ts_fb.iloc[-1]) if len(_ts_fb) > 0 else None
                         if _p is not None and _p > 0:
-                            _pos_values.append(float(_p) * hold_fx * _h["shares"])
+                            _pos_values.append(float(_p) * hold_fx * _h.get("shares", 0))
                     _max_pos = max((_pv / total_value * 100 for _pv in _pos_values), default=0)
                     _pos_warn = _max_pos > 15
                     _risk_cols[2].metric(
@@ -934,7 +934,8 @@ if _accuracy_path.exists():
     except Exception as _ae:
         logger.warning("적중률 CSV 파싱 실패: %s", _ae)
         _acc_df = pd.DataFrame()
-    if not _acc_df.empty:
+    _required_acc_cols = {"source", "horizon_days", "was_positive", "return_pct"}
+    if not _acc_df.empty and _required_acc_cols.issubset(_acc_df.columns):
         _acc_top30 = _acc_df[_acc_df["source"] == "top30"]
         # 강력 매수: 텔레그램 알림 대상 = composite_score >= 65 (상승 가능성 매우 높음)
         _acc_strong = (
