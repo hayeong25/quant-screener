@@ -664,3 +664,93 @@ class TestComputeTargetPrice:
         ts = pd.Series([float("nan")] * 25)
         result = compute_target_price(ts, timing_score=0)
         assert result is None
+
+
+class TestSellSignalsDeathCross:
+    """데스크로스 (MA50 < MA200) 감지 테스트."""
+
+    def test_death_cross_detected_long_series(self):
+        """200+ 포인트 시리즈에서 MA50이 MA200 아래로 교차하면 감지."""
+        from src.scoring.sell_signals import compute_sell_signals
+        # 구간 1: 150일 상승 (MA50 > MA200 확립)
+        prices_up = np.linspace(100, 200, 150).tolist()
+        # 구간 2: 60일 급락 (MA50이 MA200 아래로 교차)
+        prices_down = np.linspace(199, 120, 60).tolist()
+        ts = pd.Series(prices_up + prices_down)
+        assert len(ts) >= 200
+        result = compute_sell_signals(ts, cost_price=100.0)
+        assert any("데스크로스" in r for r in result.reasons), (
+            f"Death cross should be detected, got reasons: {result.reasons}"
+        )
+        assert result.urgency >= 2  # 데스크로스는 urgency +2
+
+    def test_no_death_cross_when_ma50_above_ma200(self):
+        """MA50 > MA200 유지 시 데스크로스가 발생하면 안 된다."""
+        from src.scoring.sell_signals import compute_sell_signals
+        # 꾸준한 상승: MA50 항상 MA200 위
+        ts = pd.Series(np.linspace(100, 200, 250))
+        result = compute_sell_signals(ts, cost_price=100.0)
+        assert not any("데스크로스" in r for r in result.reasons), (
+            f"Death cross should NOT trigger in uptrend: {result.reasons}"
+        )
+
+    def test_death_cross_not_triggered_under_200_points(self):
+        """200포인트 미만 시리즈에서는 데스크로스 체크가 스킵."""
+        from src.scoring.sell_signals import compute_sell_signals
+        # 199 포인트 (부족)
+        ts = pd.Series(np.linspace(200, 100, 199))
+        result = compute_sell_signals(ts, cost_price=200.0)
+        assert not any("데스크로스" in r for r in result.reasons)
+
+
+class TestSellSignalsVolatilitySurge:
+    """변동성 급등 감지 테스트."""
+
+    def test_volatility_surge_with_negative_return(self):
+        """최근 변동성이 평균의 2배 이상 + 하락 → 감지."""
+        from src.scoring.sell_signals import compute_sell_signals
+        np.random.seed(42)
+        # 안정적 기간 50일 (작은 변동성)
+        stable = 100 + np.cumsum(np.random.normal(0, 0.2, 50))
+        # 마지막 5일: 급격한 변동 + 최종 하락
+        volatile = [stable[-1] + 3, stable[-1] - 4, stable[-1] + 5,
+                     stable[-1] - 6, stable[-1] - 8]
+        ts = pd.Series(np.concatenate([stable, volatile]))
+        result = compute_sell_signals(ts, cost_price=float(ts.iloc[0]))
+        assert any("변동성 급등" in r for r in result.reasons), (
+            f"Volatility surge should be detected, got reasons: {result.reasons}"
+        )
+
+    def test_volatility_surge_positive_return_no_trigger(self):
+        """변동성 높아도 최종 수익률 양수면 변동성 급등 시그널 없음."""
+        from src.scoring.sell_signals import compute_sell_signals
+        np.random.seed(42)
+        # 안정적 기간
+        stable = 100 + np.cumsum(np.random.normal(0, 0.2, 50))
+        # 마지막 5일: 변동 크지만 최종 상승 (last_ret > 0)
+        last_val = stable[-1]
+        volatile = [last_val - 5, last_val + 6, last_val - 4,
+                     last_val + 7, last_val + 10]
+        ts = pd.Series(np.concatenate([stable, volatile]))
+        result = compute_sell_signals(ts, cost_price=float(ts.iloc[0]))
+        assert not any("변동성 급등" in r for r in result.reasons), (
+            f"Volatility surge should NOT trigger with positive last return: {result.reasons}"
+        )
+
+    def test_constant_price_no_division_by_zero(self):
+        """일정한 가격 (avg_vol=0) → 0 나누기 없이 정상 동작."""
+        from src.scoring.sell_signals import compute_sell_signals
+        ts = pd.Series([100.0] * 60)
+        result = compute_sell_signals(ts, cost_price=100.0)
+        # avg_vol=0이므로 변동성 급등 체크 스킵 (avg_vol > 0 조건)
+        assert not any("변동성 급등" in r for r in result.reasons)
+        assert result.action == "보유"
+        assert result.pnl_pct == pytest.approx(0.0)
+
+    def test_near_constant_price_no_false_alarm(self):
+        """미세 변동만 있는 시리즈 → 변동성 급등 미발생."""
+        from src.scoring.sell_signals import compute_sell_signals
+        np.random.seed(123)
+        ts = pd.Series(100 + np.random.normal(0, 0.001, 60))
+        result = compute_sell_signals(ts, cost_price=100.0)
+        assert not any("변동성 급등" in r for r in result.reasons)
