@@ -89,7 +89,7 @@ class PerformanceMetrics:
             "sortino_ratio": cls.sortino_ratio(returns),
             "max_drawdown": cls.max_drawdown(returns),
             "calmar_ratio": cls.calmar_ratio(returns),
-            "volatility": float(returns.std() * np.sqrt(cls.TRADING_DAYS)) if not returns.empty and not returns.isna().all() else 0.0,
+            "volatility": float(returns.std() * np.sqrt(cls.TRADING_DAYS)) if len(returns.dropna()) >= 2 else 0.0,
             "total_return": float((1 + returns).prod() - 1) if not returns.empty and not returns.isna().all() else 0.0,
         }
 

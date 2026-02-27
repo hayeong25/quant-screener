@@ -184,3 +184,28 @@ class TestBacktestEngine:
         result_no_cost = no_cost_engine.run(signals, prices, bench, top_n=2)
         os.unlink(f.name)
         assert result_with_cost.metrics["total_return"] <= result_no_cost.metrics["total_return"] + 1e-8
+
+
+class TestMetricsEdgeCases:
+    """성과 지표 극단값 테스트."""
+
+    def test_volatility_single_return(self):
+        """수익률 1개일 때 volatility=0.0 (NaN 아님)."""
+        returns = pd.Series([0.01])
+        result = PerformanceMetrics.calculate_all(returns)
+        assert result["volatility"] == 0.0
+        assert not pd.isna(result["volatility"])
+
+    def test_volatility_two_returns(self):
+        """수익률 2개면 유효한 volatility 반환."""
+        returns = pd.Series([0.01, -0.02])
+        result = PerformanceMetrics.calculate_all(returns)
+        assert result["volatility"] > 0
+        assert not pd.isna(result["volatility"])
+
+    def test_all_nan_returns(self):
+        """전부 NaN이면 모든 지표 0.0."""
+        returns = pd.Series([np.nan, np.nan, np.nan])
+        result = PerformanceMetrics.calculate_all(returns)
+        assert result["cagr"] == 0.0
+        assert result["volatility"] == 0.0
