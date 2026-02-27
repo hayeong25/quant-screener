@@ -540,9 +540,9 @@ else:
 # ── TOP 30 종목 테이블 ──
 updated_at = _meta.get("last_updated", "")
 if _market_code == "US":
-    _market_status = "미국 장 운영 중 (실시간 반영)" if _market_open else "미국 장 마감"
+    _market_status = "미국 장 운영 중 (가격 1분마다 갱신)" if _market_open else "미국 장 마감"
 else:
-    _market_status = "한국 장 운영 중 (실시간 반영)" if _market_open else "한국 장 마감"
+    _market_status = "한국 장 운영 중 (가격 1분마다 갱신)" if _market_open else "한국 장 마감"
 
 # 데이터 신선도 경고: 스크리닝 결과가 2일 이상 오래된 경우
 _stale_warning = ""
@@ -1170,7 +1170,14 @@ if _bt_files:
     if _cum_files:
         _cum_df = pd.read_csv(_cum_files[0], index_col=0, parse_dates=True, encoding="utf-8-sig")
         if not _cum_df.empty:
-            st.line_chart(_cum_df, width="stretch")
             _bench_name = "KOSPI" if _market_code == "KR" else "SPY"
-            st.caption(f"파란선: 포트폴리오, 빨간선: 벤치마크 ({_bench_name})")
+            # 컬럼명을 한글로 변환하여 범례 가독성 향상
+            _col_rename = {}
+            if "portfolio" in _cum_df.columns:
+                _col_rename["portfolio"] = "포트폴리오"
+            if "benchmark" in _cum_df.columns:
+                _col_rename["benchmark"] = f"벤치마크({_bench_name})"
+            if _col_rename:
+                _cum_df = _cum_df.rename(columns=_col_rename)
+            st.line_chart(_cum_df, use_container_width=True)
 

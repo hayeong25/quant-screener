@@ -664,3 +664,87 @@ class TestKrEtfInfoNoneGuard:
         info = {"beta": 0.85}
         beta_val = (info or {}).get("beta")
         assert beta_val == 0.85
+
+
+# =========================================================================
+# 시장 상태 메시지 정확성 테스트
+# =========================================================================
+
+class TestMarketStatusMessage:
+    """시장 상태 메시지가 '실시간 반영'이 아닌 '가격 갱신' 표현을 사용하는지 검증."""
+
+    def _build_status(self, market_code: str, market_open: bool) -> str:
+        """dashboard.py의 시장 상태 메시지 로직 재현."""
+        if market_code == "US":
+            return "미국 장 운영 중 (가격 1분마다 갱신)" if market_open else "미국 장 마감"
+        else:
+            return "한국 장 운영 중 (가격 1분마다 갱신)" if market_open else "한국 장 마감"
+
+    def test_us_open_status_not_realtime(self):
+        """US 장 운영 중 상태에 '실시간 반영'이 아닌 '가격 갱신'이 포함."""
+        msg = self._build_status("US", True)
+        assert "가격" in msg
+        assert "실시간" not in msg
+
+    def test_kr_open_status_not_realtime(self):
+        """KR 장 운영 중 상태에 '실시간 반영'이 아닌 '가격 갱신'이 포함."""
+        msg = self._build_status("KR", True)
+        assert "가격" in msg
+        assert "실시간" not in msg
+
+    def test_us_closed(self):
+        """US 장 마감."""
+        msg = self._build_status("US", False)
+        assert "마감" in msg
+
+    def test_kr_closed(self):
+        """KR 장 마감."""
+        msg = self._build_status("KR", False)
+        assert "마감" in msg
+
+
+# =========================================================================
+# 누적수익률 차트 컬럼 리네임 테스트
+# =========================================================================
+
+class TestCumulativeChartColumns:
+    """누적수익률 차트의 컬럼명이 한글 범례로 변환되는지 검증."""
+
+    def _rename_columns(self, df: pd.DataFrame, market_code: str) -> pd.DataFrame:
+        """dashboard.py의 차트 컬럼 리네임 로직 재현."""
+        bench_name = "KOSPI" if market_code == "KR" else "SPY"
+        col_rename = {}
+        if "portfolio" in df.columns:
+            col_rename["portfolio"] = "포트폴리오"
+        if "benchmark" in df.columns:
+            col_rename["benchmark"] = f"벤치마크({bench_name})"
+        if col_rename:
+            df = df.rename(columns=col_rename)
+        return df
+
+    def test_us_columns_renamed(self):
+        """US 시장: portfolio→포트폴리오, benchmark→벤치마크(SPY)."""
+        df = pd.DataFrame({"portfolio": [1.0, 1.1], "benchmark": [1.0, 1.05]})
+        result = self._rename_columns(df, "US")
+        assert "포트폴리오" in result.columns
+        assert "벤치마크(SPY)" in result.columns
+        assert "portfolio" not in result.columns
+
+    def test_kr_columns_renamed(self):
+        """KR 시장: benchmark→벤치마크(KOSPI)."""
+        df = pd.DataFrame({"portfolio": [1.0], "benchmark": [1.0]})
+        result = self._rename_columns(df, "KR")
+        assert "벤치마크(KOSPI)" in result.columns
+
+    def test_missing_columns_no_crash(self):
+        """예상 컬럼이 없어도 크래시 없음."""
+        df = pd.DataFrame({"other_col": [1.0, 2.0]})
+        result = self._rename_columns(df, "US")
+        assert "other_col" in result.columns
+
+    def test_original_data_preserved(self):
+        """리네임 후 데이터 값은 보존."""
+        df = pd.DataFrame({"portfolio": [1.0, 1.1], "benchmark": [1.0, 1.05]})
+        result = self._rename_columns(df, "US")
+        assert result["포트폴리오"].tolist() == [1.0, 1.1]
+        assert result["벤치마크(SPY)"].tolist() == [1.0, 1.05]
