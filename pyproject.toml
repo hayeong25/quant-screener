@@ -32,6 +32,12 @@ ml = [
     "xgboost>=2.0",
     "lightgbm>=4.3",
 ]
+kr = [
+    "pykrx>=1.0",
+]
+tools = [
+    "pypdf>=4.0",
+]
 
 [project.scripts]
 quant-screener = "scripts.run_screener:main"
