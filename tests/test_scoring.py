@@ -556,3 +556,97 @@ class TestSectorNeutralNormalization:
         }, index=[f"S{i}" for i in range(12)])
         result = scorer.score(df)
         assert sorted(result["rank"].tolist()) == list(range(1, 13))
+
+
+class TestUpsideLabel:
+    """상승 가능성 라벨 매핑 테스트."""
+
+    def test_very_high(self):
+        from src.scoring.holdings import upside_label
+        assert upside_label(65) == "매우 높음"
+        assert upside_label(90) == "매우 높음"
+
+    def test_high(self):
+        from src.scoring.holdings import upside_label
+        assert upside_label(60) == "높음"
+        assert upside_label(64.9) == "높음"
+
+    def test_normal(self):
+        from src.scoring.holdings import upside_label
+        assert upside_label(55) == "보통"
+        assert upside_label(59.9) == "보통"
+
+    def test_low(self):
+        from src.scoring.holdings import upside_label
+        assert upside_label(50) == "낮음"
+        assert upside_label(54.9) == "낮음"
+
+    def test_very_low(self):
+        from src.scoring.holdings import upside_label
+        assert upside_label(49.9) == "매우 낮음"
+        assert upside_label(0) == "매우 낮음"
+
+
+class TestRecommendQty:
+    """recommend_qty 추천 수량 테스트."""
+
+    def test_high_score_positive_timing(self):
+        from src.scoring.holdings import recommend_qty
+        result = recommend_qty(70, 2)
+        assert result == "5주"
+
+    def test_mid_score_zero_timing(self):
+        from src.scoring.holdings import recommend_qty
+        result = recommend_qty(60, 0)
+        assert result in ["1주", "2주"]
+
+    def test_low_score_negative_timing(self):
+        from src.scoring.holdings import recommend_qty
+        result = recommend_qty(40, -2)
+        assert result == "-"
+
+    def test_timing_suppresses_score(self):
+        """높은 점수라도 나쁜 타이밍이면 추천 없음."""
+        from src.scoring.holdings import recommend_qty
+        result = recommend_qty(60, -3)
+        assert result == "-"
+
+
+class TestComputeTargetPrice:
+    """compute_target_price 테스트."""
+
+    def test_buy_signal_returns_none(self):
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series(np.linspace(100, 110, 30))
+        assert compute_target_price(ts, 2) is None  # 지금 매수
+        assert compute_target_price(ts, 1) is None  # 매수 괜찮음
+
+    def test_neutral_returns_ma20(self):
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series(np.linspace(100, 110, 30))
+        target = compute_target_price(ts, 0)
+        ma20 = ts.rolling(20).mean().iloc[-1]
+        assert target == int(round(ma20))
+
+    def test_wait_returns_discounted(self):
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series(np.linspace(100, 110, 30))
+        ma20 = ts.rolling(20).mean().iloc[-1]
+        target_neg1 = compute_target_price(ts, -1)
+        target_neg2 = compute_target_price(ts, -2)
+        assert target_neg1 == int(round(ma20 * 0.98))
+        assert target_neg2 == int(round(ma20 * 0.95))
+
+    def test_short_series_returns_none(self):
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series([100, 101, 102])
+        assert compute_target_price(ts, 0) is None
+
+    def test_fx_rate_applied(self):
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series(np.linspace(100, 110, 30))
+        target_usd = compute_target_price(ts, 0, fx=1.0)
+        target_krw = compute_target_price(ts, 0, fx=1400.0)
+        # int(round(ma20 * 1400)) ≠ int(round(ma20)) * 1400 (반올림 차이 허용)
+        assert target_krw > target_usd * 1300
+        assert target_krw < target_usd * 1500

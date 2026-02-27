@@ -125,3 +125,36 @@ class TestSellUrgencyLabel:
         assert sell_urgency_label(3) == "매도 검토"
         assert sell_urgency_label(4) == "매도 권장"
         assert sell_urgency_label(6) == "즉시 매도"
+
+    def test_boundary_values(self):
+        """경계값 정확한 매핑."""
+        assert sell_urgency_label(2) == "주의 관찰"
+        assert sell_urgency_label(5) == "매도 권장"
+        assert sell_urgency_label(7) == "즉시 매도"
+        assert sell_urgency_label(10) == "즉시 매도"
+
+
+class TestSellSignalSummary:
+    """SellSignal.summary 프로퍼티 테스트."""
+
+    def test_summary_format(self):
+        """요약 문자열 포맷 검증."""
+        from src.scoring.sell_signals import SellSignal
+        sig = SellSignal(action="전량 매도", urgency=6, reasons=["손절", "추세 하락"])
+        assert sig.summary == "[즉시 매도] 전량 매도 | 손절, 추세 하락"
+
+    def test_summary_no_reasons(self):
+        """매도 사유 없는 경우."""
+        from src.scoring.sell_signals import SellSignal
+        sig = SellSignal(action="보유", urgency=0, reasons=[])
+        assert sig.summary == "[안전] 보유 | "
+
+    def test_summary_truncates_to_3(self):
+        """사유 4개 이상이면 3개까지만 표시."""
+        from src.scoring.sell_signals import SellSignal
+        sig = SellSignal(
+            action="일부 매도", urgency=4,
+            reasons=["사유1", "사유2", "사유3", "사유4"],
+        )
+        assert "사유4" not in sig.summary
+        assert "사유3" in sig.summary
