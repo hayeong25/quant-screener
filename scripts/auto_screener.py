@@ -565,6 +565,16 @@ def comprehensive_scoring(
         except Exception as e:
             logger.warning("최적화 가중치 로드 실패 (기본값 사용): %s", e)
 
+    # scoring blend 가중치 합 검증 (비정상 시 경고 + 정규화)
+    _blend_sum = factor_w + trend_w
+    if abs(_blend_sum) < 1e-10:
+        logger.warning("scoring blend 합 0 — 기본값(0.40/0.40) 복원")
+        factor_w, trend_w = 0.40, 0.40
+    elif abs(_blend_sum - 0.80) > 0.15:
+        logger.warning("scoring blend 합 %.2f (기대 0.80) — 비율 유지하며 0.80으로 정규화", _blend_sum)
+        factor_w = factor_w / _blend_sum * 0.80
+        trend_w = trend_w / _blend_sum * 0.80
+
     scorer = CompositeScorer(registry)
     scoring_names = registry.all_factor_names()
     scoring_cols = [c for c in scoring_names if c in factors.columns]
@@ -686,7 +696,7 @@ def comprehensive_scoring(
         effective_top_n = top_n
 
     # 포트폴리오 구성
-    constructor = PortfolioConstructor(f"{config_dir}/../config/universe.yaml")
+    constructor = PortfolioConstructor(f"{config_dir}/universe.yaml")
     constructor._top_n = len(top)
     portfolio = constructor.equal_weight(result[save_cols].loc[top.index])
     _port_cfg = {}
