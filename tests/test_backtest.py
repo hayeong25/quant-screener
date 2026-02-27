@@ -211,6 +211,25 @@ class TestMetricsEdgeCases:
         assert result["volatility"] == 0.0
 
 
+class TestTotalReturnNaN:
+    """total_return NaN 전파 방어 테스트."""
+
+    def test_total_return_with_nan_in_returns(self):
+        """수익률에 NaN이 섞여 있어도 total_return이 NaN이 아니어야 한다."""
+        returns = pd.Series([0.01, np.nan, 0.02, np.nan, -0.01])
+        result = PerformanceMetrics.calculate_all(returns)
+        assert not pd.isna(result["total_return"])
+        # dropna 후 (1.01)(1.02)(0.99) - 1 ≈ 0.0199
+        expected = (1.01) * (1.02) * (0.99) - 1
+        assert result["total_return"] == pytest.approx(expected, abs=1e-8)
+
+    def test_total_return_all_nan(self):
+        """전부 NaN이면 total_return=0.0."""
+        returns = pd.Series([np.nan, np.nan])
+        result = PerformanceMetrics.calculate_all(returns)
+        assert result["total_return"] == 0.0
+
+
 class TestEngineSingleTickerSignal:
     """signals.loc[date]가 단일 ticker일 때 Series→DataFrame 변환 검증."""
 

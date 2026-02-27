@@ -133,7 +133,7 @@ def compute_timing_score(
         score += 1
 
     # MACD 시그널 (골든크로스/데드크로스)
-    if len(ts) >= 35:
+    if len(ts) >= 36:
         hist_now, hist_prev = compute_macd_crossover(ts)
         if hist_now > 0 and hist_prev <= 0:
             score += 1  # MACD 골든크로스

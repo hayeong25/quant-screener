@@ -38,12 +38,16 @@ def _load_baseline_weights(config_dir: str, market: str = "US") -> dict:
             path = Path(config_dir) / "factors_conservative.yaml"
     else:
         path = Path(config_dir) / "factors_conservative.yaml"
-    with open(path, encoding="utf-8") as f:
-        raw = yaml.safe_load(f) or {}
 
     cat_weights = {}
-    for cat_name, cat_cfg in raw.get("categories", {}).items():
-        cat_weights[cat_name] = cat_cfg.get("weight", 0.2)
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = yaml.safe_load(f) or {}
+        for cat_name, cat_cfg in raw.get("categories", {}).items():
+            cat_weights[cat_name] = cat_cfg.get("weight", 0.2)
+    except (OSError, yaml.YAMLError) as e:
+        logger.warning("factors YAML 로드 실패 (%s) — 기본 가중치 사용: %s", path, e)
+        cat_weights = {c: 0.2 for c in CATEGORY_NAMES}
 
     return {
         "category_weights": cat_weights,

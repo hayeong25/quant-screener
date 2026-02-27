@@ -5,6 +5,15 @@ telegram, dashboard 모두 이 모듈을 단일 진입점으로 사용한다.
 
 from __future__ import annotations
 
+import math
+
+
+def _safe(val: float, default: float = 0.0) -> float:
+    """NaN/Inf를 default로 치환한다."""
+    if val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val))):
+        return default
+    return float(val)
+
 
 def compute_etf_score(
     div_yield: float,
@@ -19,11 +28,16 @@ def compute_etf_score(
     - 3개월 수익률 (최대 20점)
     - 저베타 가산 / 고베타 감점 (±10점)
     """
+    div_yield = _safe(div_yield)
+    vol = _safe(vol)
+    ret_3m = _safe(ret_3m)
+
     score = 0.0
     score += min(max(div_yield * 100 * 5, 0), 30)
     score += max(0, 30 - vol * 100)
     score += min(max(ret_3m, 0) * 2, 20)
-    if beta is not None:
+    if beta is not None and not (isinstance(beta, float) and (math.isnan(beta) or math.isinf(beta))):
+        beta = float(beta)
         if beta < 1.0:
             score += 10
         elif beta > 1.3:

@@ -175,6 +175,21 @@ class TestETFScoring:
         score = compute_etf_score(div_yield=-0.05, vol=0.15, ret_3m=5.0, beta=None)
         assert score >= 0  # div 컴포넌트는 max(,0)로 보호
 
+    def test_compute_etf_score_nan_inputs(self):
+        """NaN 입력 시 점수가 NaN이 아닌 유한 값이어야."""
+        from src.scoring.etf_scoring import compute_etf_score
+        import math
+        # 모든 NaN → 0점 (기본값 0.0으로 치환)
+        score = compute_etf_score(div_yield=float("nan"), vol=float("nan"),
+                                  ret_3m=float("nan"), beta=float("nan"))
+        assert not math.isnan(score)
+        assert score == 30.0  # div=0→0, vol=0→30, ret=0→0, beta=NaN→skip
+        # 일부 NaN
+        score2 = compute_etf_score(div_yield=0.04, vol=float("nan"),
+                                   ret_3m=5.0, beta=0.8)
+        assert not math.isnan(score2)
+        assert score2 > 0
+
 
 class TestRegimeMDDSignal:
     """MDD 시그널 및 경계 조건 테스트."""
