@@ -43,6 +43,30 @@ from src.portfolio.constructor import PortfolioConstructor
 logger = logging.getLogger("auto_screener")
 
 
+def _cleanup_old_outputs(output_dir: Path, keep_days: int = 30) -> None:
+    """오래된 출력 파일을 정리한다 (기본 30일 이전 파일 삭제)."""
+    import re
+    cutoff = pd.Timestamp.now() - pd.Timedelta(days=keep_days)
+    date_pattern = re.compile(r"_(\d{8})\.")
+    removed = 0
+    for f in output_dir.glob("*_????????.*"):
+        m = date_pattern.search(f.name)
+        if not m:
+            continue
+        try:
+            file_date = pd.Timestamp(m.group(1))
+        except Exception:
+            continue
+        if file_date < cutoff:
+            try:
+                f.unlink()
+                removed += 1
+            except OSError:
+                pass
+    if removed > 0:
+        logger.info("오래된 출력 파일 %d개 정리 (기준: %d일)", removed, keep_days)
+
+
 def _atomic_csv_write(path: Path, df: pd.DataFrame, **kwargs) -> None:
     """CSV를 임시 파일에 쓴 후 원자적으로 교체한다 (크래시 시 파일 손상 방지)."""
     parent = path.parent
@@ -986,6 +1010,12 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             logger.warning("텔레그램 알림 전송 실패 또는 미설정")
     except Exception as e:
         logger.warning("텔레그램 알림 오류 (무시): %s", e)
+
+    # 12) 오래된 출력 파일 정리 (30일 이전)
+    try:
+        _cleanup_old_outputs(output_dir, keep_days=30)
+    except Exception as e:
+        logger.debug("출력 파일 정리 오류 (무시): %s", e)
 
 
 # =========================================================================
