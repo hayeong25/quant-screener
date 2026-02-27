@@ -132,8 +132,8 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
 
     pe = (fund_info.get("forwardPE") or fund_info.get("forwardPe")
           or fund_info.get("trailingPE") or fund_info.get("trailingPe"))
-    if pe and pe > 0 and bench["pe"] > 0:
-        ratio = pe / bench["pe"]
+    if pe and pe > 0 and bench.get("pe", 0) > 0:
+        ratio = pe / bench.get("pe", 0)
         if ratio < 0.65:
             score += 2
         elif ratio < 1.0:
@@ -142,11 +142,11 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
             score -= 1
 
     roe = fund_info.get("returnOnEquity")
-    if pd.notna(roe) and bench["roe"] > 0:
+    if pd.notna(roe) and bench.get("roe", 0) > 0:
         if roe < 0:
             score -= 1
         else:
-            ratio = roe / bench["roe"]
+            ratio = roe / bench.get("roe", 0)
             if ratio > 1.5:
                 score += 2
             elif ratio > 1.0:
@@ -155,19 +155,19 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
                 score -= 1
 
     margins = fund_info.get("profitMargins")
-    if pd.notna(margins) and bench["margin"] > 0:
+    if pd.notna(margins) and bench.get("margin", 0) > 0:
         if margins < 0:
             score -= 1
         else:
-            ratio = margins / bench["margin"]
+            ratio = margins / bench.get("margin", 0)
             if ratio > 1.5:
                 score += 1
             elif ratio < 0.5:
                 score -= 1
 
     dte = fund_info.get("debtToEquity")
-    if pd.notna(dte) and bench["de"] > 0:
-        ratio = dte / bench["de"]
+    if pd.notna(dte) and bench.get("de", 0) > 0:
+        ratio = dte / bench.get("de", 0)
         if ratio < 0.6:
             score += 1
         elif ratio > 1.8:
@@ -175,7 +175,7 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
 
     rev_g = fund_info.get("revenueGrowth")
     if pd.notna(rev_g):
-        diff = rev_g - bench["rev_g"]
+        diff = rev_g - bench.get("rev_g", 0)
         if diff > 0.10:
             score += 1
         elif diff < -0.10:
@@ -183,7 +183,7 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
 
     earn_g = fund_info.get("earningsGrowth")
     if pd.notna(earn_g):
-        diff = earn_g - bench["earn_g"]
+        diff = earn_g - bench.get("earn_g", 0)
         if diff > 0.10:
             score += 1
         elif diff < -0.15:

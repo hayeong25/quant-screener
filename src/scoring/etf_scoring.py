@@ -9,10 +9,12 @@ import math
 
 
 def _safe(val: float, default: float = 0.0) -> float:
-    """NaN/Inf를 default로 치환한다."""
-    if val is None or (isinstance(val, float) and (math.isnan(val) or math.isinf(val))):
+    """NaN/Inf/비숫자를 default로 치환한다."""
+    try:
+        f = float(val) if val is not None else default
+        return default if (math.isnan(f) or math.isinf(f)) else f
+    except (TypeError, ValueError):
         return default
-    return float(val)
 
 
 def compute_etf_score(

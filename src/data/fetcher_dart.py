@@ -75,9 +75,12 @@ class DartFetcher:
             logger.error("DART corpCode 파싱 오류: %s", e)
             return {}
 
-        CORP_CODE_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        with open(CORP_CODE_CACHE, "w", encoding="utf-8") as f:
-            json.dump(mapping, f)
+        try:
+            CORP_CODE_CACHE.parent.mkdir(parents=True, exist_ok=True)
+            with open(CORP_CODE_CACHE, "w", encoding="utf-8") as f:
+                json.dump(mapping, f)
+        except OSError as e:
+            logger.warning("DART corp_code 캐시 저장 실패 (무시): %s", e)
         logger.info("DART corp_code 매핑 완료: %d건", len(mapping))
         return mapping
 

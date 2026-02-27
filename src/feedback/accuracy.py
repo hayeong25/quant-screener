@@ -87,8 +87,15 @@ def evaluate_accuracy(
     new_rows: list[dict] = []
 
     # SPY 타입 변환 (루프 밖에서 1회만)
-    spy_series = spy_prices if isinstance(spy_prices, pd.Series) else spy_prices.squeeze()
+    if isinstance(spy_prices, pd.DataFrame):
+        spy_series = spy_prices.iloc[:, 0] if len(spy_prices.columns) > 0 else pd.Series(dtype=float)
+    else:
+        spy_series = spy_prices
     spy_valid = spy_series.dropna()
+    # tz 정규화도 루프 밖에서 1회만
+    if spy_valid.index.tz is not None:
+        spy_valid = spy_valid.copy()
+        spy_valid.index = spy_valid.index.tz_localize(None)
 
     for _, rec in history.iterrows():
         rec_date_str = str(rec["date"])
@@ -116,9 +123,6 @@ def evaluate_accuracy(
         if ticker_prices.index.tz is not None:
             ticker_prices = ticker_prices.copy()
             ticker_prices.index = ticker_prices.index.tz_localize(None)
-        if spy_valid.index.tz is not None:
-            spy_valid = spy_valid.copy()
-            spy_valid.index = spy_valid.index.tz_localize(None)
         if rec_dt.tz is not None:
             rec_dt = rec_dt.tz_localize(None)
 

@@ -133,11 +133,12 @@ def analyze_portfolio_risk(
     if portfolio_volatility > cfg["max_portfolio_vol"]:
         warnings.append(f"높은 포트폴리오 변동성: {portfolio_volatility:.1%}")
 
-    # ── 5) 포트폴리오 베타 ──
+    # ── 5) 포트폴리오 가중 수익률 (베타+MDD 공유) ──
+    port_ret = (returns[tickers] * w.reindex(tickers).values).sum(axis=1)
+
     portfolio_beta = 0.0
     if benchmark_prices is not None and len(benchmark_prices) >= 60:
         bench_ret = benchmark_prices.pct_change(fill_method=None).dropna()
-        port_ret = (returns[tickers] * w.reindex(tickers).values).sum(axis=1)
         common_idx = port_ret.index.intersection(bench_ret.index)
         if len(common_idx) >= 30:
             pr = port_ret.reindex(common_idx)
@@ -153,7 +154,6 @@ def analyze_portfolio_risk(
     # ── 6) MDD 체크 ──
     max_drawdown_limit_ok = True
     if len(returns) >= 30:
-        port_ret = (returns[tickers] * w.reindex(tickers).values).sum(axis=1)
         cum = (1 + port_ret).cumprod()
         peak = cum.cummax()
         _dd_series = (cum - peak) / peak.replace(0, np.nan)
