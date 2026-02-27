@@ -278,8 +278,11 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, output_dir: Path, market
     # 파일 락: US/KR 파이프라인이 동시에 같은 파일을 수정하는 것을 방지
     _bench_lock = _PipelineLock(output_dir, "benchmarks")
 
-    # 락 실패해도 데이터는 쓰려고 시도 (최선 노력)
-    got_lock = _bench_lock.acquire()
+    if not _bench_lock.acquire():
+        # 락 획득 실패 — read-modify-write 레이스 방지를 위해 건너뜀
+        logger.warning("동적 벤치마크 락 획득 실패 — 다른 시장 파이프라인 실행 중, 이번 갱신 건너뜀")
+        return
+
     try:
         # 기존 파일의 다른 시장 데이터를 보존하면서 현재 시장 데이터만 갱신
         existing = {}
@@ -299,8 +302,7 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, output_dir: Path, market
         existing[market] = dyn_market
         _atomic_json_write(dyn_path, existing)
     finally:
-        if got_lock:
-            _bench_lock.release()
+        _bench_lock.release()
     logger.info("동적 벤치마크 갱신 완료 (%s): %d섹터", market, len(sector_bench))
 
 
@@ -1052,15 +1054,27 @@ def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
     """KRX 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다.
 
     장 마감(15:30 KST) 이후 자동 종료.
+    휴장일이면 즉시 종료 (무한 대기 방지).
     """
     import exchange_calendars as ecals
 
     cal = ecals.get_calendar("XKRX")
     logger.info("KR 장중 파이프라인 스케줄러 시작 (KRX 09:00~15:30 KST, 1시간 간격)")
 
+    # 휴장일 조기 종료: 오늘이 거래일이 아니면 즉시 종료 (무한 대기 방지)
+    _today = pd.Timestamp.now().normalize()
+    try:
+        if not cal.is_session(_today):
+            logger.info("오늘(%s)은 KRX 휴장일 — KR 장중 스케줄러 즉시 종료", _today.strftime("%Y-%m-%d"))
+            return
+    except Exception as _cal_err:
+        logger.warning("KRX 캘린더 조회 오류: %s — 계속 시도", _cal_err)
+
     was_open = False
     run_count = 0
     fail_count = 0
+    _max_wait = 8 * 3600  # 최대 8시간 대기 (안전 가드)
+    _wait_start = time.time()
 
     while True:
         now_utc = datetime.now(timezone.utc)
@@ -1090,6 +1104,10 @@ def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
                 logger.info("KRX 장 마감 — KR 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
                             run_count, fail_count)
                 break
+            # 장 개장 전 대기 — 최대 대기 시간 초과 시 종료 (안전 가드)
+            if time.time() - _wait_start > _max_wait:
+                logger.warning("KRX 개장 대기 %d시간 초과 — 스케줄러 종료", _max_wait // 3600)
+                break
             time.sleep(60)
 
 
@@ -1100,15 +1118,32 @@ def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
     """NYSE 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다.
 
     장 마감(16:00 ET) 이후 자동 종료.
+    휴장일이면 즉시 종료 (무한 대기 방지).
     """
     import exchange_calendars as ecals
 
     cal = ecals.get_calendar("XNYS")
     logger.info("US 장중 파이프라인 스케줄러 시작 (NYSE 09:30~16:00 ET, 1시간 간격)")
 
+    # 휴장일 조기 종료: NYSE 기준 오늘이 거래일이 아니면 즉시 종료
+    # US_Hourly는 KST 22:30에 시작 → ET로는 같은 날 or 다음 날이므로
+    # UTC 기준 현재 시각의 ET 날짜를 확인
+    _today_utc = pd.Timestamp.now(tz="UTC").normalize()
+    try:
+        # US hourly는 KST 22:30 시작 → ET 날짜로 변환하여 확인
+        _now_et = pd.Timestamp.now(tz="US/Eastern").normalize()
+        if not cal.is_session(_now_et):
+            logger.info("오늘(%s ET)은 NYSE 휴장일 — US 장중 스케줄러 즉시 종료",
+                        _now_et.strftime("%Y-%m-%d"))
+            return
+    except Exception as _cal_err:
+        logger.warning("NYSE 캘린더 조회 오류: %s — 계속 시도", _cal_err)
+
     was_open = False
     run_count = 0
     fail_count = 0
+    _max_wait = 8 * 3600  # 최대 8시간 대기 (안전 가드)
+    _wait_start = time.time()
 
     while True:
         now_utc = datetime.now(timezone.utc)
@@ -1137,6 +1172,10 @@ def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
             if was_open:
                 logger.info("NYSE 장 마감 — US 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
                             run_count, fail_count)
+                break
+            # 장 개장 전 대기 — 최대 대기 시간 초과 시 종료 (안전 가드)
+            if time.time() - _wait_start > _max_wait:
+                logger.warning("NYSE 개장 대기 %d시간 초과 — 스케줄러 종료", _max_wait // 3600)
                 break
             time.sleep(60)
 

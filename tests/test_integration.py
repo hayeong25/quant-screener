@@ -613,3 +613,86 @@ class TestTimingOrderSort:
             assert mapping[s] <= mapping[s - 1], (
                 f"score {s} (order={mapping[s]}) should sort before {s-1} (order={mapping[s-1]})"
             )
+
+
+class TestHourlySchedulerHolidayGuard:
+    """장중 스케줄러의 휴장일/최대 대기 시간 가드 테스트."""
+
+    def test_kr_hourly_exits_on_holiday(self, monkeypatch):
+        """KRX 휴장일이면 run_kr_hourly가 즉시 반환되어야."""
+        from unittest.mock import MagicMock
+        import scripts.auto_screener as mod
+
+        mock_cal = MagicMock()
+        mock_cal.is_session.return_value = False  # 휴장일
+
+        mock_ecals = MagicMock()
+        mock_ecals.get_calendar.return_value = mock_cal
+
+        # exchange_calendars를 mock으로 교체
+        import sys
+        monkeypatch.setitem(sys.modules, "exchange_calendars", mock_ecals)
+
+        # run_pipeline이 호출되지 않아야 함
+        pipeline_called = []
+        monkeypatch.setattr(mod, "run_pipeline", lambda *a, **kw: pipeline_called.append(1))
+
+        mod.run_kr_hourly(config_dir="config", top_n=30)
+        assert len(pipeline_called) == 0, "Pipeline should not be called on holiday"
+
+    def test_us_hourly_exits_on_holiday(self, monkeypatch):
+        """NYSE 휴장일이면 run_us_hourly가 즉시 반환되어야."""
+        from unittest.mock import MagicMock
+        import scripts.auto_screener as mod
+
+        mock_cal = MagicMock()
+        mock_cal.is_session.return_value = False  # 휴장일
+
+        mock_ecals = MagicMock()
+        mock_ecals.get_calendar.return_value = mock_cal
+
+        import sys
+        monkeypatch.setitem(sys.modules, "exchange_calendars", mock_ecals)
+
+        pipeline_called = []
+        monkeypatch.setattr(mod, "run_pipeline", lambda *a, **kw: pipeline_called.append(1))
+
+        mod.run_us_hourly(config_dir="config", top_n=30)
+        assert len(pipeline_called) == 0, "Pipeline should not be called on holiday"
+
+
+class TestBenchmarkLockEnforcement:
+    """benchmarks_dynamic.json 락 실패 시 건너뛰기 검증."""
+
+    def test_benchmark_update_skipped_when_locked(self, tmp_path, monkeypatch):
+        """다른 파이프라인이 벤치마크 락을 잡고 있으면 갱신을 건너뛰어야."""
+        import scripts.auto_screener as mod
+
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+
+        # 기존 벤치마크 파일 생성 (KR 데이터 포함)
+        dyn_path = output_dir / "benchmarks_dynamic.json"
+        existing_data = {"KR": {"sector": {"반도체": {"pe": 15.0}}, "market_default": {}}}
+        dyn_path.write_text(json.dumps(existing_data), encoding="utf-8")
+
+        # 벤치마크 락을 선점 (다른 파이프라인이 실행 중인 상태 시뮬레이션)
+        lock_file = output_dir / ".pipeline_benchmarks.lock"
+        lock_file.write_text(json.dumps({
+            "pid": os.getpid(),  # 살아있는 PID
+            "started": pd.Timestamp.now().isoformat(),
+        }), encoding="utf-8")
+
+        # US 시장 벤치마크 갱신 시도
+        factor_df = pd.DataFrame({
+            "sector": ["Technology", "Healthcare"],
+            "pe_ratio": [20.0, 15.0],
+            "roe": [18.0, 12.0],
+        }, index=["AAPL", "JNJ"])
+
+        mod._update_dynamic_benchmarks(factor_df, output_dir, market="US")
+
+        # 락 실패로 KR 데이터가 보존되어야 함
+        result = json.loads(dyn_path.read_text(encoding="utf-8"))
+        assert "KR" in result, "KR data should be preserved when lock fails"
+        assert "US" not in result, "US data should not be written when lock fails"

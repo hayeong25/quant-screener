@@ -103,10 +103,11 @@ class CompositeScorer:
                     raw = raw.astype(float).copy()
                     mid = (raw > 50) & (raw < 70)
                     high = raw >= 70
-                    # 50~70 구간: 60이 정점(65), 50과 70은 50으로 수렴
+                    # 50~70 구간: 60이 정점, 70에서 보너스 0으로 수렴
                     # (raw-50)*(70-raw)/100을 보너스로 추가 → 60일 때 최대 +15
                     raw[mid] = raw[mid] + (raw[mid] - 50) * (70 - raw[mid]) / 100 * 3
-                    raw[high] = 50 - (raw[high] - 70) * 1.5
+                    # 70+ 과매수 페널티: 70에서 연속 (mid 변환의 끝점 = 70)
+                    raw[high] = 70 - (raw[high] - 70) * 1.5
 
                 normalized = self._normalize_factor(
                     raw,

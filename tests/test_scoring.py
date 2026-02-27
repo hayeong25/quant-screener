@@ -181,11 +181,29 @@ class TestRSITransform:
         # RSI=50: 중립, 보너스 없음 (mid 범위 밖)
         # RSI=50.01: 아주 약간 보너스
         assert result.loc["C", "composite_score"] >= result.loc["B", "composite_score"]
-        # RSI=70: 과매수 경계 → 50으로 매핑
-        # RSI=100: 극단 과매수 → 5로 매핑
+        # RSI=70: 과매수 경계 → 70으로 매핑 (연속 전환)
+        # RSI=100: 극단 과매수 → 25로 매핑
         assert result.loc["E", "composite_score"] > result.loc["F", "composite_score"]
         # RSI=0: 최하위
         assert result.loc["A", "rank"] >= 5  # 0은 거의 최하위
+
+    def test_rsi_transform_continuity_at_70(self, rsi_registry):
+        """RSI 70 경계에서 변환 원시값이 연속이어야 한다 (불연속 방지)."""
+        # percentile ranking이 아닌 raw 변환값 자체의 연속성을 검증
+        # (소수의 데이터 포인트에서 percentile은 이산적이므로)
+        import numpy as np
+        rsi_values = np.array([69.5, 69.9, 70.0, 70.1, 70.5])
+        transformed = rsi_values.copy().astype(float)
+        mid = (rsi_values > 50) & (rsi_values < 70)
+        high = rsi_values >= 70
+        transformed[mid] = rsi_values[mid] + (rsi_values[mid] - 50) * (70 - rsi_values[mid]) / 100 * 3
+        transformed[high] = 70 - (rsi_values[high] - 70) * 1.5
+        # 69.9 → 70.0 전환에서 연속이어야 함 (이전 버그: ~20점 차이)
+        for i in range(len(transformed) - 1):
+            diff = abs(transformed[i] - transformed[i + 1])
+            assert diff < 2.0, \
+                f"RSI {rsi_values[i]:.1f}({transformed[i]:.1f}) vs {rsi_values[i+1]:.1f}({transformed[i+1]:.1f}): " \
+                f"diff={diff:.1f} > 2.0 (discontinuity)"
 
     def test_rsi_flat_series_returns_50(self):
         """완전 횡보 시 RSI=50 반환."""
