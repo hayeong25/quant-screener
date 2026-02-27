@@ -47,8 +47,6 @@ class BacktestEngine:
         with open(config_path, encoding="utf-8") as f:
             full_cfg = yaml.safe_load(f) or {}
         cfg = full_cfg.get("backtest", {})
-        self._benchmark = cfg.get("benchmark", "SPY")
-
         # 상세 거래비용 사용 (accuracy.py와 동일 로직)
         tc = full_cfg.get("transaction_costs", {}).get(market.lower(), {})
         if tc:

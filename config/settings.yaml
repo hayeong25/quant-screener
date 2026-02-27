@@ -26,6 +26,9 @@ logging:
   level: "INFO"                # DEBUG | INFO | WARNING | ERROR
   file: "logs/screener.log"
 
+# 기본 환율 (USD/KRW fallback — yfinance 실패 시)
+default_fx_rate: 1450.0
+
 # [미사용] 거래비용은 아래 transaction_costs 섹션 사용 — 이 섹션은 벤치마크만 참조
 backtest:
   # 벤치마크

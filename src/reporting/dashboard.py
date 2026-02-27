@@ -199,7 +199,8 @@ def load_holding_fundamentals(tickers: tuple[str, ...]) -> dict[str, dict]:
     for tk in tickers:
         try:
             result[tk] = yf.Ticker(tk).info or {}
-        except Exception:
+        except Exception as e:
+            logger.debug("보유종목 %s 정보 조회 실패: %s", tk, e)
             result[tk] = {}
     return result
 
@@ -240,7 +241,8 @@ def load_dividend_etfs() -> pd.DataFrame:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(tickers[0])
-    except Exception:
+    except Exception as e:
+        logger.debug("US ETF 3개월 가격 다운로드 실패: %s", e)
         return pd.DataFrame()
 
     # 최신 시세 (1분봉)
@@ -256,8 +258,8 @@ def load_dividend_etfs() -> pd.DataFrame:
                     _ts = _intra[_tk].dropna()
                     if len(_ts) > 0:
                         _etf_latest[_tk] = float(_ts.iloc[-1])
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("US ETF 장중 가격 조회 실패: %s", e)
 
     # 환율
     fx_rate = 1450.0
@@ -265,8 +267,8 @@ def load_dividend_etfs() -> pd.DataFrame:
         fx_data = yf.download("KRW=X", period="5d", progress=False)["Close"]
         if len(fx_data) > 0:
             fx_rate = float(fx_data.values.flat[-1])
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("환율 조회 실패, 기본값 1450 사용: %s", e)
 
     rows = []
     for tk in tickers:
@@ -364,7 +366,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(tickers[0])
-    except Exception:
+    except Exception as e:
+        logger.debug("KR ETF 3개월 가격 다운로드 실패: %s", e)
         return pd.DataFrame()
 
     # 최신 시세 (1분봉)
@@ -380,8 +383,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
                     _ts = _intra[_tk].dropna()
                     if len(_ts) > 0:
                         _kr_etf_latest[_tk] = float(_ts.iloc[-1])
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("KR ETF 장중 가격 조회 실패: %s", e)
 
     # 배당금 이력 + 베타 수집
     div_yield_map: dict[str, float] = {}
@@ -546,8 +549,8 @@ if updated_at:
         _age_hours = (pd.Timestamp.now() - _updated_dt).total_seconds() / 3600
         if _age_hours > 48:
             _stale_warning = f" | :warning: 데이터가 {_age_hours / 24:.0f}일 전 기준입니다. 파이프라인 실행이 필요합니다."
-    except Exception:
-        pass
+    except Exception as e:
+        logger.debug("데이터 신선도 체크 실패: %s", e)
 
 st.subheader("TOP 30")
 if updated_at:
@@ -1035,8 +1038,8 @@ if my_holdings:
             if _sell_cfg_path.exists():
                 with open(_sell_cfg_path, encoding="utf-8") as _scf:
                     _sell_cfg = (yaml.safe_load(_scf) or {}).get("sell_signals")
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("매도 시그널 설정 로드 실패: %s", e)
         # 매도 시그널용 FX: 이미 로드된 hold_fx 사용
         _sell_fx = hold_fx
         _sell_rows = []
@@ -1079,8 +1082,8 @@ if my_holdings:
                     try:
                         _buy_dt = pd.Timestamp(h["buy_date"])
                         _hold_days = (pd.Timestamp.now() - _buy_dt).days
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug("보유일 계산 실패 (%s): %s", h.get("ticker"), e)
                 _sig = compute_sell_signals(_sell_ts, _cost_per_unit, hold_days=_hold_days, config=_sell_cfg)
                 _kr_name = get_korean_name(_tk, h.get("name", _tk))
                 _pnl = (_cur_price / _cost_per_unit - 1) * 100 if _cost_per_unit > 0 else 0
