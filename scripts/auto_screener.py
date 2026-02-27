@@ -1139,7 +1139,7 @@ def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
     _today_utc = pd.Timestamp.now(tz="UTC").normalize()
     try:
         # US hourly는 KST 22:30 시작 → ET 날짜로 변환하여 확인
-        _now_et = pd.Timestamp.now(tz="US/Eastern").normalize()
+        _now_et = pd.Timestamp.now(tz="US/Eastern").normalize().tz_localize(None)
         if not cal.is_session(_now_et):
             logger.info("오늘(%s ET)은 NYSE 휴장일 — US 장중 스케줄러 즉시 종료",
                         _now_et.strftime("%Y-%m-%d"))
