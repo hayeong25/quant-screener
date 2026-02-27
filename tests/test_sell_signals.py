@@ -99,6 +99,25 @@ class TestComputeSellSignals:
         assert not has_stop_loss, f"At -4.9%, stop loss should not trigger: {result.reasons}"
 
 
+class TestConsecutiveDown:
+    """연속 하락일 NaN 방어 테스트."""
+
+    def test_nan_in_series_no_crash(self):
+        """NaN 포함 시리즈에서 크래시 없이 정상 동작."""
+        prices = [100, 99, 98, float("nan"), 96, 95, 94, 93, 92, 91] + list(range(90, 60, -1))
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0)
+        assert isinstance(result.urgency, int)
+
+    def test_five_consecutive_down_detected(self):
+        """5일 연속 하락 감지."""
+        # 60일 횡보 후 5일 연속 하락
+        prices = [100.0] * 55 + [99, 98, 97, 96, 95]
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0)
+        assert any("연속" in r and "하락" in r for r in result.reasons)
+
+
 class TestSellUrgencyLabel:
     def test_labels(self):
         assert sell_urgency_label(0) == "안전"

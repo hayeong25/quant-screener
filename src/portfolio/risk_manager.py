@@ -152,8 +152,9 @@ def analyze_portfolio_risk(
         port_ret = (returns[tickers] * w.reindex(tickers).values).sum(axis=1)
         cum = (1 + port_ret).cumprod()
         peak = cum.cummax()
-        dd = ((cum - peak) / peak).min()
-        if dd < cfg["max_drawdown_limit"]:
+        _dd_series = (cum - peak) / peak.replace(0, np.nan)
+        dd = _dd_series.min()
+        if pd.notna(dd) and dd < cfg["max_drawdown_limit"]:
             max_drawdown_limit_ok = False
             warnings.append(f"MDD 제한 초과: {dd:.1%} (한도 {cfg['max_drawdown_limit']:.0%})")
 

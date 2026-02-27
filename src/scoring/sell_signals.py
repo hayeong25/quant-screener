@@ -159,7 +159,8 @@ def compute_sell_signals(
     if len(ts) >= 5:
         consecutive_down = 0
         for i in range(1, min(8, len(ts))):
-            if float(ts.iloc[-i]) < float(ts.iloc[-i - 1]):
+            cur, prev = ts.iloc[-i], ts.iloc[-i - 1]
+            if pd.notna(cur) and pd.notna(prev) and float(cur) < float(prev):
                 consecutive_down += 1
             else:
                 break

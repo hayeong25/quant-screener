@@ -210,6 +210,33 @@ class TestRiskManager:
         assert report.diversification_score >= 70
 
 
+class TestRiskManagerMDD:
+    """MDD 계산 엣지 케이스."""
+
+    def test_mdd_zero_peak_no_crash(self):
+        """peak=0 상황에서 NaN division 방어."""
+        dates = pd.date_range("2024-01-01", periods=60)
+        # 첫날 -100% 수익 → cum=0
+        prices = pd.DataFrame({
+            "T0": [100] + [0.01] * 59,
+            "T1": [100] + [0.01] * 59,
+        }, index=dates)
+        w = pd.Series([0.5, 0.5], index=["T0", "T1"])
+        report = analyze_portfolio_risk(w, prices)
+        # NaN이 아닌 유효한 결과여야 함
+        assert isinstance(report.max_drawdown_limit_ok, bool)
+
+    def test_mdd_monotonic_increase_ok(self):
+        """단조 증가 포트폴리오 → MDD 제한 OK."""
+        dates = pd.date_range("2024-01-01", periods=60)
+        prices = pd.DataFrame({
+            f"T{i}": np.linspace(100, 200, 60) for i in range(3)
+        }, index=dates)
+        w = pd.Series([1/3] * 3, index=[f"T{i}" for i in range(3)])
+        report = analyze_portfolio_risk(w, prices)
+        assert report.max_drawdown_limit_ok is True
+
+
 class TestRebalancer:
     """리밸런서 테스트."""
 
