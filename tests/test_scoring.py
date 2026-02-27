@@ -650,3 +650,17 @@ class TestComputeTargetPrice:
         # int(round(ma20 * 1400)) ≠ int(round(ma20)) * 1400 (반올림 차이 허용)
         assert target_krw > target_usd * 1300
         assert target_krw < target_usd * 1500
+
+    def test_nan_last_price_returns_none(self):
+        """마지막 가격이 NaN이면 None 반환 (ValueError 방지)."""
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series([100.0, 101.0, 102.0] * 10 + [float("nan")])
+        result = compute_target_price(ts, timing_score=-1)
+        assert result is None
+
+    def test_all_nan_series_returns_none(self):
+        """전체 NaN 시리즈 → None."""
+        from src.scoring.timing import compute_target_price
+        ts = pd.Series([float("nan")] * 25)
+        result = compute_target_price(ts, timing_score=0)
+        assert result is None

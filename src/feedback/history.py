@@ -224,7 +224,7 @@ def save_recommendations(
             if new_df.empty:
                 logger.info("추천 이력: 중복 — 새 기록 없음 (%s)", date)
                 return
-            new_df.to_csv(history_path, mode="a", header=False, index=False, encoding="utf-8")
+            new_df.to_csv(history_path, mode="a", header=False, index=False, encoding="utf-8-sig")
         else:
             new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
 

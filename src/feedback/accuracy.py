@@ -153,6 +153,9 @@ def evaluate_accuracy(
             if eval_valid.empty:
                 continue  # 아직 해당 horizon에 도달하지 않음
             eval_trade_date = eval_valid[0]
+            # 평가일이 목표일에서 너무 멀면 무시 (상장폐지/유동성 부족)
+            if (eval_trade_date - eval_dt).days > max(horizon, 7):
+                continue
 
             price_at_eval = float(ticker_prices.loc[eval_trade_date])
 
@@ -199,7 +202,7 @@ def evaluate_accuracy(
 
     try:
         if accuracy_path.exists():
-            new_df.to_csv(accuracy_path, mode="a", header=False, index=False, encoding="utf-8")
+            new_df.to_csv(accuracy_path, mode="a", header=False, index=False, encoding="utf-8-sig")
         else:
             new_df.to_csv(accuracy_path, index=False, encoding="utf-8-sig")
         logger.info("적중률 평가 완료: %d건 추가", len(new_rows))

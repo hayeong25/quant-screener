@@ -174,6 +174,8 @@ def compute_target_price(
 
     _ma20_raw = ts.rolling(20).mean().iloc[-1]
     ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else float(ts.iloc[-1])
+    if pd.isna(ma20):
+        return None
 
     if timing_score >= 1:
         return None

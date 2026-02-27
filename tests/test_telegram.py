@@ -99,3 +99,23 @@ class TestSplitAndSend:
         assert _split_and_send(msg) is True
         for call in mock_send.call_args_list:
             assert len(call[0][0]) <= MAX_MSG_LEN
+
+    @patch("src.notification.telegram._send_message", return_value=True)
+    @patch("src.notification.telegram.time.sleep")
+    def test_html_bold_tag_balanced_after_split(self, mock_sleep, mock_send):
+        """<b> 태그가 청크 경계에서 잘려도 자동 보정."""
+        header = "<b>Section Header</b>\n"
+        body = "line\n" * 200
+        msg = header + body + "<b>Another</b>"
+        result = _split_and_send(msg)
+        assert result is True
+        for call in mock_send.call_args_list:
+            chunk = call[0][0]
+            assert chunk.count("<b>") + chunk.count("<b ") == chunk.count("</b>")
+
+    @patch("src.notification.telegram._send_message", return_value=True)
+    def test_short_msg_with_bold_tags_unchanged(self, mock_send):
+        """짧은 메시지는 분할 없이 그대로 전송."""
+        msg = "<b>Title</b>\nBody text"
+        assert _split_and_send(msg) is True
+        mock_send.assert_called_once_with(msg)

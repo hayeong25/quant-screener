@@ -119,8 +119,19 @@ def _split_and_send(text: str) -> bool:
     if current:
         chunks.append(current)
 
+    # HTML 태그 분할 방어: 열린 <b> 태그가 닫히지 않으면 자동 보정
+    safe_chunks = []
+    for chunk in chunks:
+        open_count = chunk.count("<b>") + chunk.count("<b ")
+        close_count = chunk.count("</b>")
+        if open_count > close_count:
+            chunk += "</b>" * (open_count - close_count)
+        elif close_count > open_count:
+            chunk = "<b>" * (close_count - open_count) + chunk
+        safe_chunks.append(chunk)
+
     success = True
-    for i, chunk in enumerate(chunks):
+    for i, chunk in enumerate(safe_chunks):
         if i > 0:
             time.sleep(1.5)  # Telegram rate limit 방어 (20 msg/min)
         if not _send_message(chunk):

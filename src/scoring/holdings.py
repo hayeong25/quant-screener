@@ -229,7 +229,7 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
             score += 1
 
         # MACD 시그널
-        if len(ts) >= 35:
+        if len(ts) >= 36:
             hist_now, hist_prev = compute_macd_crossover(ts)
             if hist_now > 0 and hist_prev <= 0:
                 score += 1
