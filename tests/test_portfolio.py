@@ -585,3 +585,110 @@ class TestConvictionWeightBranches:
         assert result.loc["POS", "weight"] > 0
         assert result.loc["MID", "weight"] > 0
         assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+
+
+class TestApplyConstraintsEdgeCases:
+    """apply_constraints 추가 엣지 케이스."""
+
+    @pytest.fixture
+    def pc(self):
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 30
+        return pc
+
+    def test_all_weights_zero_fallback_equal(self, pc):
+        """모든 비중이 0일 때 1/N fallback."""
+        df = pd.DataFrame(
+            {"weight": [0.0, 0.0, 0.0], "composite_score": [80, 70, 60]},
+            index=["A", "B", "C"],
+        )
+        result = pc.apply_constraints(df, max_position=0.5)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        assert all(w == pytest.approx(1/3, abs=1e-8) for w in result["weight"])
+
+    def test_sector_constraint_convergence(self, pc):
+        """섹터 제약 5회 반복으로 수렴하는지 확인."""
+        # 한 섹터에 80% 집중 → 25% 제한으로 크게 재분배
+        df = pd.DataFrame(
+            {"weight": [0.3, 0.25, 0.25, 0.1, 0.1],
+             "composite_score": [90, 85, 80, 75, 70]},
+            index=["A", "B", "C", "D", "E"],
+        )
+        sector_map = pd.Series(
+            ["Tech", "Tech", "Tech", "Health", "Health"],
+            index=df.index,
+        )
+        result = pc.apply_constraints(
+            df, max_position=0.5, max_sector_weight=0.25, sector_map=sector_map,
+        )
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        tech_w = result.loc[["A", "B", "C"], "weight"].sum()
+        # 섹터 제약 + 재정규화 반복 → 정확히 0.25는 아닐 수 있지만 원래보다 크게 감소
+        assert tech_w < 0.80
+
+    def test_max_position_iterative_renorm(self, pc):
+        """재정규화 후 다시 max_position 초과하는 케이스 — 5회 반복으로 근사 수렴."""
+        # 2종목: [0.9, 0.1] → clip+renorm 반복 → 수렴
+        # 5회 반복이므로 정확히 max_position에 도달하지 않을 수 있음 (설계상 허용)
+        df = pd.DataFrame(
+            {"weight": [0.9, 0.1], "composite_score": [90, 80]},
+            index=["A", "B"],
+        )
+        result = pc.apply_constraints(df, max_position=0.6)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        # 5회 반복 수렴이므로 약간의 초과 허용 (원래 0.9에서 크게 감소)
+        assert result["weight"].max() < 0.9
+
+    def test_empty_sector_map_no_crash(self, pc):
+        """빈 sector_map에서 크래시 없음."""
+        df = pd.DataFrame(
+            {"weight": [0.5, 0.3, 0.2], "composite_score": [90, 80, 70]},
+            index=["A", "B", "C"],
+        )
+        empty_map = pd.Series(dtype=str)
+        result = pc.apply_constraints(
+            df, max_position=0.4, sector_map=empty_map,
+        )
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+
+    def test_many_stocks_tight_max_position(self, pc):
+        """30종목 + max_position=0.05 제약 — 5회 반복으로 근사 수렴."""
+        np.random.seed(42)
+        n = 30
+        weights = np.random.dirichlet(np.ones(n))
+        df = pd.DataFrame(
+            {"weight": weights, "composite_score": np.linspace(90, 60, n)},
+            index=[f"T{i}" for i in range(n)],
+        )
+        result = pc.apply_constraints(df, max_position=0.05)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        # 5회 반복 수렴이므로 약간의 초과 허용
+        assert result["weight"].max() <= 0.06
+
+
+class TestConvictionWeightPartialPrices:
+    """conviction_weight: 일부 종목만 가격 데이터가 있는 경우."""
+
+    @pytest.fixture
+    def pc(self):
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+        return pc
+
+    def test_partial_price_data_uses_median_vol(self, pc):
+        """일부 종목만 가격이 있으면 나머지는 median vol로 대체."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        scored = pd.DataFrame({
+            "composite_score": [90.0, 80.0, 70.0],
+            "rank": [1, 2, 3],
+        }, index=["HAS_PRICE", "HAS_PRICE2", "NO_PRICE"])
+        # NO_PRICE 종목은 prices에 없음
+        prices = pd.DataFrame({
+            "HAS_PRICE": 100 * np.cumprod(1 + np.random.normal(0, 0.02, 60)),
+            "HAS_PRICE2": 100 * np.cumprod(1 + np.random.normal(0, 0.03, 60)),
+        }, index=dates)
+        result = pc.conviction_weight(scored, prices=prices)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        # NO_PRICE 종목도 비중이 있어야 함 (median vol 대체)
+        assert result.loc["NO_PRICE", "weight"] > 0

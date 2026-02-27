@@ -490,6 +490,9 @@ def analyze_trend_quality(prices: pd.DataFrame) -> pd.DataFrame:
             "golden_cross": ma50 > ma200 if pd.notna(ma200) else False,
         })
 
+    if not results:
+        logger.info("추세 분석 완료: 0종목 (조건 충족 종목 없음)")
+        return pd.DataFrame()
     df = pd.DataFrame(results).set_index("ticker")
     logger.info("추세 분석 완료: %d종목", len(df))
     return df
@@ -764,6 +767,11 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         return
     close = _raw["Close"]
     volume = _raw["Volume"]
+    # 단일 ticker → Series 반환 시 DataFrame으로 변환
+    if isinstance(close, pd.Series):
+        close = close.to_frame(name=tickers[0])
+    if isinstance(volume, pd.Series):
+        volume = volume.to_frame(name=tickers[0])
 
     # all-NaN 종목 제거 (상장폐지/데이터 부재)
     _all_nan = close.isna().all()

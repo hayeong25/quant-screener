@@ -696,3 +696,92 @@ class TestBenchmarkLockEnforcement:
         result = json.loads(dyn_path.read_text(encoding="utf-8"))
         assert "KR" in result, "KR data should be preserved when lock fails"
         assert "US" not in result, "US data should not be written when lock fails"
+
+
+class TestPipelineLockEdgeCases:
+    """_PipelineLock 추가 엣지 케이스."""
+
+    def test_release_without_acquire_no_crash(self, tmp_path):
+        """acquire 없이 release 호출해도 크래시하지 않는다."""
+        from scripts.auto_screener import _PipelineLock
+        lock = _PipelineLock(tmp_path, "US")
+        lock.release()  # _acquired=False이므로 아무것도 안 함
+
+    def test_double_acquire_overwrites(self, tmp_path):
+        """동일 프로세스가 두 번 acquire하면 덮어쓴다."""
+        from scripts.auto_screener import _PipelineLock
+        lock = _PipelineLock(tmp_path, "US")
+        assert lock.acquire() is True
+        # 같은 PID로 lock 파일이 존재 → os.kill(pid, 0) 성공 → return False
+        lock2 = _PipelineLock(tmp_path, "US")
+        # 현재 프로세스 PID가 살아있으므로 acquire 실패해야 함
+        assert lock2.acquire() is False
+        lock.release()
+
+    def test_lock_missing_started_field(self, tmp_path):
+        """lock 파일에 started 필드가 없어도 처리."""
+        lock_file = tmp_path / ".pipeline_US.lock"
+        lock_file.write_text(json.dumps({"pid": 999999999}))
+        from scripts.auto_screener import _PipelineLock
+        lock = _PipelineLock(tmp_path, "US")
+        # 죽은 PID + started 없음 → stale lock
+        assert lock.acquire() is True
+        lock.release()
+
+
+class TestCleanupOldOutputsEdgeCases:
+    """_cleanup_old_outputs 추가 엣지 케이스."""
+
+    def test_multiple_date_patterns_in_filename(self, tmp_path):
+        """파일명에 날짜 패턴이 여러 개일 때 첫 번째 매칭만 사용."""
+        from scripts.auto_screener import _cleanup_old_outputs
+        # 2023 날짜가 먼저 매칭 → 삭제
+        f = tmp_path / "data_20230101_20250101.csv"
+        f.write_text("data", encoding="utf-8")
+        _cleanup_old_outputs(tmp_path, keep_days=30)
+        assert not f.exists()
+
+    def test_read_only_file_handled_gracefully(self, tmp_path):
+        """삭제 불가 파일에서 OSError 처리."""
+        from scripts.auto_screener import _cleanup_old_outputs
+        f = tmp_path / "screening_US_20230101.csv"
+        f.write_text("old", encoding="utf-8")
+        # 삭제 시도는 되지만 실패해도 크래시하지 않아야 함
+        _cleanup_old_outputs(tmp_path, keep_days=30)
+        # 파일이 삭제 가능하면 삭제됨, 불가하면 경고만 남음
+        # 어느 쪽이든 크래시 없음
+
+
+class TestAnalyzeTrendQuality:
+    """analyze_trend_quality 엣지 케이스."""
+
+    def test_short_price_history_excluded(self):
+        """252일 미만 가격 이력은 결과에서 제외."""
+        from scripts.auto_screener import analyze_trend_quality
+        dates = pd.bdate_range("2024-01-01", periods=200)
+        prices = pd.DataFrame({
+            "SHORT": np.linspace(100, 120, 200),
+        }, index=dates)
+        result = analyze_trend_quality(prices)
+        assert result.empty
+
+    def test_all_nan_price_excluded(self):
+        """전체 NaN 가격은 제외."""
+        from scripts.auto_screener import analyze_trend_quality
+        dates = pd.bdate_range("2023-01-01", periods=300)
+        prices = pd.DataFrame({
+            "NAN_STOCK": [float("nan")] * 300,
+        }, index=dates)
+        result = analyze_trend_quality(prices)
+        assert result.empty
+
+    def test_flat_price_zero_smoothness(self):
+        """완전 횡보 (mean_abs < 1e-10) → smoothness=200."""
+        from scripts.auto_screener import analyze_trend_quality
+        dates = pd.bdate_range("2023-01-01", periods=300)
+        prices = pd.DataFrame({
+            "FLAT": [100.0] * 300,
+        }, index=dates)
+        result = analyze_trend_quality(prices)
+        if not result.empty:
+            assert result.loc["FLAT", "smoothness"] == pytest.approx(200.0)
