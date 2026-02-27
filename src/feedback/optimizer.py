@@ -60,7 +60,7 @@ def _load_baseline_weights(config_dir: str, market: str = "US") -> dict:
 
     cat_weights = {}
     for cat_name, cat_cfg in raw.get("categories", {}).items():
-        cat_weights[cat_name] = cat_cfg["weight"]
+        cat_weights[cat_name] = cat_cfg.get("weight", 0.2)
 
     return {
         "category_weights": cat_weights,
@@ -247,7 +247,9 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         n_dates = 0
         for _, grp in data.groupby("rec_date"):
             top = grp.nlargest(min(TOP_N, len(grp)), "_recon")
-            total_excess += top["excess_return_pct"].mean()
+            _mean = top["excess_return_pct"].mean()
+            if pd.notna(_mean):
+                total_excess += float(_mean)
             n_dates += 1
 
         return total_excess / max(n_dates, 1)

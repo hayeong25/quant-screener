@@ -178,3 +178,144 @@ class TestRiskFactors:
         mdd = RiskFactors.max_drawdown(close)
         # 최대 낙폭은 110 -> 80 = -27.27%
         assert mdd.min() < 0
+
+    def test_annualized_volatility_positive(self):
+        """연율화 변동성은 0 이상."""
+        np.random.seed(42)
+        returns = pd.Series(np.random.normal(0, 0.01, 300))
+        vol = RiskFactors.annualized_volatility(returns, window=252)
+        valid = vol.dropna()
+        assert (valid >= 0).all()
+        assert valid.iloc[-1] == pytest.approx(0.01 * np.sqrt(252), rel=0.2)
+
+    def test_beta_market_returns_one(self):
+        """시장 수익률과 동일한 주식 → 베타 ≈ 1.0."""
+        np.random.seed(42)
+        market = pd.Series(np.random.normal(0, 0.01, 300))
+        stock = market.copy()  # 동일 수익률
+        beta = RiskFactors.beta(stock, market, window=252)
+        valid = beta.dropna()
+        assert valid.iloc[-1] == pytest.approx(1.0, abs=0.05)
+
+    def test_beta_zero_variance_returns_nan(self):
+        """시장 변동성 0 → 베타 NaN."""
+        market = pd.Series([0.0] * 300)
+        stock = pd.Series(np.random.normal(0, 0.01, 300))
+        beta = RiskFactors.beta(stock, market, window=252)
+        valid = beta.dropna()
+        # 모든 값이 NaN이거나 비어 있어야 함
+        assert len(valid) == 0 or pd.isna(beta.iloc[-1])
+
+    def test_downside_volatility_less_than_total(self):
+        """하방 변동성 ≤ 총 변동성."""
+        np.random.seed(42)
+        returns = pd.Series(np.random.normal(0, 0.02, 300))
+        total_vol = RiskFactors.annualized_volatility(returns, window=252)
+        down_vol = RiskFactors.downside_volatility(returns, window=252)
+        valid_total = total_vol.dropna()
+        valid_down = down_vol.dropna()
+        # 공통 인덱스에서 비교
+        common = valid_total.index.intersection(valid_down.index)
+        assert (valid_down.loc[common] <= valid_total.loc[common] + 1e-10).all()
+
+    def test_max_drawdown_monotonic_increase_zero(self):
+        """단조 증가 시리즈 → MDD = 0."""
+        close = pd.Series(range(1, 101), dtype=float)
+        mdd = RiskFactors.max_drawdown(close, window=50)
+        assert mdd.iloc[-1] == pytest.approx(0.0)
+
+
+class TestMomentumFactorsExtended:
+    """모멘텀 팩터 추가 테스트."""
+
+    def test_price_momentum_positive(self):
+        """꾸준한 상승 → 양의 모멘텀."""
+        close = pd.Series(range(100, 400), dtype=float)
+        mom = MomentumFactors.price_momentum(close, lookback=252, skip=21)
+        valid = mom.dropna()
+        assert (valid > 0).all()
+
+    def test_rsi_all_up_returns_100(self):
+        """연속 상승 → RSI = 100."""
+        close = pd.Series(range(1, 50), dtype=float)
+        rsi = MomentumFactors.rsi(close, period=14)
+        valid = rsi.dropna()
+        assert valid.iloc[-1] == pytest.approx(100.0)
+
+    def test_high_52w_proximity_at_high(self):
+        """현재가 = 52주 최고가 → 근접도 1.0."""
+        close = pd.Series(list(range(1, 260)) + [259], dtype=float)
+        prox = MomentumFactors.high_52w_proximity(close)
+        assert prox.iloc[-1] == pytest.approx(1.0)
+
+    def test_high_52w_proximity_below_high(self):
+        """현재가 < 52주 최고가 → 근접도 < 1.0."""
+        prices = list(range(100, 360)) + [200]
+        close = pd.Series(prices, dtype=float)
+        prox = MomentumFactors.high_52w_proximity(close)
+        assert prox.iloc[-1] < 1.0
+
+
+class TestGrowthFactorsExtended:
+    """성장 팩터 추가 테스트."""
+
+    def test_yoy_growth_negative_previous_nan(self):
+        """음수 전기 값 → NaN."""
+        current = pd.Series([120.0])
+        previous = pd.Series([-100.0])
+        result = GrowthFactors.yoy_growth(current, previous)
+        assert pd.isna(result.iloc[0])
+
+    def test_yoy_growth_zero_previous_nan(self):
+        """전기 값 0 → NaN."""
+        current = pd.Series([120.0])
+        previous = pd.Series([0.0])
+        result = GrowthFactors.yoy_growth(current, previous)
+        assert pd.isna(result.iloc[0])
+
+    def test_cagr_same_value(self):
+        """동일 값 → CAGR = 0%."""
+        start = pd.Series([100.0])
+        end = pd.Series([100.0])
+        result = GrowthFactors.cagr(start, end, years=3)
+        assert result.iloc[0] == pytest.approx(0.0)
+
+
+class TestQualityFactorsExtended:
+    """퀄리티 팩터 추가 테스트."""
+
+    def test_roic_zero_capital_nan(self):
+        """투하자본 0 → NaN."""
+        nopat = pd.Series([100.0])
+        ic = pd.Series([0.0])
+        result = QualityFactors.roic(nopat, ic)
+        assert pd.isna(result.iloc[0])
+
+    def test_gross_margin_zero_revenue_nan(self):
+        """매출 0 → NaN."""
+        gp = pd.Series([30.0])
+        rev = pd.Series([0.0])
+        result = QualityFactors.gross_margin(gp, rev)
+        assert pd.isna(result.iloc[0])
+
+    def test_piotroski_partial_nan(self):
+        """일부 NaN 입력 시 크래시 없음."""
+        idx = pd.RangeIndex(2)
+        result = QualityFactors.piotroski_f_score(
+            net_income=pd.Series([100, np.nan], index=idx),
+            roa=pd.Series([0.15, np.nan], index=idx),
+            roa_prev=pd.Series([0.10, 0.10], index=idx),
+            operating_cf=pd.Series([200, np.nan], index=idx),
+            long_term_debt=pd.Series([50, 50], index=idx),
+            long_term_debt_prev=pd.Series([100, 100], index=idx),
+            current_ratio=pd.Series([2.0, np.nan], index=idx),
+            current_ratio_prev=pd.Series([1.5, 1.5], index=idx),
+            shares_outstanding=pd.Series([1000, 1000], index=idx),
+            shares_outstanding_prev=pd.Series([1000, 1000], index=idx),
+            gross_margin=pd.Series([0.40, np.nan], index=idx),
+            gross_margin_prev=pd.Series([0.35, 0.35], index=idx),
+            asset_turnover=pd.Series([1.2, np.nan], index=idx),
+            asset_turnover_prev=pd.Series([1.0, 1.0], index=idx),
+        )
+        assert result.iloc[0] == 9  # 정상 종목
+        assert isinstance(result.iloc[1], (int, np.integer))  # NaN 종목도 크래시 없음

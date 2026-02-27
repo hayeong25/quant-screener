@@ -227,7 +227,8 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
                 one_year_ago = pd.Timestamp.now(tz="Asia/Seoul") - pd.Timedelta(days=365)
                 recent = divs[divs.index >= one_year_ago]
                 total_div = recent.sum()
-                price_now = prices[tk].dropna().iloc[-1] if tk in prices.columns else 0
+                _ps = prices[tk].dropna() if tk in prices.columns else pd.Series(dtype=float)
+                price_now = float(_ps.iloc[-1]) if not _ps.empty else 0
                 if price_now > 0:
                     div_yield_map[tk] = total_div / float(price_now)
             beta_val = tk_obj.info.get("beta")
