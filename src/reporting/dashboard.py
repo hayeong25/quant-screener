@@ -324,7 +324,7 @@ def load_dividend_etfs() -> pd.DataFrame:
             "3개월 평균(원)": f"₩{avg_3m_val:,}" if avg_3m_val else "-",
             "_score": score,
             "_fx": fx_rate,
-            "_timing_order": {2: 0, 1: 1, 0: 2, -1: 3}.get(timing_score, 4),
+            "_timing_order": {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}.get(timing_score, 5),
             "_div_yield_raw": div_yield,
         })
 
@@ -450,7 +450,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
             "3개월 평균(원)": f"₩{avg_3m_val:,}" if avg_3m_val else "-",
             "_score": score,
-            "_timing_order": {2: 0, 1: 1, 0: 2, -1: 3}.get(timing_score, 4),
+            "_timing_order": {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}.get(timing_score, 5),
             "_div_yield_raw": div_yield,
         })
 

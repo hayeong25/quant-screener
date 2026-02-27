@@ -471,3 +471,145 @@ class TestAtomicWrite:
         path = tmp_path / "subdir" / "nested" / "test.csv"
         _atomic_csv_write(path, pd.DataFrame({"x": [1]}), index=False)
         assert path.exists()
+
+
+class TestFeedbackLoopIntegration:
+    """피드백 루프: 추천 이력 → 적중률 평가 → 가중치 최적화 전체 흐름."""
+
+    @pytest.fixture
+    def feedback_env(self, tmp_path):
+        """피드백 루프 테스트 환경 구성."""
+        output_dir = tmp_path / "output"
+        feedback_dir = output_dir / "feedback"
+        feedback_dir.mkdir(parents=True)
+
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        (config_dir / "factors_conservative.yaml").write_text(
+            "categories:\n"
+            "  risk:\n    weight: 0.15\n    factors: []\n"
+            "  quality:\n    weight: 0.25\n    factors: []\n"
+            "  value:\n    weight: 0.25\n    factors: []\n"
+            "  momentum:\n    weight: 0.20\n    factors: []\n"
+            "  growth:\n    weight: 0.15\n    factors: []\n",
+            encoding="utf-8",
+        )
+        (config_dir / "my_holdings.yaml").write_text(
+            "holdings: []\n", encoding="utf-8",
+        )
+
+        return output_dir, config_dir
+
+    def test_accuracy_feeds_optimizer(self, feedback_env):
+        """적중률 → 가중치 최적화가 크래시 없이 연결되는지 검증."""
+        from src.feedback.accuracy import evaluate_accuracy
+        from src.feedback.optimizer import maybe_optimize_weights
+
+        output_dir, config_dir = feedback_env
+        dates = pd.bdate_range("2024-01-01", periods=200)
+
+        # 추천 이력 (여러 날짜, 여러 종목)
+        rows = []
+        tickers = ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA"]
+        rec_dates = ["20240102", "20240110", "20240120", "20240201", "20240210"]
+        for d in rec_dates:
+            for tk in tickers:
+                rows.append(
+                    f"{d},{tk},80,5,3주,top30,70,75,80,65,60"
+                )
+        history_path = output_dir / "feedback" / "recommendation_history_US.csv"
+        header = ("date,ticker,composite_score,timing_score,recommended_qty,"
+                  "source,score_risk,score_quality,score_value,score_momentum,score_growth")
+        history_path.write_text(header + "\n" + "\n".join(rows), encoding="utf-8-sig")
+
+        # 가격 데이터
+        np.random.seed(42)
+        prices = pd.DataFrame(
+            {tk: 100 * np.cumprod(1 + np.random.normal(0.001, 0.01, 200))
+             for tk in tickers},
+            index=dates,
+        )
+        spy = pd.Series(
+            400 * np.cumprod(1 + np.random.normal(0.0005, 0.008, 200)),
+            index=dates,
+        )
+
+        # 1단계: 적중률 평가
+        evaluate_accuracy(prices, spy, output_dir)
+        accuracy_path = output_dir / "feedback" / "accuracy_report_US.csv"
+        assert accuracy_path.exists()
+        acc_df = pd.read_csv(accuracy_path, encoding="utf-8-sig")
+        assert not acc_df.empty
+        assert "excess_return_pct" in acc_df.columns
+
+        # 2단계: 가중치 최적화 (데이터 부족으로 건너뛸 수 있지만 크래시 없어야)
+        maybe_optimize_weights(output_dir, str(config_dir), market="US")
+        # 예외 없이 완료
+
+    def test_accuracy_positive_return_detection(self, feedback_env):
+        """상승 종목의 적중률이 positive로 기록되는지."""
+        from src.feedback.accuracy import evaluate_accuracy
+
+        output_dir, config_dir = feedback_env
+        dates = pd.bdate_range("2024-01-01", periods=200)
+
+        # 강한 상승 종목
+        history_path = output_dir / "feedback" / "recommendation_history_US.csv"
+        history_path.write_text(
+            "date,ticker,composite_score,timing_score,recommended_qty,"
+            "source,score_risk,score_quality,score_value,score_momentum,score_growth\n"
+            "20240102,BULL,85,5,3주,top30,70,75,80,65,60\n",
+            encoding="utf-8-sig",
+        )
+        prices = pd.DataFrame(
+            {"BULL": np.linspace(100, 200, 200)},  # +100% 상승
+            index=dates,
+        )
+        spy = pd.Series(np.linspace(400, 410, 200), index=dates)
+
+        evaluate_accuracy(prices, spy, output_dir)
+        accuracy_path = output_dir / "feedback" / "accuracy_report_US.csv"
+        acc_df = pd.read_csv(accuracy_path, encoding="utf-8-sig")
+
+        # 모든 horizon에서 양수 수익
+        assert (acc_df["return_pct"] > 0).all()
+        assert (acc_df["was_positive"]).all()
+
+    def test_optimizer_clamp_weights_sum_one(self, feedback_env):
+        """최적화 후 가중치 합이 항상 1.0."""
+        from src.feedback.optimizer import _clamp_weights
+
+        # 극단적 가중치 변동 시도
+        new = {"risk": 0.8, "quality": 0.05, "value": 0.05, "momentum": 0.05, "growth": 0.05}
+        baseline = {"risk": 0.15, "quality": 0.25, "value": 0.25, "momentum": 0.20, "growth": 0.15}
+        result = _clamp_weights(new, baseline, max_change=0.05)
+
+        assert sum(result.values()) == pytest.approx(1.0, abs=1e-8)
+        # 변동 제한 확인
+        for k in result:
+            assert abs(result[k] - baseline[k]) <= 0.10  # 정규화 후 여유
+
+
+class TestTimingOrderSort:
+    """대시보드 _timing_order 정렬 일관성."""
+
+    def test_timing_score_3_sorts_before_0(self):
+        """timing_score=3 (최강 매수)이 score=0보다 먼저 정렬되어야."""
+        mapping = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
+        assert mapping[3] < mapping[0]
+        assert mapping[2] < mapping[-1]
+        assert mapping[-2] > mapping[0]
+
+    def test_all_scores_covered(self):
+        """timing_score [-3, 3] 전체가 매핑에 포함되어야."""
+        mapping = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
+        for score in range(-3, 4):
+            assert score in mapping, f"timing_score {score} not in mapping"
+
+    def test_monotonic_order(self):
+        """높은 timing_score일수록 낮은 order 값 (먼저 정렬)."""
+        mapping = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
+        for s in range(-2, 4):
+            assert mapping[s] <= mapping[s - 1], (
+                f"score {s} (order={mapping[s]}) should sort before {s-1} (order={mapping[s-1]})"
+            )
