@@ -238,3 +238,77 @@ class TestVolatilitySurgeDetection:
         result = compute_sell_signals(ts, cost_price=100.0)
         # avg_vol=0 → if avg_vol > 0 조건에서 스킵
         assert isinstance(result, compute_sell_signals.__annotations__.get("return", object).__class__) or isinstance(result.urgency, int)
+
+
+class TestTrailingStopCalculationAccuracy:
+    """트레일링 스톱 가격 계산의 수학적 정확성."""
+
+    def test_trailing_stop_price_formula(self):
+        """trailing_stop_price = high_since_buy * (1 - trailing_pct/100)."""
+        # 100 → 120(고점) → 115(현재), hold_days=40
+        prices = list(np.linspace(100, 120, 20)) + list(np.linspace(119, 115, 20))
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=40)
+        # high_since_buy = 120, trailing_stop = 120 * 0.95 = 114.0
+        assert result.trailing_stop_price == pytest.approx(114.0, abs=0.5)
+
+    def test_stop_loss_price_formula(self):
+        """stop_loss_price = cost_price * (1 + stop_loss_pct/100)."""
+        ts = pd.Series(np.linspace(100, 103, 60))
+        result = compute_sell_signals(ts, cost_price=100.0)
+        # stop_loss_price = 100 * (1 + (-5)/100) = 95.0
+        assert result.stop_loss_price == pytest.approx(95.0)
+
+    def test_trailing_stop_with_custom_config(self):
+        """커스텀 trailing_stop_pct=10%로 설정 시 계산."""
+        prices = list(np.linspace(100, 150, 30)) + list(np.linspace(149, 130, 30))
+        ts = pd.Series(prices)
+        cfg = {"trailing_stop_pct": 10.0, "stop_loss_pct": -5.0}
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=60, config=cfg)
+        # high = ~150, trailing = 150 * 0.90 = 135
+        # current = 130, drawdown = (130/150-1)*100 = -13.3% → triggers
+        has_trailing = any("트레일링 스톱" in r for r in result.reasons)
+        assert has_trailing
+
+    def test_partial_profit_zone_between_10_and_20(self):
+        """수익률 10~20% 구간에서 '부분 익절' 시그널만 발생."""
+        # cost=100, current=115 → pnl=+15%
+        ts = pd.Series(np.linspace(100, 115, 60))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        has_partial = any("부분 익절" in r for r in result.reasons)
+        has_full = any("목표 수익률" in r for r in result.reasons)
+        assert has_partial, f"Expected partial profit signal, got: {result.reasons}"
+        assert not has_full, f"Should not trigger full target at 15%"
+
+    def test_hold_days_exceeds_series_length_uses_full(self):
+        """hold_days > len(ts)일 때 전체 시리즈 사용 (크래시 없음)."""
+        ts = pd.Series(np.linspace(100, 120, 30))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=100)
+        # hold_days=100 > len(30) → ts_since_buy = ts (전체)
+        assert isinstance(result.urgency, int)
+        assert result.pnl_pct > 0
+
+
+class TestLongHoldVariations:
+    """장기 보유 경고 분기별 테스트."""
+
+    def test_long_hold_small_loss(self):
+        """장기 보유 + 소폭 손실(-3%)에서 '소폭 손실' 메시지."""
+        ts = pd.Series(np.linspace(100, 97, 60))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=100)
+        has_small_loss = any("소폭 손실" in r for r in result.reasons)
+        assert has_small_loss, f"Expected '소폭 손실', got: {result.reasons}"
+
+    def test_long_hold_small_profit(self):
+        """장기 보유 + 미미한 수익(+3%)에서 '수익 미미' 메시지."""
+        ts = pd.Series(np.linspace(100, 103, 60))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=100)
+        has_small_profit = any("수익 미미" in r for r in result.reasons)
+        assert has_small_profit, f"Expected '수익 미미', got: {result.reasons}"
+
+    def test_long_hold_good_profit_no_warning(self):
+        """장기 보유 + 양호 수익(+10%)에서 보유 기간 경고 없음."""
+        ts = pd.Series(np.linspace(100, 110, 60))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=100)
+        has_long_hold = any("장기 보유" in r for r in result.reasons)
+        assert not has_long_hold, f"Good profit should not trigger hold warning: {result.reasons}"

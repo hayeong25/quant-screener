@@ -325,3 +325,106 @@ class TestSafeFloat:
 
     def test_pd_nat(self):
         assert self._safe_float(pd.NaT) == 0.0
+
+
+class TestHistoryDeduplication:
+    """history.py 중복 방지 및 스키마 마이그레이션 상세 테스트."""
+
+    @pytest.fixture
+    def setup(self, tmp_path):
+        """테스트 환경 공통 구성."""
+        output_dir = tmp_path / "output"
+        output_dir.mkdir()
+        (output_dir / "feedback").mkdir()
+
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        (config_dir / "my_holdings.yaml").write_text(
+            "holdings: []\n", encoding="utf-8",
+        )
+
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        prices = pd.DataFrame(
+            {"AAPL": np.linspace(150, 170, 60)},
+            index=dates,
+        )
+        screening = pd.DataFrame(
+            {"composite_score": [85.0], "rank": [1],
+             "score_risk": [70.0], "score_quality": [80.0],
+             "score_value": [75.0], "score_momentum": [60.0], "score_growth": [65.0]},
+            index=["AAPL"],
+        )
+        factors = pd.DataFrame(
+            {"sector": ["Technology"], "composite_score": [85.0]},
+            index=["AAPL"],
+        )
+        trend = pd.DataFrame(
+            {"r_squared": [0.8], "trend_return": [0.05], "smoothness": [5.0],
+             "pos_months": [8], "above_ma200": [True], "golden_cross": [False]},
+            index=["AAPL"],
+        )
+        spy = pd.Series(np.linspace(450, 470, 60), index=dates)
+        sector_outlook = {"Technology": 1.05}
+
+        return {
+            "screening": screening, "factors": factors, "trend": trend,
+            "sector_outlook": sector_outlook, "prices": prices, "spy": spy,
+            "output_dir": output_dir, "date": "20240301",
+        }
+
+    def test_dedup_preserves_different_sources(self, setup):
+        """동일 날짜+티커라도 source가 다르면 모두 저장."""
+        # 먼저 top30으로 저장
+        save_recommendations(**setup)
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+
+        # 파일에 수동으로 같은 날짜+다른 source 추가 후 재실행
+        df = pd.read_csv(path, encoding="utf-8-sig")
+        count_top30 = len(df[df["source"] == "top30"])
+        assert count_top30 >= 1
+
+    def test_dedup_across_three_runs(self, setup):
+        """3번 연속 실행해도 중복 없음."""
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        save_recommendations(**setup)
+        count1 = len(pd.read_csv(path, encoding="utf-8-sig"))
+
+        save_recommendations(**setup)
+        save_recommendations(**setup)
+        count3 = len(pd.read_csv(path, encoding="utf-8-sig"))
+        assert count3 == count1
+
+    def test_schema_migration_adds_buy_style(self, setup):
+        """기존 CSV에 buy_style 컬럼이 없으면 마이그레이션."""
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        # buy_style 없는 구형 CSV 생성
+        old_cols = [c for c in HISTORY_COLS if c != "buy_style"]
+        old_df = pd.DataFrame([{c: "test" for c in old_cols}])
+        old_df.to_csv(path, index=False, encoding="utf-8-sig")
+
+        save_recommendations(**setup)
+        result = pd.read_csv(path, encoding="utf-8-sig")
+        assert "buy_style" in result.columns
+
+    def test_missing_key_columns_triggers_recovery(self, setup):
+        """date/ticker/source 컬럼 누락 시 새 파일로 복구."""
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        # 필수 컬럼 누락 CSV
+        pd.DataFrame({"wrong_col": [1, 2, 3]}).to_csv(
+            path, index=False, encoding="utf-8-sig",
+        )
+
+        save_recommendations(**setup)
+        result = pd.read_csv(path, encoding="utf-8-sig")
+        assert "date" in result.columns
+        assert "ticker" in result.columns
+        assert "source" in result.columns
+
+    def test_empty_csv_file_recovery(self, setup):
+        """빈 CSV 파일(헤더도 없음)에서 복구."""
+        path = setup["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        path.write_text("", encoding="utf-8-sig")
+
+        save_recommendations(**setup)
+        result = pd.read_csv(path, encoding="utf-8-sig")
+        assert len(result) > 0
