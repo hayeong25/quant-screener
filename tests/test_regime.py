@@ -186,3 +186,26 @@ class TestRegimeMDDSignal:
         result = detect_regime(ts)
         # -5%는 MDD 페널티 임계값(-10%) 미만 → 상승장 유지
         assert result.regime == "bull"
+
+
+class TestETFHighVolatility:
+    """ETF 고변동성 엣지 케이스."""
+
+    def test_high_vol_zeros_volatility_component(self):
+        """vol >= 0.30 → 변동성 점수 0."""
+        from src.scoring.etf_scoring import compute_etf_score
+        score_low_vol = compute_etf_score(div_yield=0.04, vol=0.10, ret_3m=0, beta=1.0)
+        score_high_vol = compute_etf_score(div_yield=0.04, vol=0.35, ret_3m=0, beta=1.0)
+        assert score_low_vol > score_high_vol
+
+    def test_negative_return_no_contribution(self):
+        """음수 3개월 수익률 → 수익 컴포넌트 0."""
+        from src.scoring.etf_scoring import compute_etf_score
+        score = compute_etf_score(div_yield=0.04, vol=0.15, ret_3m=-10.0, beta=1.0)
+        score_zero = compute_etf_score(div_yield=0.04, vol=0.15, ret_3m=0.0, beta=1.0)
+        assert score == score_zero
+
+    def test_etf_qty_all_negative(self):
+        """모든 팩터 부정적 → 추천 없음."""
+        from src.scoring.etf_scoring import compute_etf_qty
+        assert compute_etf_qty(10.0, -3) == "-"
