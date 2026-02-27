@@ -94,14 +94,19 @@ def upside_label(score: float) -> str:
 # ── 추천 수량 ────────────────────────────────────────────────────────
 
 def recommend_qty(composite_score: float, timing_score: int) -> str:
-    """composite_score + timing_score로 추천 수량 계산."""
-    s = 0
-    if composite_score >= 65:
-        s += 3
-    elif composite_score >= 60:
-        s += 2
+    """composite_score + timing_score로 추천 수량 계산.
+
+    composite_score를 선형 보간하여 55~70 구간에서 0~3점을 부여한다.
+    이전 계단식(55→1, 60→2, 65→3) 대비 cliff-effect를 완화한다.
+    예: 64.9 → 약 1.98점, 65.0 → 2.0점 (이전에는 2 vs 3으로 1점 급변).
+    """
+    # 선형 보간: 55 이하→0, 55~70→0~3, 70 이상→3
+    if composite_score >= 70:
+        s = 3.0
     elif composite_score >= 55:
-        s += 1
+        s = (composite_score - 55) / 15.0 * 3.0  # 55→0, 70→3
+    else:
+        s = 0.0
     s += timing_score
 
     if s >= 5:

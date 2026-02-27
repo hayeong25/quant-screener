@@ -92,7 +92,14 @@ def compute_sell_signals(
 
     # ── 3) 트레일링 스톱 (고점 대비 하락, breakeven 포함) ──
     trailing_stop_price = None
-    ts_since_buy = ts.iloc[-hold_days:] if 0 < hold_days < len(ts) else ts
+    # hold_days=0(미지정)이면 최대 90거래일(약 4.5개월)로 제한하여
+    # 수년 전 고점 기준 트레일링 스톱이 무의미해지는 것을 방지
+    if 0 < hold_days < len(ts):
+        ts_since_buy = ts.iloc[-hold_days:]
+    elif hold_days == 0:
+        ts_since_buy = ts.iloc[-min(90, len(ts)):]
+    else:
+        ts_since_buy = ts
     high_since_buy = float(ts_since_buy.max())
     if high_since_buy > cost_price:
         trailing_stop_price = high_since_buy * (1 - cfg["trailing_stop_pct"] / 100)

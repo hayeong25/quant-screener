@@ -128,6 +128,10 @@ def compute_timing_score(
         score += 1
     elif recent_trend < -5:
         score -= 1
+        # 낙하 칼날 방어: 급락 중 MA20 하회 매수 보너스를 상쇄
+        # (5일 -5% 이상 급락 + MA20 대비 -3% 이하 동시 발생 시)
+        if pct_from_ma20 < -3:
+            score -= 1
 
     if pct_from_1w < -2:
         score += 1

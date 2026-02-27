@@ -210,14 +210,32 @@ class TestTrailingStopEdgeCases:
         # high_since_buy < cost_price → trailing_stop_price = None
         assert result.trailing_stop_price is None
 
-    def test_hold_days_zero_uses_full_series(self):
-        """hold_days=0이면 전체 시리즈를 사용한다."""
-        # 전체: 100 → 150(고점) → 130
+    def test_hold_days_zero_caps_at_90_days(self):
+        """hold_days=0이면 최대 90거래일로 제한한다 (수년 전 고점 방어)."""
+        # 200일 전 고점 150 → 이후 120 유지 → 현재 115
+        # hold_days=0이면 최근 90일만 사용 → high=120, 115/120-1=-4.2% < 5%
+        prices = (
+            list(np.linspace(100, 150, 50))    # day 0~49: 100→150
+            + list(np.linspace(149, 120, 50))   # day 50~99: 149→120
+            + list([120.0] * 90)                 # day 100~189: 120 유지
+            + list(np.linspace(119, 115, 10))    # day 190~199: 119→115
+        )
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=0)
+        # 최근 90일 내 고점 = ~120, current=115, drawdown=-4.2% → 5% 미달
+        has_trailing = any("트레일링 스톱" in r for r in result.reasons)
+        assert not has_trailing, (
+            f"90일 캡 적용 시 최근 고점(~120) 기준 -4.2%이므로 트레일링 미발동, "
+            f"reasons: {result.reasons}"
+        )
+
+    def test_hold_days_zero_short_series_works(self):
+        """hold_days=0이고 시리즈가 90일 미만이면 전체 사용."""
+        # 60일: 100 → 150(고점) → 130
         prices = list(np.linspace(100, 150, 40)) + list(np.linspace(149, 130, 20))
         ts = pd.Series(prices)
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=0)
-        # hold_days=0 → ts_since_buy = ts (전체), high = 150
-        # 130/150 - 1 = -13.3% → trailing stop trigger
+        # 60일 < 90 → 전체 사용, high=150, 130/150-1=-13.3% → trigger
         has_trailing = any("트레일링 스톱" in r for r in result.reasons)
         assert has_trailing
 

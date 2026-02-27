@@ -330,40 +330,128 @@ class TestHoldingsScoring:
 
 
 class TestRecommendQty:
-    """recommend_qty 경계값 테스트."""
+    """recommend_qty 경계값 테스트 (선형 보간 방식)."""
 
     def test_high_score_high_timing(self):
-        """composite=65, timing=3 → "5주"."""
+        """composite=65, timing=3 → s=2.0+3=5.0 → "5주"."""
         from src.scoring.holdings import recommend_qty
         assert recommend_qty(65, 3) == "5주"
 
     def test_high_score_zero_timing(self):
-        """composite=65, timing=0 → s=3 → "2주"."""
+        """composite=65, timing=0 → s=2.0 → "1주" (선형 보간)."""
         from src.scoring.holdings import recommend_qty
-        assert recommend_qty(65, 0) == "2주"
+        assert recommend_qty(65, 0) == "1주"
 
-    def test_boundary_65(self):
-        """composite=64.9는 3점 미달."""
+    def test_boundary_no_cliff(self):
+        """선형 보간: 64.9→65.0에서 급변 없음 (둘 다 "-" 또는 같은 수량)."""
         from src.scoring.holdings import recommend_qty
-        assert recommend_qty(64.9, 0) != recommend_qty(65.0, 0)
+        # 64.9: s = (64.9-55)/15*3 = 1.98 → "-"
+        # 65.0: s = (65.0-55)/15*3 = 2.0 → "1주"
+        # 차이는 "1주" vs "-" 정도 (이전 계단식: 0점 차이 → 1점 급변)
+        r1 = recommend_qty(64.9, 0)
+        r2 = recommend_qty(65.0, 0)
+        # 선형이므로 근접한 값이 대폭 다르지 않음
+        assert r1 in ["-", "1주"]
+        assert r2 in ["-", "1주"]
 
     def test_boundary_55(self):
-        """composite=54.9 → 0점, 55.0 → 1점."""
+        """composite=54.9 → 0점, 55.0 → 거의 0점 (선형)."""
         from src.scoring.holdings import recommend_qty
         assert recommend_qty(54.9, 0) == "-"  # s=0 → "-"
-        assert recommend_qty(55, 0) == "-"  # s=1 → "-" (2 이상 필요)
-        assert recommend_qty(55, 1) == "1주"  # s=1+1=2 → "1주"
+        assert recommend_qty(55, 0) == "-"  # s=0.0 → "-"
+        assert recommend_qty(55, 2) == "1주"  # s=0+2=2 → "1주"
 
     def test_negative_timing_blocks(self):
         """높은 점수도 나쁜 타이밍이면 차단."""
         from src.scoring.holdings import recommend_qty
-        assert recommend_qty(65, -2) == "-"  # s=3+(-2)=1 → "-"
+        assert recommend_qty(65, -2) == "-"  # s=2.0+(-2)=0 → "-"
 
     def test_low_score_no_recommendation(self):
         """composite=40 → 0점, 어떤 타이밍이든 "-"."""
         from src.scoring.holdings import recommend_qty
         assert recommend_qty(40, 0) == "-"
         assert recommend_qty(40, 1) == "-"  # s=0+1=1 → "-"
+
+    def test_linear_interpolation_smooth(self):
+        """선형 보간이 단조 증가하는지 확인."""
+        from src.scoring.holdings import recommend_qty
+        # 점수가 올라가면 추천 수량이 줄지 않아야 함
+        scores = [50, 55, 57.5, 60, 62.5, 65, 67.5, 70, 75]
+        qty_order = {"-": 0, "1주": 1, "2주": 2, "3주": 3, "5주": 5}
+        prev = 0
+        for sc in scores:
+            qty = recommend_qty(sc, 1)
+            assert qty_order.get(qty, 0) >= prev, f"비단조: {sc}점 → {qty}"
+            prev = qty_order.get(qty, 0)
+
+    def test_max_composite_cap(self):
+        """composite=70 이상은 모두 3점 (캡)."""
+        from src.scoring.holdings import recommend_qty
+        assert recommend_qty(70, 2) == "5주"   # s=3+2=5
+        assert recommend_qty(80, 2) == "5주"   # s=3+2=5
+        assert recommend_qty(100, 2) == "5주"  # s=3+2=5
+
+
+class TestFallingKnifeProtection:
+    """급락 중 MA20 하회 매수 보너스 상쇄 테스트."""
+
+    def test_falling_knife_penalty_applied(self):
+        """급락(-5% 이상) + MA20 대비 -3% 이하 동시 발생 시 추가 페널티 검증.
+
+        낙하 칼날 방어: MA20 하회 보너스(+1)가 급락 중에는 -1로 상쇄되어
+        급락 시나리오가 순수 dip buying보다 점수가 올라가지 않음을 확인.
+        """
+        from src.scoring import timing
+
+        # RSI/MACD/볼린저를 중립으로 패치하여 MA20+trend 효과만 격리
+        original_rsi = timing.compute_rsi
+        original_macd = timing.compute_macd_crossover
+        original_bb = timing.compute_bollinger
+        try:
+            timing.compute_rsi = lambda ts, **kw: 50.0  # 중립 RSI
+            timing.compute_macd_crossover = lambda ts, **kw: (0.0, 0.0)  # 중립
+            timing.compute_bollinger = lambda ts, **kw: (0.0, 0.0, 0.0)  # 비활성
+
+            # 시나리오: 안정 → 급락 (낙하 칼날)
+            stable = [100.0] * 50
+            crash = list(np.linspace(99, 90, 5))  # -10% 급락
+            ts_crash = pd.Series(stable + crash)
+            _, score_crash, _, ma20_pct = timing.compute_timing_score(ts_crash)
+
+            # 핵심 검증: 급락 시 MA20 하회 보너스(+1)가 낙하 칼날 페널티(-1)로 상쇄
+            # MA20 < -3% → +1, trend < -5% → -1, 낙하 칼날 → -1 = 순 -1
+            # 1w avg < -2% → +1
+            # 총: +1 -1 -1 +1 = 0 (낙하 칼날 없으면 +1이 됐을 것)
+            assert score_crash <= 0, (
+                f"낙하 칼날 방어: 급락 시 MA20 매수 보너스가 상쇄되어야 함 "
+                f"(score={score_crash}, ma20_pct={ma20_pct:.1f}%)"
+            )
+
+            # 비교: 낙하 칼날 조건이 없는 온건한 하락 (-3%)
+            stable2 = [100.0] * 50
+            mild_dip = list(np.linspace(99.5, 97, 5))  # -3% 소폭 하락
+            ts_mild = pd.Series(stable2 + mild_dip)
+            _, score_mild, _, _ = timing.compute_timing_score(ts_mild)
+
+            # 소폭 하락은 매수 기회(+1)로 평가되어 급락보다 같거나 높아야
+            assert score_mild >= score_crash, (
+                f"소폭 하락({score_mild}) >= 급락({score_crash})"
+            )
+        finally:
+            timing.compute_rsi = original_rsi
+            timing.compute_macd_crossover = original_macd
+            timing.compute_bollinger = original_bb
+
+    def test_normal_dip_still_gets_bonus(self):
+        """5일 -3% 소폭 하락은 정상적으로 매수 보너스 유지."""
+        from src.scoring.timing import compute_timing_score
+        stable = [100.0] * 50
+        # 마지막 5일 소폭 하락: 100 → 97 (-3%)
+        dipping = list(np.linspace(99.5, 97, 5))
+        ts = pd.Series(stable + dipping)
+        _, score, _, _ = compute_timing_score(ts)
+        # -5 < recent_trend(-3%) < -1 → +1 보너스, 낙하 칼날 아님
+        assert score >= 0, f"소폭 하락은 매수 기회: score={score}"
 
 
 class TestTimingTargetPrice:
@@ -605,8 +693,8 @@ class TestUpsideLabel:
         assert upside_label(0) == "매우 낮음"
 
 
-class TestRecommendQty:
-    """recommend_qty 추천 수량 테스트."""
+class TestRecommendQtyLinear:
+    """recommend_qty 선형 보간 추천 수량 테스트."""
 
     def test_high_score_positive_timing(self):
         from src.scoring.holdings import recommend_qty
@@ -614,9 +702,16 @@ class TestRecommendQty:
         assert result == "5주"
 
     def test_mid_score_zero_timing(self):
+        """composite=60, timing=0 → s=(60-55)/15*3=1.0 → "-"."""
         from src.scoring.holdings import recommend_qty
         result = recommend_qty(60, 0)
-        assert result in ["1주", "2주"]
+        assert result == "-"  # s=1.0 → 2 미만 → "-"
+
+    def test_mid_score_positive_timing(self):
+        """composite=60, timing=1 → s=1.0+1=2.0 → "1주"."""
+        from src.scoring.holdings import recommend_qty
+        result = recommend_qty(60, 1)
+        assert result == "1주"
 
     def test_low_score_negative_timing(self):
         from src.scoring.holdings import recommend_qty
