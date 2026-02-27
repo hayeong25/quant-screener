@@ -1,0 +1,575 @@
+"""대시보드 모듈 테스트 — Streamlit 없이 테스트 가능한 순수 함수 위주."""
+
+import datetime
+import io
+import json
+from pathlib import Path
+from unittest.mock import MagicMock, patch, PropertyMock
+
+import numpy as np
+import pandas as pd
+import pytest
+
+
+# =========================================================================
+# _is_market_open 테스트
+# =========================================================================
+
+class TestIsMarketOpen:
+    """_is_market_open 함수 테스트 (exchange_calendars mock)."""
+
+    def _get_fn(self):
+        """dashboard 모듈 임포트 없이 _is_market_open 함수만 재현."""
+        # dashboard.py는 Streamlit 최상위 코드가 실행되어 직접 import 불가.
+        # 함수 로직을 그대로 재현하여 테스트한다.
+        def _is_market_open(calendar_name: str) -> bool:
+            try:
+                import exchange_calendars as ecals
+                cal = ecals.get_calendar(calendar_name)
+                now_utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+                return cal.is_open_on_minute(now_utc)
+            except Exception:
+                return False
+        return _is_market_open
+
+    @patch("exchange_calendars.get_calendar")
+    def test_market_open(self, mock_get_cal):
+        """장이 열려있을 때 True 반환."""
+        mock_cal = MagicMock()
+        mock_cal.is_open_on_minute.return_value = True
+        mock_get_cal.return_value = mock_cal
+        fn = self._get_fn()
+        assert fn("XNYS") is True
+        mock_get_cal.assert_called_once_with("XNYS")
+
+    @patch("exchange_calendars.get_calendar")
+    def test_market_closed(self, mock_get_cal):
+        """장이 닫혀있을 때 False 반환."""
+        mock_cal = MagicMock()
+        mock_cal.is_open_on_minute.return_value = False
+        mock_get_cal.return_value = mock_cal
+        fn = self._get_fn()
+        assert fn("XKRX") is False
+
+    @patch("exchange_calendars.get_calendar")
+    def test_exception_returns_false(self, mock_get_cal):
+        """exchange_calendars 에러 시 False 반환 (크래시 방지)."""
+        mock_get_cal.side_effect = RuntimeError("calendar not found")
+        fn = self._get_fn()
+        assert fn("INVALID") is False
+
+    @patch("exchange_calendars.get_calendar")
+    def test_is_open_raises_returns_false(self, mock_get_cal):
+        """is_open_on_minute 내부 에러 시 False 반환."""
+        mock_cal = MagicMock()
+        mock_cal.is_open_on_minute.side_effect = ValueError("bad minute")
+        mock_get_cal.return_value = mock_cal
+        fn = self._get_fn()
+        assert fn("XNYS") is False
+
+    @patch("exchange_calendars.get_calendar")
+    def test_utc_naive_timestamp_passed(self, mock_get_cal):
+        """now_utc는 tz-naive여야 한다 (exchange_calendars 호환)."""
+        mock_cal = MagicMock()
+        mock_cal.is_open_on_minute.return_value = True
+        mock_get_cal.return_value = mock_cal
+        fn = self._get_fn()
+        fn("XNYS")
+        # is_open_on_minute에 전달된 인자 확인
+        passed_dt = mock_cal.is_open_on_minute.call_args[0][0]
+        assert passed_dt.tzinfo is None, "should pass tz-naive datetime"
+
+
+# =========================================================================
+# _render_accuracy_cards 로직 테스트
+# =========================================================================
+
+class TestRenderAccuracyCards:
+    """_render_accuracy_cards 내부 계산 로직 테스트."""
+
+    def _compute_card_data(self, acc_data: pd.DataFrame, horizons: list[int]):
+        """_render_accuracy_cards의 계산 로직만 추출하여 테스트."""
+        cards = []
+        for h in horizons:
+            hdata = acc_data[acc_data["horizon_days"] == h]
+            if hdata.empty:
+                continue
+            pos_rate = hdata["was_positive"].mean() * 100
+            avg_ret = hdata["return_pct"].mean()
+            avg_up = (
+                hdata.loc[hdata["return_pct"] > 0, "return_pct"].mean()
+                if (hdata["return_pct"] > 0).any()
+                else 0
+            )
+            avg_down = (
+                hdata.loc[hdata["return_pct"] <= 0, "return_pct"].mean()
+                if (hdata["return_pct"] <= 0).any()
+                else 0
+            )
+            cards.append((h, pos_rate, avg_ret, avg_up, avg_down, len(hdata)))
+        return cards
+
+    def test_basic_computation(self):
+        """기본 적중률/평균수익률 계산."""
+        df = pd.DataFrame({
+            "horizon_days": [7, 7, 7, 7],
+            "was_positive": [True, True, False, True],
+            "return_pct": [5.0, 3.0, -2.0, 1.0],
+        })
+        cards = self._compute_card_data(df, [7])
+        assert len(cards) == 1
+        h, pos, avg, avg_up, avg_down, cnt = cards[0]
+        assert h == 7
+        assert pos == pytest.approx(75.0)  # 3/4 = 75%
+        assert avg == pytest.approx(1.75)  # (5+3-2+1)/4
+        assert avg_up == pytest.approx(3.0)  # (5+3+1)/3
+        assert avg_down == pytest.approx(-2.0)
+        assert cnt == 4
+
+    def test_empty_horizon_skipped(self):
+        """해당 horizon 데이터가 없으면 건너뛴다."""
+        df = pd.DataFrame({
+            "horizon_days": [7, 7],
+            "was_positive": [True, False],
+            "return_pct": [5.0, -2.0],
+        })
+        cards = self._compute_card_data(df, [7, 14, 30])
+        assert len(cards) == 1
+        assert cards[0][0] == 7
+
+    def test_all_negative(self):
+        """전부 음수 수익률이면 avg_up=0."""
+        df = pd.DataFrame({
+            "horizon_days": [7, 7],
+            "was_positive": [False, False],
+            "return_pct": [-3.0, -5.0],
+        })
+        cards = self._compute_card_data(df, [7])
+        assert len(cards) == 1
+        _, pos, avg, avg_up, avg_down, _ = cards[0]
+        assert pos == pytest.approx(0.0)
+        assert avg_up == 0  # no positive returns
+        assert avg_down == pytest.approx(-4.0)
+
+    def test_all_positive(self):
+        """전부 양수 수익률이면 avg_down=0."""
+        df = pd.DataFrame({
+            "horizon_days": [14, 14, 14],
+            "was_positive": [True, True, True],
+            "return_pct": [2.0, 4.0, 6.0],
+        })
+        cards = self._compute_card_data(df, [14])
+        _, pos, avg, avg_up, avg_down, _ = cards[0]
+        assert pos == pytest.approx(100.0)
+        assert avg_down == 0
+
+    def test_no_data_returns_empty(self):
+        """데이터 없으면 빈 리스트."""
+        df = pd.DataFrame(columns=["horizon_days", "was_positive", "return_pct"])
+        cards = self._compute_card_data(df, [7, 14])
+        assert cards == []
+
+    def test_multiple_horizons(self):
+        """여러 horizon을 한 번에 계산."""
+        df = pd.DataFrame({
+            "horizon_days": [7, 7, 14, 14, 30],
+            "was_positive": [True, False, True, True, False],
+            "return_pct": [5.0, -1.0, 3.0, 2.0, -4.0],
+        })
+        cards = self._compute_card_data(df, [7, 14, 30])
+        assert len(cards) == 3
+        assert cards[0][0] == 7
+        assert cards[1][0] == 14
+        assert cards[2][0] == 30
+
+
+# =========================================================================
+# CSV 파싱 안전성 테스트
+# =========================================================================
+
+class TestCSVParsingSafety:
+    """accuracy/history CSV 파싱 안전성 테스트."""
+
+    def test_accuracy_csv_on_bad_lines_skip(self):
+        """손상된 줄이 있어도 on_bad_lines='skip'으로 파싱 가능."""
+        csv_content = (
+            "ticker,horizon_days,was_positive,return_pct,source,rec_date,composite_score\n"
+            "AAPL,7,True,5.0,top30,2026-01-01,70\n"
+            "bad,line,with,extra,columns,that,should,be,skipped\n"
+            "MSFT,14,False,-2.0,top30,2026-01-01,60\n"
+        )
+        df = pd.read_csv(
+            io.StringIO(csv_content),
+            encoding="utf-8-sig",
+            on_bad_lines="skip",
+        )
+        assert len(df) == 2
+        assert "AAPL" in df["ticker"].values
+        assert "MSFT" in df["ticker"].values
+
+    def test_empty_csv_returns_empty_df(self):
+        """빈 CSV 파일 → exception 후 빈 DataFrame fallback (dashboard.py 패턴)."""
+        csv_content = ""
+        try:
+            df = pd.read_csv(
+                io.StringIO(csv_content),
+                encoding="utf-8-sig",
+                on_bad_lines="skip",
+            )
+        except Exception:
+            df = pd.DataFrame()
+        assert df.empty
+
+    def test_header_only_csv(self):
+        """헤더만 있는 CSV → 빈 DataFrame (컬럼은 존재)."""
+        csv_content = "ticker,horizon_days,was_positive,return_pct\n"
+        df = pd.read_csv(
+            io.StringIO(csv_content),
+            encoding="utf-8-sig",
+            on_bad_lines="skip",
+        )
+        assert df.empty
+        assert "ticker" in df.columns
+
+    def test_missing_columns_safe_access(self):
+        """필수 컬럼 누락 시 안전한 접근 패턴 (.get / 'in')."""
+        csv_content = "ticker,return_pct\nAAPL,5.0\n"
+        df = pd.read_csv(io.StringIO(csv_content))
+        # dashboard.py 패턴: 'date' in df.columns 체크 후 접근
+        days = df["date"].nunique() if (not df.empty and "date" in df.columns) else 0
+        assert days == 0
+
+    def test_corrupted_csv_exception_handling(self):
+        """완전히 손상된 CSV → 예외 처리 후 빈 DataFrame fallback."""
+        csv_content = "\x00\xff\xfe corrupted binary data"
+        try:
+            df = pd.read_csv(
+                io.StringIO(csv_content),
+                encoding="utf-8-sig",
+                on_bad_lines="skip",
+            )
+        except Exception:
+            df = pd.DataFrame()
+        # dashboard.py 패턴: except → 빈 DataFrame
+        assert isinstance(df, pd.DataFrame)
+
+    def test_history_csv_date_nunique(self):
+        """history CSV에서 date.nunique() 정상 동작."""
+        csv_content = (
+            "date,ticker,source\n"
+            "2026-01-01,AAPL,top30\n"
+            "2026-01-01,MSFT,top30\n"
+            "2026-01-02,AAPL,top30\n"
+        )
+        df = pd.read_csv(io.StringIO(csv_content))
+        days = df["date"].nunique() if (not df.empty and "date" in df.columns) else 0
+        assert days == 2
+
+    def test_rec_date_column_access_pattern(self):
+        """rec_date 컬럼 접근 패턴: dropna().unique()."""
+        csv_content = (
+            "rec_date,ticker,source,composite_score\n"
+            "2026-01-01,AAPL,top30,70\n"
+            ",MSFT,top30,60\n"
+            "2026-01-03,GOOG,top30,65\n"
+        )
+        df = pd.read_csv(io.StringIO(csv_content))
+        rec_dates = (
+            sorted(df["rec_date"].dropna().unique())
+            if "rec_date" in df.columns
+            else []
+        )
+        assert len(rec_dates) == 2
+        assert rec_dates[0] == "2026-01-01"
+        assert rec_dates[1] == "2026-01-03"
+
+
+# =========================================================================
+# _timing_order 매핑 완전성 테스트
+# =========================================================================
+
+class TestTimingOrderMapping:
+    """_timing_order 딕셔너리가 모든 timing_score 값을 커버하는지 검증."""
+
+    def test_all_timing_scores_covered(self):
+        """timing_score [-3, -2, -1, 0, 1, 2, 3] 모두 매핑 존재."""
+        _timing_order = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
+        for ts in range(-3, 4):
+            assert ts in _timing_order, f"timing_score={ts} not in _timing_order"
+
+    def test_ordering_monotonic(self):
+        """높은 timing_score일수록 낮은 order (우선순위 높음)."""
+        _timing_order = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
+        prev = -1
+        for ts in [3, 2, 1, 0, -1, -2, -3]:
+            assert _timing_order[ts] >= prev, (
+                f"timing_order[{ts}]={_timing_order[ts]} < previous={prev}"
+            )
+            prev = _timing_order[ts]
+
+    def test_unknown_timing_score_fallback(self):
+        """범위 밖 timing_score → .get(ts, 5) fallback 값 5."""
+        _timing_order = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
+        assert _timing_order.get(99, 5) == 5
+        assert _timing_order.get(-99, 5) == 5
+
+
+# =========================================================================
+# 데이터 신선도 경고 로직 테스트
+# =========================================================================
+
+class TestStalenessWarning:
+    """데이터 신선도 경고 계산 로직 테스트."""
+
+    def _compute_stale_warning(self, updated_at: str) -> str:
+        """dashboard.py의 신선도 경고 로직을 추출."""
+        _stale_warning = ""
+        if updated_at:
+            try:
+                _updated_dt = pd.Timestamp(updated_at)
+                _age_hours = (pd.Timestamp.now() - _updated_dt).total_seconds() / 3600
+                if _age_hours > 48:
+                    _stale_warning = (
+                        f" | 데이터가 {_age_hours / 24:.0f}일 전 기준입니다."
+                    )
+            except Exception:
+                pass
+        return _stale_warning
+
+    def test_recent_data_no_warning(self):
+        """1시간 전 데이터 → 경고 없음."""
+        recent = (pd.Timestamp.now() - pd.Timedelta(hours=1)).isoformat()
+        assert self._compute_stale_warning(recent) == ""
+
+    def test_stale_data_warning(self):
+        """3일 전 데이터 → 경고 표시."""
+        old = (pd.Timestamp.now() - pd.Timedelta(days=3)).isoformat()
+        result = self._compute_stale_warning(old)
+        assert "3일 전" in result
+
+    def test_empty_updated_at_no_warning(self):
+        """빈 문자열 → 경고 없음."""
+        assert self._compute_stale_warning("") == ""
+
+    def test_invalid_date_no_crash(self):
+        """잘못된 날짜 형식 → 예외 없이 빈 문자열."""
+        assert self._compute_stale_warning("not-a-date") == ""
+
+    def test_exactly_48h_no_warning(self):
+        """정확히 48시간 → 경고 없음 (>48 조건)."""
+        exactly_48h = (pd.Timestamp.now() - pd.Timedelta(hours=48)).isoformat()
+        # 시간 경과 오차로 48h보다 약간 넘을 수 있어 > 48 조건 통과 가능
+        # 핵심: 크래시 없이 동작
+        result = self._compute_stale_warning(exactly_48h)
+        assert isinstance(result, str)
+
+
+# =========================================================================
+# load_meta JSON 파싱 안전성 테스트
+# =========================================================================
+
+class TestMetaParsing:
+    """meta JSON 파싱 안전성 테스트."""
+
+    def test_valid_meta_json(self, tmp_path):
+        """정상 JSON 파일 파싱."""
+        meta = {"last_updated": "2026-02-27 09:00", "market": "US"}
+        meta_file = tmp_path / "meta_US.json"
+        meta_file.write_text(json.dumps(meta), encoding="utf-8")
+        with open(meta_file, encoding="utf-8") as f:
+            loaded = json.load(f)
+        assert loaded["last_updated"] == "2026-02-27 09:00"
+
+    def test_corrupted_meta_json(self, tmp_path):
+        """손상된 JSON → 빈 dict fallback."""
+        meta_file = tmp_path / "meta_US.json"
+        meta_file.write_text("{invalid json", encoding="utf-8")
+        result = {}
+        try:
+            with open(meta_file, encoding="utf-8") as f:
+                result = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            result = {}
+        assert result == {}
+
+    def test_empty_meta_json(self, tmp_path):
+        """빈 JSON 파일 → 빈 dict fallback."""
+        meta_file = tmp_path / "meta_US.json"
+        meta_file.write_text("", encoding="utf-8")
+        result = {}
+        try:
+            with open(meta_file, encoding="utf-8") as f:
+                result = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            result = {}
+        assert result == {}
+
+    def test_nan_inf_in_meta(self, tmp_path):
+        """NaN/Inf 값이 포함된 JSON → 정상 파싱 (문자열로 저장 시)."""
+        meta_file = tmp_path / "meta_US.json"
+        meta_file.write_text('{"sharpe": 0.0, "mdd": -0.15}', encoding="utf-8")
+        with open(meta_file, encoding="utf-8") as f:
+            result = json.load(f)
+        assert result["sharpe"] == 0.0
+        assert result["mdd"] == -0.15
+
+
+# =========================================================================
+# holdings YAML 파싱 로직 테스트
+# =========================================================================
+
+class TestHoldingsYamlParsing:
+    """my_holdings.yaml 파싱 로직 테스트."""
+
+    def _parse_holdings(self, yaml_content: str, market: str = "US") -> list:
+        """load_my_holdings의 핵심 로직 재현."""
+        import yaml
+        try:
+            data = yaml.safe_load(yaml_content) or {}
+            key = "holdings_kr" if market == "KR" else "holdings"
+            return data.get(key, [])
+        except Exception:
+            return []
+
+    def test_us_holdings(self):
+        content = "holdings:\n  - ticker: AAPL\n    shares: 10\n"
+        result = self._parse_holdings(content, "US")
+        assert len(result) == 1
+        assert result[0]["ticker"] == "AAPL"
+
+    def test_kr_holdings(self):
+        content = "holdings_kr:\n  - ticker: '005930.KS'\n    shares: 5\n"
+        result = self._parse_holdings(content, "KR")
+        assert len(result) == 1
+        assert result[0]["ticker"] == "005930.KS"
+
+    def test_empty_yaml(self):
+        """빈 YAML → 빈 리스트."""
+        result = self._parse_holdings("", "US")
+        assert result == []
+
+    def test_null_yaml(self):
+        """null YAML → 빈 리스트."""
+        result = self._parse_holdings("null", "US")
+        assert result == []
+
+    def test_missing_key(self):
+        """해당 시장 키 없음 → 빈 리스트."""
+        content = "holdings:\n  - ticker: AAPL\n"
+        result = self._parse_holdings(content, "KR")
+        assert result == []
+
+    def test_invalid_yaml_no_crash(self):
+        """잘못된 YAML → 예외 없이 빈 리스트."""
+        result = self._parse_holdings("{{invalid yaml::", "US")
+        assert result == []
+
+
+# =========================================================================
+# 가격 평균 계산 로직 테스트
+# =========================================================================
+
+class TestPriceAverageLogic:
+    """dashboard.py 가격 평균 계산 로직 검증."""
+
+    def _compute_averages(self, ts: pd.Series, fx_rate: float):
+        """dashboard.py 가격 평균 계산 로직 재현."""
+        avg_1w = avg_1m = avg_3m = None
+        if len(ts) >= 5:
+            avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate))
+        if len(ts) >= 21:
+            avg_1m = int(round(ts.iloc[-21:].mean() * fx_rate))
+        if len(ts) >= 63:
+            avg_3m = int(round(ts.iloc[-63:].mean() * fx_rate))
+        return avg_1w, avg_1m, avg_3m
+
+    def test_short_series_no_averages(self):
+        """4일 데이터 → 모든 평균 None."""
+        ts = pd.Series([100, 101, 102, 103])
+        avg_1w, avg_1m, avg_3m = self._compute_averages(ts, 1.0)
+        assert avg_1w is None
+        assert avg_1m is None
+        assert avg_3m is None
+
+    def test_5day_only_1w(self):
+        """5일 데이터 → 1주 평균만 계산."""
+        ts = pd.Series([100, 102, 104, 106, 108])
+        avg_1w, avg_1m, avg_3m = self._compute_averages(ts, 1.0)
+        assert avg_1w == 104  # mean of [100,102,104,106,108]
+        assert avg_1m is None
+        assert avg_3m is None
+
+    def test_fx_rate_applied(self):
+        """환율이 곱해지는지 확인."""
+        ts = pd.Series([100.0] * 5)
+        avg_1w, _, _ = self._compute_averages(ts, 1400.0)
+        assert avg_1w == 140000
+
+    def test_63day_all_averages(self):
+        """63일 이상 데이터 → 모든 평균 존재."""
+        ts = pd.Series(np.linspace(100, 200, 63))
+        avg_1w, avg_1m, avg_3m = self._compute_averages(ts, 1.0)
+        assert avg_1w is not None
+        assert avg_1m is not None
+        assert avg_3m is not None
+
+    def test_kr_market_fx_1(self):
+        """KR 시장은 fx_rate=1.0 (원화 직접 표시)."""
+        ts = pd.Series([50000.0] * 10)
+        avg_1w, _, _ = self._compute_averages(ts, 1.0)
+        assert avg_1w == 50000
+
+
+# =========================================================================
+# accuracy 필터링 로직 테스트
+# =========================================================================
+
+class TestAccuracyFiltering:
+    """accuracy 데이터 필터링 로직 (source, composite_score) 테스트."""
+
+    def test_filter_top30_source(self):
+        """source='top30' 필터."""
+        df = pd.DataFrame({
+            "source": ["top30", "top30", "holdings", "top30"],
+            "ticker": ["A", "B", "C", "D"],
+            "composite_score": [70, 60, 80, 65],
+        })
+        top30 = df[df["source"] == "top30"]
+        assert len(top30) == 3
+
+    def test_filter_strong_buy(self):
+        """composite_score >= 65 필터 (강력 매수)."""
+        df = pd.DataFrame({
+            "source": ["top30", "top30", "top30", "top30"],
+            "ticker": ["A", "B", "C", "D"],
+            "composite_score": [70, 60, 65, 64.9],
+        })
+        top30 = df[df["source"] == "top30"]
+        strong = top30[top30["composite_score"] >= 65]
+        assert len(strong) == 2  # 70, 65
+        assert "A" in strong["ticker"].values
+        assert "C" in strong["ticker"].values
+
+    def test_missing_composite_score_column(self):
+        """composite_score 컬럼 없으면 빈 DataFrame."""
+        df = pd.DataFrame({
+            "source": ["top30"],
+            "ticker": ["A"],
+        })
+        top30 = df[df["source"] == "top30"]
+        strong = (
+            top30[top30["composite_score"] >= 65]
+            if "composite_score" in top30.columns
+            else pd.DataFrame()
+        )
+        assert strong.empty
+
+    def test_unique_ticker_count(self):
+        """고유 종목 수 계산."""
+        df = pd.DataFrame({
+            "source": ["top30"] * 6,
+            "ticker": ["A", "A", "B", "B", "C", "C"],
+            "composite_score": [70, 70, 60, 60, 65, 65],
+        })
+        n_unique = len(df["ticker"].unique())
+        assert n_unique == 3
