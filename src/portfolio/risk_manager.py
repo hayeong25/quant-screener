@@ -122,6 +122,8 @@ def analyze_portfolio_risk(
     # ── 4) 포트폴리오 변동성 ──
     if len(returns) >= 30:
         cov_matrix = returns.cov() * 252  # 연환산
+        # 분산=0(상수 가격) 종목의 NaN 공분산을 0으로 대체
+        cov_matrix = cov_matrix.fillna(0.0)
         w_arr = w.reindex(tickers).values
         port_var = float(w_arr @ cov_matrix.values @ w_arr)
         portfolio_volatility = float(np.sqrt(max(port_var, 0)))

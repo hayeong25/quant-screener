@@ -463,6 +463,20 @@ class TestRiskManagerNaNCorrelation:
             f"correlation_avg should not be NaN, got {report.correlation_avg}"
         )
 
+    def test_constant_price_stock_volatility_not_nan(self):
+        """가격이 고정된 종목 포함 시 portfolio_volatility가 NaN이 아니어야 한다."""
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        prices = pd.DataFrame({
+            "CONST": [100.0] * 60,  # 가격 고정 → 분산=0 → cov=NaN
+            "NORMAL": 100 * np.cumprod(1 + np.random.normal(0.001, 0.02, 60)),
+        }, index=dates)
+        weights = pd.Series([0.5, 0.5], index=["CONST", "NORMAL"])
+        report = analyze_portfolio_risk(weights, prices)
+        assert not np.isnan(report.portfolio_volatility), (
+            f"portfolio_volatility should not be NaN, got {report.portfolio_volatility}"
+        )
+        assert report.portfolio_volatility >= 0
+
 
 class TestTurnoverEdgeCases:
     """BacktestEngine._calc_turnover 추가 엣지 케이스."""
