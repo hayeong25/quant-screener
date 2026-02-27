@@ -33,4 +33,4 @@ class ValueFactors:
     @staticmethod
     def fcf_yield(free_cash_flow: pd.Series, market_cap: pd.Series) -> pd.Series:
         """FCF Yield = 잉여현금흐름 / 시가총액."""
-        return free_cash_flow / market_cap.replace(0, float("nan"))
+        return free_cash_flow / market_cap.where(market_cap > 0, float("nan"))

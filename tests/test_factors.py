@@ -339,3 +339,32 @@ class TestMomentumZeroPrice:
         close = pd.Series(prices, dtype=float)
         mom = MomentumFactors.price_momentum(close, lookback=252, skip=21)
         assert not np.isinf(mom).any()
+
+
+class TestNegativeDenominatorGuards:
+    """음수 분모 방어 테스트."""
+
+    def test_fcf_yield_negative_market_cap(self):
+        """음수 시가총액 → NaN."""
+        fcf = pd.Series([100, 200, 300])
+        mcap = pd.Series([-1000, 0, 5000])
+        result = ValueFactors.fcf_yield(fcf, mcap)
+        assert pd.isna(result.iloc[0]), "Negative market_cap should produce NaN"
+        assert pd.isna(result.iloc[1]), "Zero market_cap should produce NaN"
+        assert result.iloc[2] == pytest.approx(300 / 5000)
+
+    def test_roic_negative_invested_capital(self):
+        """음수 투하자본 → NaN."""
+        nopat = pd.Series([50, 100])
+        ic = pd.Series([-200, 500])
+        result = QualityFactors.roic(nopat, ic)
+        assert pd.isna(result.iloc[0]), "Negative invested_capital should produce NaN"
+        assert result.iloc[1] == pytest.approx(100 / 500)
+
+    def test_gross_margin_negative_revenue(self):
+        """음수 매출 → NaN."""
+        gp = pd.Series([30, 50])
+        rev = pd.Series([-100, 200])
+        result = QualityFactors.gross_margin(gp, rev)
+        assert pd.isna(result.iloc[0]), "Negative revenue should produce NaN"
+        assert result.iloc[1] == pytest.approx(50 / 200)

@@ -120,7 +120,12 @@ class CompositeScorer:
 
                 # direction 처리: asc(낮을수록 좋음)이면 점수를 반전
                 if factor.direction == "asc":
-                    normalized = 100 - normalized if method == "percentile" else -normalized
+                    if method == "percentile":
+                        normalized = 100 - normalized
+                    elif method == "minmax":
+                        normalized = 1 - normalized
+                    else:
+                        normalized = -normalized
 
                 # NaN인 종목은 0으로 더하되 유효 가중치에서 제외
                 has_value = normalized.notna()

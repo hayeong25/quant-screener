@@ -11,7 +11,7 @@ class QualityFactors:
     @staticmethod
     def roic(nopat: pd.Series, invested_capital: pd.Series) -> pd.Series:
         """ROIC = 세후영업이익(NOPAT) / 투하자본."""
-        return nopat / invested_capital.replace(0, float("nan"))
+        return nopat / invested_capital.where(invested_capital > 0, float("nan"))
 
     @staticmethod
     def roe(net_income: pd.Series, equity: pd.Series) -> pd.Series:
@@ -21,7 +21,7 @@ class QualityFactors:
     @staticmethod
     def gross_margin(gross_profit: pd.Series, revenue: pd.Series) -> pd.Series:
         """매출총이익률 = 매출총이익 / 매출."""
-        return gross_profit / revenue.replace(0, float("nan"))
+        return gross_profit / revenue.where(revenue > 0, float("nan"))
 
     @staticmethod
     def debt_to_equity(total_debt: pd.Series, equity: pd.Series) -> pd.Series:
