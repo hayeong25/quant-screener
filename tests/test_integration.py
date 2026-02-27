@@ -367,3 +367,50 @@ class TestPipelineLock:
         lock = _PipelineLock(tmp_path, "US")
         assert lock.acquire() is True
         lock.release()
+
+
+class TestCleanupOldOutputs:
+    """_cleanup_old_outputs 파일 정리 로직 테스트."""
+
+    def test_removes_old_files(self, tmp_path):
+        """30일 초과 파일 삭제."""
+        from scripts.auto_screener import _cleanup_old_outputs
+        # 오래된 파일 (2023년)
+        (tmp_path / "screening_US_20230101.csv").write_text("old", encoding="utf-8")
+        # 최근 파일
+        today = pd.Timestamp.now().strftime("%Y%m%d")
+        (tmp_path / f"screening_US_{today}.csv").write_text("new", encoding="utf-8")
+
+        _cleanup_old_outputs(tmp_path, keep_days=30)
+        assert not (tmp_path / "screening_US_20230101.csv").exists()
+        assert (tmp_path / f"screening_US_{today}.csv").exists()
+
+    def test_keeps_recent_files(self, tmp_path):
+        """최근 파일은 보존."""
+        from scripts.auto_screener import _cleanup_old_outputs
+        today = pd.Timestamp.now().strftime("%Y%m%d")
+        f = tmp_path / f"factors_US_{today}.csv"
+        f.write_text("data", encoding="utf-8")
+        _cleanup_old_outputs(tmp_path, keep_days=30)
+        assert f.exists()
+
+    def test_ignores_non_dated_files(self, tmp_path):
+        """날짜 패턴이 없는 파일은 무시."""
+        from scripts.auto_screener import _cleanup_old_outputs
+        f = tmp_path / "config.yaml"
+        f.write_text("keep", encoding="utf-8")
+        _cleanup_old_outputs(tmp_path, keep_days=1)
+        assert f.exists()
+
+    def test_empty_directory(self, tmp_path):
+        """빈 디렉토리에서 크래시 없음."""
+        from scripts.auto_screener import _cleanup_old_outputs
+        _cleanup_old_outputs(tmp_path, keep_days=30)
+
+    def test_invalid_date_in_filename(self, tmp_path):
+        """잘못된 날짜 패턴은 무시."""
+        from scripts.auto_screener import _cleanup_old_outputs
+        f = tmp_path / "data_99999999.csv"
+        f.write_text("bad date", encoding="utf-8")
+        _cleanup_old_outputs(tmp_path, keep_days=1)
+        # 잘못된 날짜라도 에러 없이 처리
