@@ -122,6 +122,33 @@ class TestETFScoring:
         assert compute_etf_qty(60, 3) == "5주"
         assert compute_etf_qty(20, 0) == "-"
 
+    def test_compute_etf_qty_boundaries(self):
+        """ETF qty 경계값 테스트."""
+        from src.scoring.etf_scoring import compute_etf_qty
+        # score=50 → qty_score=3, timing=0 → s=3 → "2주"
+        assert compute_etf_qty(50, 0) == "2주"
+        # score=49.9 → qty_score=2, timing=0 → s=2 → "1주"
+        assert compute_etf_qty(49.9, 0) == "1주"
+        # score=30 → qty_score=1, timing=1 → s=2 → "1주"
+        assert compute_etf_qty(30, 1) == "1주"
+        # score=29.9 → qty_score=0, timing=2 → s=2 → "1주"
+        assert compute_etf_qty(29.9, 2) == "1주"
+        # score=50 → qty_score=3, timing=2 → s=5 → "5주"
+        assert compute_etf_qty(50, 2) == "5주"
+
+    def test_compute_etf_score_extreme_values(self):
+        """극단값 입력 시 점수 범위 확인."""
+        from src.scoring.etf_scoring import compute_etf_score
+        # 모든 최대
+        max_score = compute_etf_score(div_yield=0.10, vol=0.0, ret_3m=20.0, beta=0.5)
+        assert max_score == 90.0  # 30+30+20+10
+        # 모든 최소
+        min_score = compute_etf_score(div_yield=0.0, vol=0.5, ret_3m=-10.0, beta=1.5)
+        assert min_score == -10.0  # 0+(-20)+0+(-10)
+        # 음수 배당수익률 → 0점 클리핑
+        score = compute_etf_score(div_yield=-0.05, vol=0.15, ret_3m=5.0, beta=None)
+        assert score >= 0  # div 컴포넌트는 max(,0)로 보호
+
 
 class TestRegimeMDDSignal:
     """MDD 시그널 및 경계 조건 테스트."""

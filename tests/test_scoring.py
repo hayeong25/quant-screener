@@ -311,6 +311,43 @@ class TestHoldingsScoring:
         )
 
 
+class TestRecommendQty:
+    """recommend_qty 경계값 테스트."""
+
+    def test_high_score_high_timing(self):
+        """composite=65, timing=3 → "5주"."""
+        from src.scoring.holdings import recommend_qty
+        assert recommend_qty(65, 3) == "5주"
+
+    def test_high_score_zero_timing(self):
+        """composite=65, timing=0 → s=3 → "2주"."""
+        from src.scoring.holdings import recommend_qty
+        assert recommend_qty(65, 0) == "2주"
+
+    def test_boundary_65(self):
+        """composite=64.9는 3점 미달."""
+        from src.scoring.holdings import recommend_qty
+        assert recommend_qty(64.9, 0) != recommend_qty(65.0, 0)
+
+    def test_boundary_55(self):
+        """composite=54.9 → 0점, 55.0 → 1점."""
+        from src.scoring.holdings import recommend_qty
+        assert recommend_qty(54.9, 0) == "-"  # s=0 → "-"
+        assert recommend_qty(55, 0) == "-"  # s=1 → "-" (2 이상 필요)
+        assert recommend_qty(55, 1) == "1주"  # s=1+1=2 → "1주"
+
+    def test_negative_timing_blocks(self):
+        """높은 점수도 나쁜 타이밍이면 차단."""
+        from src.scoring.holdings import recommend_qty
+        assert recommend_qty(65, -2) == "-"  # s=3+(-2)=1 → "-"
+
+    def test_low_score_no_recommendation(self):
+        """composite=40 → 0점, 어떤 타이밍이든 "-"."""
+        from src.scoring.holdings import recommend_qty
+        assert recommend_qty(40, 0) == "-"
+        assert recommend_qty(40, 1) == "-"  # s=0+1=1 → "-"
+
+
 class TestTimingTargetPrice:
     """compute_target_price 테스트."""
 
