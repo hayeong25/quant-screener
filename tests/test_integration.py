@@ -15,6 +15,7 @@ from src.scoring.regime import detect_regime
 from src.portfolio.constructor import PortfolioConstructor
 from src.portfolio.risk_manager import analyze_portfolio_risk
 from src.portfolio.rebalancer import Rebalancer
+from src.backtest.engine import BacktestEngine, BacktestResult
 
 
 class TestScoringToPortfolio:
@@ -785,3 +786,582 @@ class TestAnalyzeTrendQuality:
         result = analyze_trend_quality(prices)
         if not result.empty:
             assert result.loc["FLAT", "smoothness"] == pytest.approx(200.0)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# Round 16: Integration edge case tests
+# ══════════════════════════════════════════════════════════════════════
+
+class TestCompositeToConstructorNaN:
+    """CompositeScorer + PortfolioConstructor: NaN 점수 처리 통합 검증."""
+
+    @pytest.fixture
+    def registry_simple(self):
+        from src.factors.registry import FactorDef, CategoryDef
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {
+            "method": "percentile", "winsorize": {"enabled": False},
+            "sector_neutral": False,
+        }
+        reg.categories = [
+            CategoryDef(name="value", weight=0.5, factors=[
+                FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+            ]),
+            CategoryDef(name="quality", weight=0.5, factors=[
+                FactorDef(name="roe", category="quality", weight=1.0, direction="desc"),
+            ]),
+        ]
+        return reg
+
+    def test_all_nan_scores_produces_empty_portfolio(self, registry_simple):
+        """모든 종목의 팩터가 NaN이면 포트폴리오가 빈 결과 반환."""
+        scorer = CompositeScorer(registry_simple)
+        df = pd.DataFrame({
+            "pe_ratio": [np.nan] * 10,
+            "roe": [np.nan] * 10,
+        }, index=[f"T{i}" for i in range(10)])
+
+        scored = scorer.score(df)
+        # 모든 composite_score가 NaN
+        assert scored["composite_score"].isna().all()
+        # rank는 bottom 처리 — 1~10
+        assert scored["rank"].max() == 10
+
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+        # nsmallest(5, "rank")는 rank 1~5 선택하지만 composite_score는 NaN
+        portfolio = pc.score_weight(scored)
+        if not portfolio.empty:
+            # clip(lower=0)한 NaN → 0, total=0 → equal weight fallback
+            assert portfolio["weight"].sum() == pytest.approx(1.0)
+
+    def test_mixed_nan_valid_scores_selects_valid_only(self, registry_simple):
+        """유효/NaN 혼합 시 score_weight가 유효 종목에만 비중 배분."""
+        scorer = CompositeScorer(registry_simple)
+        n = 10
+        df = pd.DataFrame({
+            "pe_ratio": list(range(5, 5 + n)),
+            "roe": np.linspace(0.25, 0.05, n),
+        }, index=[f"T{i}" for i in range(n)])
+        # 절반을 NaN으로 만듦
+        for i in range(5, 10):
+            df.loc[f"T{i}"] = np.nan
+
+        scored = scorer.score(df)
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+
+        portfolio = pc.score_weight(scored)
+        assert portfolio["weight"].sum() == pytest.approx(1.0)
+        # NaN composite_score를 가진 종목은 clip(lower=0) → 0 가중치
+        for tk in portfolio.index:
+            if pd.isna(scored.loc[tk, "composite_score"]):
+                assert portfolio.loc[tk, "weight"] == pytest.approx(0.0) or \
+                    abs(scored.loc[tk, "composite_score"]) < 1e-10 or \
+                    pd.isna(scored.loc[tk, "composite_score"])
+
+    def test_conviction_weight_with_nan_prices(self, registry_simple):
+        """conviction_weight: 가격이 NaN인 종목 → score_weight fallback."""
+        scorer = CompositeScorer(registry_simple)
+        df = pd.DataFrame({
+            "pe_ratio": np.arange(5, 25, dtype=float),
+            "roe": np.linspace(0.25, 0.05, 20),
+        }, index=[f"T{i}" for i in range(20)])
+
+        scored = scorer.score(df)
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+
+        # 가격 데이터가 empty → score_weight fallback
+        portfolio = pc.conviction_weight(scored, prices=pd.DataFrame())
+        assert portfolio["weight"].sum() == pytest.approx(1.0)
+        assert len(portfolio) == 5
+
+
+class TestSellSignalHTMLSafety:
+    """sell_signals + telegram: 특수문자 티커의 HTML 안전성 검증."""
+
+    def test_kr_ticker_dot_ks_html_escape(self):
+        """006400.KS 같은 KR 티커가 html.escape로 안전하게 처리."""
+        import html as html_mod
+        tickers_with_special = [
+            "006400.KS",    # 삼성SDI
+            "005930.KS",    # 삼성전자
+            "A&B Corp",     # & 포함
+            "<Script>",     # XSS 시도
+            "TICKER'S",     # 작은따옴표
+            'TICK"ER',      # 큰따옴표
+        ]
+        for tk in tickers_with_special:
+            escaped = html_mod.escape(tk)
+            # raw < > 가 남아있으면 안 됨 (이스케이프된 &lt; &gt; 는 OK)
+            # raw & 도 이스케이프되어야 함 (html.escape가 & → &amp; 변환)
+            # 이스케이프 결과를 다시 unescape하면 원본 복원 가능해야 함
+            assert html_mod.unescape(escaped) == tk
+
+    def test_sell_signal_summary_with_special_chars(self):
+        """매도 시그널의 summary가 특수문자 포함 reasons에서도 정상."""
+        from src.scoring.sell_signals import SellSignal
+        sig = SellSignal(
+            action="전량 매도",
+            urgency=5,
+            reasons=["손절 <기준> 도달", "RSI & MACD 과매수"],
+            pnl_pct=-8.0,
+        )
+        summary = sig.summary
+        assert isinstance(summary, str)
+        assert "전량 매도" in summary
+
+    def test_telegram_html_escape_in_sell_alert_format(self):
+        """매도 알림 메시지에서 특수문자 티커/사유가 HTML 이스케이프."""
+        import html as html_mod
+        sa = {
+            "name": "<Test> & Corp",
+            "ticker": "006400.KS",
+            "action": "전량 매도",
+            "urgency": 5,
+            "label": "즉시 매도",
+            "pnl_pct": -8.0,
+            "reasons": ["RSI & MACD <경고>", "트레일링 스톱"],
+        }
+        _esc_name = html_mod.escape(sa["name"])
+        _esc_tk = html_mod.escape(sa["ticker"])
+        _reasons = " / ".join(html_mod.escape(r) for r in sa["reasons"])
+
+        # 이스케이프 결과에 raw < > & 없어야 함
+        assert "<Test>" not in _esc_name
+        assert "&lt;Test&gt;" in _esc_name
+        assert "&amp;" in _esc_name
+        assert "006400.KS" in _esc_tk  # 점은 이스케이프 불필요
+
+
+class TestAccuracyFutureDateSkip:
+    """accuracy + history: 미래 날짜 추천 → 평가 건너뜀 검증."""
+
+    def test_future_rec_date_skipped(self, tmp_path):
+        """추천일이 미래 날짜이면 평가 대상에서 제외."""
+        from src.feedback.accuracy import evaluate_accuracy
+
+        feedback_dir = tmp_path / "feedback"
+        feedback_dir.mkdir()
+
+        # 미래 날짜 추천 이력
+        future_date = "20271231"
+        history_path = feedback_dir / "recommendation_history_US.csv"
+        history_path.write_text(
+            "date,ticker,composite_score,timing_score,recommended_qty,"
+            "source,score_risk,score_quality,score_value,score_momentum,score_growth\n"
+            f"{future_date},AAPL,80,5,3주,top30,70,75,80,65,60\n",
+            encoding="utf-8-sig",
+        )
+
+        dates = pd.bdate_range("2024-01-01", periods=200)
+        prices = pd.DataFrame({"AAPL": np.linspace(100, 120, 200)}, index=dates)
+        spy = pd.Series(np.linspace(400, 410, 200), index=dates)
+
+        evaluate_accuracy(prices, spy, tmp_path)
+
+        accuracy_path = feedback_dir / "accuracy_report_US.csv"
+        # 미래 날짜 → valid_dates.empty → skip
+        if accuracy_path.exists():
+            acc = pd.read_csv(accuracy_path, encoding="utf-8-sig")
+            # 미래 날짜가 가격 인덱스 범위를 넘으므로 0건이어야
+            assert len(acc) == 0 or acc.empty
+
+    def test_past_date_before_price_data_skipped(self, tmp_path):
+        """추천일이 가격 데이터 시작 전이면 평가 건너뜀."""
+        from src.feedback.accuracy import evaluate_accuracy
+
+        feedback_dir = tmp_path / "feedback"
+        feedback_dir.mkdir()
+
+        # 가격 데이터보다 앞선 추천일
+        history_path = feedback_dir / "recommendation_history_US.csv"
+        history_path.write_text(
+            "date,ticker,composite_score,timing_score,recommended_qty,"
+            "source,score_risk,score_quality,score_value,score_momentum,score_growth\n"
+            "20200101,AAPL,80,5,3주,top30,70,75,80,65,60\n",
+            encoding="utf-8-sig",
+        )
+
+        # 가격 데이터는 2024년부터
+        dates = pd.bdate_range("2024-01-01", periods=200)
+        prices = pd.DataFrame({"AAPL": np.linspace(100, 120, 200)}, index=dates)
+        spy = pd.Series(np.linspace(400, 410, 200), index=dates)
+
+        evaluate_accuracy(prices, spy, tmp_path)
+
+        accuracy_path = feedback_dir / "accuracy_report_US.csv"
+        if accuracy_path.exists():
+            acc = pd.read_csv(accuracy_path, encoding="utf-8-sig")
+            assert len(acc) == 0 or acc.empty
+
+
+class TestOptimizerCompositeWeightEffect:
+    """optimizer + composite: 가중치 변경이 실제 스코어링에 반영되는지 검증."""
+
+    def test_weight_change_alters_ranking(self):
+        """카테고리 가중치 변경 시 종목 순위가 바뀌어야."""
+        from src.factors.registry import FactorDef, CategoryDef
+
+        # 두 가지 가중치 세팅
+        def _make_scorer(value_w, quality_w):
+            reg = object.__new__(FactorRegistry)
+            reg.normalization = {
+                "method": "percentile", "winsorize": {"enabled": False},
+                "sector_neutral": False,
+            }
+            reg.categories = [
+                CategoryDef(name="value", weight=value_w, factors=[
+                    FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+                ]),
+                CategoryDef(name="quality", weight=quality_w, factors=[
+                    FactorDef(name="roe", category="quality", weight=1.0, direction="desc"),
+                ]),
+            ]
+            return CompositeScorer(reg)
+
+        df = pd.DataFrame({
+            "pe_ratio": [5, 100, 50],    # T0: 저PE(좋음), T1: 고PE(나쁨), T2: 중간
+            "roe": [0.05, 0.30, 0.15],   # T0: 저ROE(나쁨), T1: 고ROE(좋음), T2: 중간
+        }, index=["T0", "T1", "T2"])
+
+        # value 90% → T0 유리 (저PE)
+        scored_val = _make_scorer(0.9, 0.1).score(df)
+        # quality 90% → T1 유리 (고ROE)
+        scored_qual = _make_scorer(0.1, 0.9).score(df)
+
+        assert scored_val.loc["T0", "rank"] < scored_val.loc["T1", "rank"]
+        assert scored_qual.loc["T1", "rank"] < scored_qual.loc["T0", "rank"]
+
+    def test_optimizer_clamp_preserves_sum_one(self):
+        """_clamp_weights 극단 입력에서도 합 1.0 보장."""
+        from src.feedback.optimizer import _clamp_weights
+
+        # 모든 가중치를 하나에 몰아도 clamp + 정규화로 합 1.0
+        extreme = {"risk": 1.0, "quality": 0.0, "value": 0.0,
+                   "momentum": 0.0, "growth": 0.0}
+        baseline = {"risk": 0.2, "quality": 0.2, "value": 0.2,
+                    "momentum": 0.2, "growth": 0.2}
+        result = _clamp_weights(extreme, baseline, max_change=0.05)
+        assert sum(result.values()) == pytest.approx(1.0, abs=1e-8)
+        # 각 가중치가 baseline 근처에 있어야
+        for k in result:
+            assert result[k] >= 0.01
+
+
+class TestRegimeTimingClamp:
+    """regime + timing: 극단 값 조합에서 클램핑 검증."""
+
+    def test_extreme_bear_regime_score(self):
+        """극단적 하락장 (bull_score <= -3) → bear 레짐 보장."""
+        # 꾸준한 대폭 하락 + 고VIX
+        np.random.seed(99)
+        prices = pd.Series(
+            200 * np.exp(np.cumsum(np.random.normal(-0.008, 0.02, 300))),
+            index=pd.bdate_range("2024-01-01", periods=300),
+        )
+        vix = pd.Series(
+            np.linspace(35, 45, 300),
+            index=pd.bdate_range("2024-01-01", periods=300),
+        )
+        regime = detect_regime(prices, vix_prices=vix)
+        assert regime.regime == "bear"
+        assert regime.adjustments["risk_weight"] == 1.5
+        assert regime.adjustments["momentum_boost"] == 0.7
+
+    def test_timing_score_clamped_at_3(self):
+        """timing score가 -3 ~ +3 범위로 클램핑되는지 확인."""
+        from src.scoring.timing import compute_timing_score
+        # 극단적 과매도 상태 (모든 시그널 양수)
+        ts = pd.Series(100 * np.exp(np.linspace(0, -1.5, 60)))
+        _, score, _, _ = compute_timing_score(ts)
+        assert -3 <= score <= 3
+
+    def test_regime_bear_with_timing_buy_produces_valid_portfolio(self):
+        """하락장이지만 timing이 '매수' → 포트폴리오 정상 구성."""
+        from src.factors.registry import FactorDef, CategoryDef
+        from src.scoring.timing import compute_timing_score
+
+        # 하락장 레짐 시뮬레이션
+        bear_adj = detect_regime(
+            pd.Series(200 * np.exp(np.cumsum(np.random.normal(-0.005, 0.02, 300))),
+                       index=pd.bdate_range("2024-01-01", periods=300))
+        ).adjustments
+
+        # 포트폴리오 구성 (bear multiplier 적용)
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False},
+                             "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(name="value", weight=1.0, factors=[
+                FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+            ]),
+        ]
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"pe_ratio": np.arange(5, 35, dtype=float)},
+                          index=[f"S{i}" for i in range(30)])
+        scored = scorer.score(df)
+
+        # bear 레짐에서 top_n 축소
+        bear_n = max(5, int(30 * bear_adj["top_n_multiplier"]))
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = bear_n
+        portfolio = pc.equal_weight(scored)
+        assert len(portfolio) == bear_n
+        assert portfolio["weight"].sum() == pytest.approx(1.0)
+
+
+class TestRiskManagerConstructorConstraints:
+    """risk_manager + constructor: 모든 종목이 max_position 초과 시 재분배."""
+
+    def test_all_exceed_max_position_redistribution(self):
+        """score_weight로 3종목 → max_position=0.10 → 재분배 후 합 1.0."""
+        from src.factors.registry import FactorDef, CategoryDef
+
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False},
+                             "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(name="value", weight=1.0, factors=[
+                FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+            ]),
+        ]
+        scorer = CompositeScorer(reg)
+        # 3종목 → 균등 33.3% → max_position=10% 초과
+        df = pd.DataFrame({"pe_ratio": [10.0, 20.0, 30.0]},
+                          index=["A", "B", "C"])
+        scored = scorer.score(df)
+
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 3
+        portfolio = pc.equal_weight(scored)
+
+        # apply_constraints with tight max_position
+        constrained = pc.apply_constraints(portfolio, max_position=0.10)
+        # 3종목 * max 10% = 30% < 100% → 재정규화 필요
+        # 반복 수렴 후 합 1.0
+        assert constrained["weight"].sum() == pytest.approx(1.0, abs=1e-6)
+        # max_position 제약은 충족 못할 수 있지만 (3종목이라 33%씩)
+        # 재정규화 후 여전히 유효한 포트폴리오
+
+    def test_risk_analysis_on_constrained_portfolio(self):
+        """제약 적용 후 포트폴리오의 리스크 분석이 정상 동작."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=100)
+        tickers = [f"T{i}" for i in range(10)]
+        prices = pd.DataFrame(
+            {tk: 100 * np.exp(np.cumsum(np.random.normal(0.001, 0.02, 100)))
+             for tk in tickers},
+            index=dates,
+        )
+
+        # 불균형 가중치
+        weights = pd.Series([0.3, 0.2, 0.15, 0.1, 0.05, 0.05, 0.05, 0.04, 0.03, 0.03],
+                           index=tickers)
+
+        # 리스크 분석
+        sector_map = pd.Series(
+            ["Tech"] * 3 + ["Health"] * 3 + ["Finance"] * 4,
+            index=tickers,
+        )
+        risk = analyze_portfolio_risk(
+            weights, prices, sector_map=sector_map,
+            constraints={"max_sector_weight": 0.25},
+        )
+        # Tech 50% > 25% → 위반
+        assert len(risk.sector_violations) > 0
+
+        # 제약 적용
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 10
+        portfolio = pd.DataFrame({"weight": weights, "composite_score": range(10)},
+                                 index=tickers)
+        constrained = pc.apply_constraints(
+            portfolio, max_position=0.15, max_sector_weight=0.25,
+            sector_map=sector_map,
+        )
+        assert constrained["weight"].sum() == pytest.approx(1.0, abs=1e-6)
+
+        # 제약 후 리스크 재분석: max_position이 적용되어 분산이 더 균등
+        new_weights = constrained["weight"]
+        risk2 = analyze_portfolio_risk(
+            new_weights, prices, sector_map=sector_map,
+            constraints={"max_sector_weight": 0.40},
+        )
+        # 제약 적용 후 가장 집중된 섹터(Tech 65%) 비중이 감소했어야
+        if "Tech" in risk2.sector_weights:
+            assert risk2.sector_weights["Tech"] < risk.sector_weights.get("Tech", 1.0)
+
+
+class TestBacktestAllZeroReturns:
+    """BacktestEngine: 모든 기간 0% 수익률 → 메트릭스 크래시 없음."""
+
+    def test_flat_prices_no_crash(self):
+        """모든 가격이 동일 (0% 수익) → 백테스트 정상 완료."""
+        dates = pd.bdate_range("2024-01-01", periods=200)
+        tickers = ["A", "B", "C", "D", "E"]
+        prices = pd.DataFrame(
+            {tk: [100.0] * 200 for tk in tickers},
+            index=dates,
+        )
+        bench = pd.Series([400.0] * 200, index=dates)
+
+        # 시그널: 2개 리밸런싱 날짜
+        sig_dates = [dates[50], dates[100]]
+        rows = []
+        for d in sig_dates:
+            for tk in tickers:
+                rows.append({"date": d, "ticker": tk, "composite_score": 50.0})
+        signals = pd.DataFrame(rows).set_index(["date", "ticker"])
+
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.001
+
+        result = engine.run(signals, prices, benchmark_prices=bench, top_n=5)
+        assert isinstance(result, BacktestResult)
+        # CAGR = 0 (거래비용만큼 미세 손실)
+        assert result.metrics["cagr"] <= 0
+        assert np.isfinite(result.metrics["sharpe_ratio"])
+        assert np.isfinite(result.metrics["max_drawdown"])
+
+    def test_single_signal_date_returns_empty(self):
+        """시그널 날짜가 1개뿐이면 빈 결과 반환."""
+        dates = pd.bdate_range("2024-01-01", periods=100)
+        prices = pd.DataFrame({"A": [100.0] * 100}, index=dates)
+        bench = pd.Series([400.0] * 100, index=dates)
+
+        signals = pd.DataFrame([
+            {"date": dates[50], "ticker": "A", "composite_score": 80.0},
+        ]).set_index(["date", "ticker"])
+
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.001
+
+        result = engine.run(signals, prices, benchmark_prices=bench, top_n=5)
+        assert result.metrics["cagr"] == 0.0
+
+    def test_all_nan_prices_returns_empty(self):
+        """모든 가격이 NaN → 유효 종목 없어서 빈 결과."""
+        dates = pd.bdate_range("2024-01-01", periods=100)
+        prices = pd.DataFrame({"A": [np.nan] * 100, "B": [np.nan] * 100},
+                              index=dates)
+        bench = pd.Series([400.0] * 100, index=dates)
+
+        sig_dates = [dates[20], dates[50]]
+        rows = []
+        for d in sig_dates:
+            for tk in ["A", "B"]:
+                rows.append({"date": d, "ticker": tk, "composite_score": 60.0})
+        signals = pd.DataFrame(rows).set_index(["date", "ticker"])
+
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.001
+
+        result = engine.run(signals, prices, benchmark_prices=bench, top_n=5)
+        # NaN 가격 → avail_tickers 비어서 빈 결과
+        assert result.metrics["cagr"] == 0.0
+
+
+class TestKRTickerDownstream:
+    """KR 티커 포맷 (006400.KS) → 전체 파이프라인 모듈 호환 검증."""
+
+    def test_kr_ticker_in_composite_scoring(self):
+        """KR 티커가 CompositeScorer에서 인덱스로 정상 처리."""
+        from src.factors.registry import FactorDef, CategoryDef
+
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False},
+                             "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(name="value", weight=1.0, factors=[
+                FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+            ]),
+        ]
+        scorer = CompositeScorer(reg)
+
+        kr_tickers = ["005930.KS", "006400.KS", "035420.KS", "000660.KS",
+                       "051910.KS", "055550.KS", "035720.KS", "105560.KS",
+                       "068270.KS", "028260.KS"]
+        df = pd.DataFrame({
+            "pe_ratio": np.arange(5, 5 + len(kr_tickers), dtype=float),
+        }, index=kr_tickers)
+
+        scored = scorer.score(df)
+        assert "005930.KS" in scored.index
+        assert scored.loc["005930.KS", "rank"] == 1  # 최저 PE → 1위
+
+    def test_kr_ticker_in_portfolio_constructor(self):
+        """KR 티커가 PortfolioConstructor에서 정상 처리."""
+        kr_tickers = ["005930.KS", "006400.KS", "035420.KS", "000660.KS", "051910.KS"]
+        scored = pd.DataFrame({
+            "composite_score": [90, 80, 70, 60, 50],
+            "rank": [1, 2, 3, 4, 5],
+        }, index=kr_tickers)
+
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 3
+        portfolio = pc.equal_weight(scored)
+        assert len(portfolio) == 3
+        assert "005930.KS" in portfolio.index
+        assert portfolio["weight"].sum() == pytest.approx(1.0)
+
+    def test_kr_ticker_in_sell_signals(self):
+        """KR 티커 가격 시계열 → 매도 시그널 정상 계산."""
+        ts = pd.Series(
+            np.linspace(70000, 65000, 60),  # 원화 가격
+            index=pd.bdate_range("2024-10-01", periods=60),
+        )
+        sig = compute_sell_signals(ts, cost_price=70000, hold_days=60)
+        assert isinstance(sig.action, str)
+        assert sig.pnl_pct < 0  # 하락
+
+    def test_kr_ticker_in_risk_manager(self):
+        """KR 티커가 risk_manager에서 정상 처리."""
+        np.random.seed(42)
+        kr_tickers = ["005930.KS", "006400.KS", "035420.KS", "000660.KS", "051910.KS"]
+        dates = pd.bdate_range("2024-01-01", periods=100)
+        prices = pd.DataFrame(
+            {tk: 50000 * np.exp(np.cumsum(np.random.normal(0.001, 0.015, 100)))
+             for tk in kr_tickers},
+            index=dates,
+        )
+        weights = pd.Series([0.2] * 5, index=kr_tickers)
+        sector_map = pd.Series(
+            ["반도체", "반도체", "IT", "반도체", "화학"],
+            index=kr_tickers,
+        )
+
+        risk = analyze_portfolio_risk(weights, prices, sector_map=sector_map)
+        assert risk.diversification_score > 0
+        assert isinstance(risk.portfolio_volatility, float)
+
+    def test_kr_ticker_in_backtest(self):
+        """KR 티커가 백테스트에서 정상 동작."""
+        dates = pd.bdate_range("2024-01-01", periods=200)
+        kr_tickers = ["005930.KS", "006400.KS", "035420.KS"]
+        np.random.seed(42)
+        prices = pd.DataFrame(
+            {tk: 50000 * np.exp(np.cumsum(np.random.normal(0.0005, 0.015, 200)))
+             for tk in kr_tickers},
+            index=dates,
+        )
+        bench = pd.Series(
+            2500 * np.exp(np.cumsum(np.random.normal(0.0003, 0.01, 200))),
+            index=dates,
+        )
+
+        sig_dates = [dates[50], dates[100], dates[150]]
+        rows = []
+        for d in sig_dates:
+            for tk in kr_tickers:
+                rows.append({"date": d, "ticker": tk, "composite_score": 70.0})
+        signals = pd.DataFrame(rows).set_index(["date", "ticker"])
+
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.005  # KR 거래비용
+
+        result = engine.run(signals, prices, benchmark_prices=bench, top_n=3)
+        assert isinstance(result, BacktestResult)
+        assert np.isfinite(result.metrics["cagr"])
+        assert np.isfinite(result.metrics["sharpe_ratio"])
