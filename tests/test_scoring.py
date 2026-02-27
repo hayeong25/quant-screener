@@ -754,3 +754,227 @@ class TestSellSignalsVolatilitySurge:
         ts = pd.Series(100 + np.random.normal(0, 0.001, 60))
         result = compute_sell_signals(ts, cost_price=100.0)
         assert not any("변동성 급등" in r for r in result.reasons)
+
+
+# ---------------------------------------------------------------------------
+# FactorRegistry 테스트
+# ---------------------------------------------------------------------------
+
+class TestFactorRegistryNormalization:
+    """FactorRegistry 가중치 자동 정규화 테스트."""
+
+    def _write_yaml(self, tmp_path, content: str):
+        p = tmp_path / "factors.yaml"
+        p.write_text(content, encoding="utf-8")
+        return str(p)
+
+    def test_category_weights_auto_normalized(self, tmp_path):
+        """카테고리 가중치 합이 1.0이 아니면 자동 정규화."""
+        yaml_text = """
+normalization:
+  method: percentile
+categories:
+  value:
+    weight: 2.0
+    factors:
+      - {name: pe, weight: 1.0, direction: asc}
+  quality:
+    weight: 3.0
+    factors:
+      - {name: roe, weight: 1.0, direction: desc}
+"""
+        path = self._write_yaml(tmp_path, yaml_text)
+        reg = FactorRegistry(path)
+        total = sum(c.weight for c in reg.categories)
+        assert abs(total - 1.0) < 1e-10, f"Category weights sum={total}, expected 1.0"
+        # 개별 가중치 비율 검증 (2:3)
+        weights = {c.name: c.weight for c in reg.categories}
+        assert weights["value"] == pytest.approx(0.4, abs=1e-10)
+        assert weights["quality"] == pytest.approx(0.6, abs=1e-10)
+
+    def test_factor_weights_within_category_normalized(self, tmp_path):
+        """카테고리 내 팩터 가중치 합이 1.0이 아니면 자동 정규화."""
+        yaml_text = """
+normalization:
+  method: percentile
+categories:
+  value:
+    weight: 1.0
+    factors:
+      - {name: pe, weight: 3.0, direction: asc}
+      - {name: pb, weight: 7.0, direction: asc}
+"""
+        path = self._write_yaml(tmp_path, yaml_text)
+        reg = FactorRegistry(path)
+        cat = reg.get_category("value")
+        fw_sum = sum(f.weight for f in cat.factors)
+        assert abs(fw_sum - 1.0) < 1e-10, f"Factor weights sum={fw_sum}, expected 1.0"
+        fw = {f.name: f.weight for f in cat.factors}
+        assert fw["pe"] == pytest.approx(0.3, abs=1e-10)
+        assert fw["pb"] == pytest.approx(0.7, abs=1e-10)
+
+    def test_get_category_nonexistent_returns_none(self, tmp_path):
+        """존재하지 않는 카테고리 → None 반환."""
+        yaml_text = """
+normalization:
+  method: percentile
+categories:
+  value:
+    weight: 1.0
+    factors:
+      - {name: pe, weight: 1.0, direction: asc}
+"""
+        path = self._write_yaml(tmp_path, yaml_text)
+        reg = FactorRegistry(path)
+        assert reg.get_category("nonexistent") is None
+        assert reg.get_category("value") is not None
+
+
+# ---------------------------------------------------------------------------
+# CompositeScorer 추가 테스트
+# ---------------------------------------------------------------------------
+
+class TestCompositeRSITransformValues:
+    """RSI 비선형 변환의 구체적 수치 검증."""
+
+    @pytest.fixture
+    def rsi_registry(self):
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False}, "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(
+                name="momentum", weight=1.0,
+                factors=[
+                    FactorDef(name="rsi_14", category="momentum", weight=1.0, direction="desc"),
+                ],
+            ),
+        ]
+        return reg
+
+    def test_rsi_60_gets_bonus(self, rsi_registry):
+        """RSI=60은 보너스를 받아서 원래 60보다 높은 변환값을 가진다."""
+        scorer = CompositeScorer(rsi_registry)
+        # RSI 60: mid 범위 (50 < 60 < 70)
+        # bonus = (60-50)*(70-60)/100*3 = 10*10/100*3 = 3.0
+        # transformed = 60 + 3.0 = 63.0
+        df = pd.DataFrame({"rsi_14": [60.0, 45.0, 30.0, 75.0, 85.0]},
+                          index=["A", "B", "C", "D", "E"])
+        result = scorer.score(df)
+        # RSI=60 (보너스 받음)이 RSI=45 (보너스 없음, mid 범위 밖)보다 높아야
+        assert result.loc["A", "composite_score"] > result.loc["B", "composite_score"]
+
+    def test_rsi_80_gets_penalty(self, rsi_registry):
+        """RSI=80은 과매수 페널티: 50 - (80-70)*1.5 = 35로 변환."""
+        scorer = CompositeScorer(rsi_registry)
+        df = pd.DataFrame({"rsi_14": [55.0, 80.0, 40.0, 60.0, 65.0]},
+                          index=["A", "B", "C", "D", "E"])
+        result = scorer.score(df)
+        # RSI=80 → 35로 변환, RSI=55 → 55 + bonus
+        assert result.loc["B", "composite_score"] < result.loc["A", "composite_score"]
+
+
+class TestCompositeDirectionAscMinmax:
+    """direction='asc' + method='minmax' 정규화 테스트."""
+
+    @pytest.fixture
+    def minmax_registry(self):
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "minmax", "winsorize": {"enabled": False}, "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(
+                name="value", weight=1.0,
+                factors=[
+                    FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+                ],
+            ),
+        ]
+        return reg
+
+    def test_asc_minmax_inversion(self, minmax_registry):
+        """direction='asc' + minmax → 1 - normalized (낮은 값이 1에 가까움)."""
+        scorer = CompositeScorer(minmax_registry)
+        df = pd.DataFrame({"pe_ratio": [10.0, 50.0, 100.0]},
+                          index=["LOW", "MID", "HIGH"])
+        result = scorer.score(df)
+        # PE 10 (가장 낮음) → minmax 0.0 → 반전 1.0 → 최고 점수
+        # PE 100 (가장 높음) → minmax 1.0 → 반전 0.0 → 최저 점수
+        assert result.loc["LOW", "composite_score"] > result.loc["MID", "composite_score"]
+        assert result.loc["MID", "composite_score"] > result.loc["HIGH", "composite_score"]
+        assert result.loc["LOW", "rank"] == 1
+        assert result.loc["HIGH", "rank"] == 3
+        # 구체적 값 검증
+        assert result.loc["LOW", "composite_score"] == pytest.approx(1.0, abs=0.01)
+        assert result.loc["HIGH", "composite_score"] == pytest.approx(0.0, abs=0.01)
+
+
+class TestCompositeEmptyAndSingleRow:
+    """빈 DataFrame 및 단일 행 입력 테스트."""
+
+    @pytest.fixture
+    def simple_registry(self):
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {"method": "percentile", "winsorize": {"enabled": False}, "sector_neutral": False}
+        reg.categories = [
+            CategoryDef(
+                name="value", weight=1.0,
+                factors=[
+                    FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+                ],
+            ),
+        ]
+        return reg
+
+    def test_empty_dataframe_returns_empty(self, simple_registry):
+        """빈 DataFrame 입력 → 빈 결과 (크래시 없음)."""
+        scorer = CompositeScorer(simple_registry)
+        df = pd.DataFrame({"pe_ratio": pd.Series([], dtype=float)})
+        result = scorer.score(df)
+        assert len(result) == 0
+        assert "composite_score" in result.columns
+        assert "rank" in result.columns
+
+    def test_single_row_works(self, simple_registry):
+        """단일 행 DataFrame → rank=1, composite_score 유효."""
+        scorer = CompositeScorer(simple_registry)
+        df = pd.DataFrame({"pe_ratio": [15.0]}, index=["ONLY"])
+        result = scorer.score(df)
+        assert len(result) == 1
+        assert result.loc["ONLY", "rank"] == 1
+        assert pd.notna(result.loc["ONLY", "composite_score"])
+
+
+class TestCompositeSectorNeutralSmallGroup:
+    """sector_neutral 모드에서 소규모 그룹 fallback 테스트."""
+
+    @pytest.fixture
+    def sector_neutral_registry(self):
+        reg = object.__new__(FactorRegistry)
+        reg.normalization = {
+            "method": "percentile",
+            "winsorize": {"enabled": False},
+            "sector_neutral": True,
+        }
+        reg.categories = [
+            CategoryDef(
+                name="value", weight=1.0,
+                factors=[
+                    FactorDef(name="pe_ratio", category="value", weight=1.0, direction="asc"),
+                ],
+            ),
+        ]
+        return reg
+
+    def test_small_sector_falls_back_to_global(self, sector_neutral_registry):
+        """섹터 종목 < 5개 → 전체 기준 정규화로 fallback, 결과 정상."""
+        scorer = CompositeScorer(sector_neutral_registry)
+        # SmallSector: 2종목 (< 5), BigSector: 6종목 (>= 5)
+        df = pd.DataFrame({
+            "pe_ratio": [10, 20, 30, 40, 50, 60, 70, 80],
+            "sector": ["Small", "Small", "Big", "Big", "Big", "Big", "Big", "Big"],
+        }, index=[f"T{i}" for i in range(8)])
+        result = scorer.score(df)
+        assert len(result) == 8
+        assert sorted(result["rank"].tolist()) == list(range(1, 9))
+        # Small 섹터 종목도 유효한 점수를 가져야 함
+        assert pd.notna(result.loc["T0", "composite_score"])
+        assert pd.notna(result.loc["T1", "composite_score"])
