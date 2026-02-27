@@ -190,8 +190,11 @@ def compute_sell_signals(
         if pnl_pct < -5:
             reasons.append(f"장기 보유 ({hold_days}일), 손실 지속 ({pnl_pct:+.1f}%)")
             urgency += 2
+        elif pnl_pct < 0:
+            reasons.append(f"장기 보유 ({hold_days}일), 소폭 손실 ({pnl_pct:+.1f}%)")
+            urgency += 1
         elif pnl_pct < 5:
-            reasons.append(f"장기 보유 ({hold_days}일), 수익 미미")
+            reasons.append(f"장기 보유 ({hold_days}일), 수익 미미 ({pnl_pct:+.1f}%)")
             urgency += 1
 
     # ── 판정 ── (시그널 추가로 범위 확대)
