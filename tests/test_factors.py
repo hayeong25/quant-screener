@@ -280,6 +280,20 @@ class TestGrowthFactorsExtended:
         result = GrowthFactors.cagr(start, end, years=3)
         assert result.iloc[0] == pytest.approx(0.0)
 
+    def test_cagr_zero_years_returns_nan(self):
+        """years=0 → ZeroDivisionError 대신 NaN 반환."""
+        start = pd.Series([100.0, 200.0])
+        end = pd.Series([150.0, 300.0])
+        result = GrowthFactors.cagr(start, end, years=0)
+        assert result.isna().all()
+
+    def test_cagr_negative_years_returns_nan(self):
+        """years<0 → NaN 반환."""
+        start = pd.Series([100.0])
+        end = pd.Series([150.0])
+        result = GrowthFactors.cagr(start, end, years=-1)
+        assert result.isna().all()
+
 
 class TestQualityFactorsExtended:
     """퀄리티 팩터 추가 테스트."""

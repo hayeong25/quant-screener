@@ -44,8 +44,11 @@ class MomentumFactors:
 
         rs = avg_gain / avg_loss.replace(0, float("nan"))
         rsi = 100 - (100 / (1 + rs))
-        # avg_loss=0 (완벽한 상승 추세) → RSI=100
+        # avg_gain>0, avg_loss=0 (완벽한 상승 추세) → RSI=100
+        # avg_gain=0, avg_loss=0 (완전 횡보)       → RSI=50
+        both_zero = (avg_gain == 0) & (avg_loss == 0)
         rsi = rsi.fillna(100)
+        rsi = rsi.where(~both_zero, 50.0)
         return rsi
 
     @staticmethod

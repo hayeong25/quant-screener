@@ -32,6 +32,8 @@ class GrowthFactors:
             end_value: 종료 시점 값
             years: 기간 (년)
         """
+        if years <= 0:
+            return pd.Series(float("nan"), index=start_value.index)
         # 시작값이 양수인 경우만 의미 있는 CAGR 계산 가능
         safe_start = start_value.where(start_value > 0, float("nan"))
         ratio = end_value / safe_start
