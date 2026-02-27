@@ -39,6 +39,20 @@ class BacktestResult:
     trades: pd.DataFrame              # 리밸런싱 이력
     period_returns: pd.DataFrame      # 구간별 수익률 비교
 
+    @classmethod
+    def empty(cls) -> "BacktestResult":
+        """빈 백테스트 결과를 생성한다."""
+        _empty = pd.Series(dtype=float)
+        return cls(
+            portfolio_returns=_empty,
+            benchmark_returns=_empty,
+            cumulative_portfolio=_empty,
+            cumulative_benchmark=_empty,
+            metrics=PerformanceMetrics.calculate_all(_empty),
+            trades=pd.DataFrame(),
+            period_returns=pd.DataFrame(),
+        )
+
 
 class BacktestEngine:
     """팩터 기반 전략의 Walk-forward 백테스트."""
@@ -102,16 +116,7 @@ class BacktestEngine:
         signal_dates = sorted(signals.index.get_level_values(0).unique())
         if len(signal_dates) < 2:
             logger.warning("시그널 날짜 %d개 — 최소 2개 필요", len(signal_dates))
-            empty = pd.Series(dtype=float)
-            return BacktestResult(
-                portfolio_returns=empty,
-                benchmark_returns=empty,
-                cumulative_portfolio=empty,
-                cumulative_benchmark=empty,
-                metrics=PerformanceMetrics.calculate_all(empty),
-                trades=pd.DataFrame(),
-                period_returns=pd.DataFrame(),
-            )
+            return BacktestResult.empty()
 
         # 전체 기간 일별 포트폴리오 수익률 저장
         all_port_returns: list[pd.Series] = []
@@ -224,16 +229,7 @@ class BacktestEngine:
 
         # 전체 기간 결합
         if not all_port_returns:
-            empty = pd.Series(dtype=float)
-            return BacktestResult(
-                portfolio_returns=empty,
-                benchmark_returns=empty,
-                cumulative_portfolio=empty,
-                cumulative_benchmark=empty,
-                metrics=PerformanceMetrics.calculate_all(empty),
-                trades=pd.DataFrame(),
-                period_returns=pd.DataFrame(),
-            )
+            return BacktestResult.empty()
 
         portfolio_returns = pd.concat(all_port_returns)
         benchmark_returns = pd.concat(all_bench_returns).reindex(
@@ -425,16 +421,7 @@ def run_walkforward_backtest(
 
     if not all_signals:
         logger.warning("유효한 시그널 없음 — 백테스트 중단")
-        empty = pd.Series(dtype=float)
-        return BacktestResult(
-            portfolio_returns=empty,
-            benchmark_returns=empty,
-            cumulative_portfolio=empty,
-            cumulative_benchmark=empty,
-            metrics=PerformanceMetrics.calculate_all(empty),
-            trades=pd.DataFrame(),
-            period_returns=pd.DataFrame(),
-        )
+        return BacktestResult.empty()
 
     signals = pd.concat(all_signals)
 
