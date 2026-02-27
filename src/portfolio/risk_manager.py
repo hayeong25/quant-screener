@@ -97,10 +97,12 @@ def analyze_portfolio_risk(
     returns = prices[tickers].pct_change(fill_method=None).dropna()
     if len(returns) >= 30:
         corr_matrix = returns.corr()
-        # 대각선 제외 평균
+        # 대각선 제외 평균 (NaN 무시 — 분산=0 종목은 NaN 상관계수 발생)
         mask = np.ones_like(corr_matrix, dtype=bool)
         np.fill_diagonal(mask, False)
-        correlation_avg = float(corr_matrix.values[mask].mean())
+        _off_diag = corr_matrix.values[mask]
+        _finite = _off_diag[np.isfinite(_off_diag)]
+        correlation_avg = float(_finite.mean()) if len(_finite) > 0 else 0.0
     else:
         correlation_avg = 0.0
 

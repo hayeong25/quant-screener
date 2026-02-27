@@ -445,6 +445,25 @@ class TestHHIDiversification:
         assert result.diversification_score == 0.0
 
 
+class TestRiskManagerNaNCorrelation:
+    """상관계수 NaN 방어 테스트."""
+
+    def test_constant_price_stock_nan_correlation(self):
+        """가격이 고정된 종목 포함 시 상관계수가 NaN이 아닌 0.0이어야 한다."""
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        prices = pd.DataFrame({
+            "CONST": [100.0] * 60,  # 가격 고정 → 분산=0 → corr=NaN
+            "NORMAL": 100 * np.cumprod(1 + np.random.normal(0.001, 0.02, 60)),
+        }, index=dates)
+        weights = pd.Series([0.5, 0.5], index=["CONST", "NORMAL"])
+        report = analyze_portfolio_risk(weights, prices)
+        # 수정 전: correlation_avg = NaN (np.mean of array with NaN)
+        # 수정 후: nanmean 사용 + NaN fallback → 0.0
+        assert not np.isnan(report.correlation_avg), (
+            f"correlation_avg should not be NaN, got {report.correlation_avg}"
+        )
+
+
 class TestTurnoverEdgeCases:
     """BacktestEngine._calc_turnover 추가 엣지 케이스."""
 

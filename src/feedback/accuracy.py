@@ -112,10 +112,15 @@ def evaluate_accuracy(
             logger.debug("날짜 파싱 실패 (ticker=%s, date=%s): %s", ticker, rec_date_str, e)
             continue
 
-        # 시간대 정규화 — tz-aware 인덱스와 naive Timestamp 비교 방어
-        _tz = ticker_prices.index.tz or (spy_valid.index.tz if not spy_valid.empty else None)
-        if _tz is not None and rec_dt.tz is None:
-            rec_dt = rec_dt.tz_localize(_tz)
+        # 시간대 정규화 — 모든 인덱스를 tz-naive로 통일 (혼합 tz 비교 방어)
+        if ticker_prices.index.tz is not None:
+            ticker_prices = ticker_prices.copy()
+            ticker_prices.index = ticker_prices.index.tz_localize(None)
+        if spy_valid.index.tz is not None:
+            spy_valid = spy_valid.copy()
+            spy_valid.index = spy_valid.index.tz_localize(None)
+        if rec_dt.tz is not None:
+            rec_dt = rec_dt.tz_localize(None)
 
         # 추천일에 가장 가까운 거래일 찾기
         valid_dates = ticker_prices.index[ticker_prices.index <= rec_dt]

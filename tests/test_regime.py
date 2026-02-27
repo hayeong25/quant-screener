@@ -98,6 +98,32 @@ class TestDetectRegime:
             )
 
 
+class TestRegimeMultiColumnDataFrame:
+    """다중 컬럼 DataFrame 입력 방어 테스트."""
+
+    def test_multi_column_dataframe_does_not_crash(self):
+        """squeeze() 대신 iloc[:,0]으로 다중 컬럼 DataFrame을 Series로 변환."""
+        np.random.seed(42)
+        df = pd.DataFrame(
+            {
+                "Close": np.cumsum(np.random.normal(0.3, 0.3, 100)) + 100,
+                "Volume": np.random.randint(100, 1000, 100),
+            },
+            index=pd.bdate_range("2024-01-01", periods=100),
+        )
+        # 이전 코드(squeeze)에서는 multi-column DataFrame이 그대로 통과하여
+        # float(benchmark_prices.iloc[-1]) 에서 TypeError 발생
+        result = detect_regime(df)
+        assert result.regime in ["bull", "bear", "sideways"]
+
+    def test_empty_dataframe_returns_sideways(self):
+        """빈 DataFrame 입력 시 데이터 부족으로 sideways 반환."""
+        df = pd.DataFrame({"Close": []})
+        result = detect_regime(df)
+        assert result.regime == "sideways"
+        assert result.confidence == 0.0
+
+
 class TestETFScoring:
     """ETF 스코어링 모듈 테스트."""
 

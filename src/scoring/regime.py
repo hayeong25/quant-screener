@@ -71,11 +71,11 @@ def detect_regime(
     signals: dict[str, str] = {}
     bull_score = 0  # 양수=상승, 음수=하락
 
-    # DataFrame → Series 변환 (단일 컬럼 DataFrame 입력 방어)
+    # DataFrame → Series 변환 (단일/다중 컬럼 DataFrame 입력 방어)
     if hasattr(benchmark_prices, "columns"):
-        benchmark_prices = benchmark_prices.squeeze()
+        benchmark_prices = benchmark_prices.iloc[:, 0] if len(benchmark_prices.columns) > 0 else pd.Series(dtype=float)
     if vix_prices is not None and hasattr(vix_prices, "columns"):
-        vix_prices = vix_prices.squeeze()
+        vix_prices = vix_prices.iloc[:, 0] if len(vix_prices.columns) > 0 else pd.Series(dtype=float)
 
     if len(benchmark_prices) < 50:
         return MarketRegime(
