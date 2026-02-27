@@ -29,10 +29,13 @@ def _make_accuracy_csv(
     path: Path,
     n_rows: int = 80,
     horizon: int = 7,
-    start_date: str = "2024-01-01",
+    start_date: str | None = None,
     n_dates: int = 10,
 ) -> None:
     """테스트용 accuracy_report CSV를 생성한다."""
+    # 기본: 최근 날짜 사용 (ROLLING_WINDOW_DAYS 안에 들어오도록)
+    if start_date is None:
+        start_date = (pd.Timestamp.now() - pd.Timedelta(days=60)).strftime("%Y-%m-%d")
     dates = pd.bdate_range(start_date, periods=n_dates)
     rows = []
     for i in range(n_rows):
@@ -103,7 +106,7 @@ class TestCooldownEnforcement:
 
         # accuracy CSV (충분한 데이터)
         _make_accuracy_csv(feedback_dir / "accuracy_report_US.csv",
-                           n_rows=80, n_dates=10)
+                           n_rows=200, n_dates=15)
 
         # 오늘 날짜로 기존 weights 파일 생성 (쿨다운 트리거)
         today = datetime.now().strftime("%Y-%m-%d")
@@ -132,7 +135,7 @@ class TestCooldownEnforcement:
         _make_factors_yaml(config_dir)
 
         _make_accuracy_csv(feedback_dir / "accuracy_report_US.csv",
-                           n_rows=80, n_dates=10)
+                           n_rows=200, n_dates=15)
 
         # 8일 전 날짜로 기존 weights 생성
         old_date = (datetime.now() - timedelta(days=8)).strftime("%Y-%m-%d")
@@ -230,7 +233,7 @@ class TestInsufficientTrainingData:
 
         maybe_optimize_weights(output_dir, str(config_dir), market="US")
 
-        # date_range=1 < MIN_HISTORY_DAYS=3 → 건너뛰어야 함
+        # date_range=1 < MIN_HISTORY_DAYS=14 또는 unique_dates=2 < MIN_UNIQUE_DATES=5 → 건너뛰어야 함
         assert not (feedback_dir / "weight_adjustments_US.json").exists()
 
 
@@ -247,18 +250,16 @@ class TestValidationInsufficient:
         _make_factors_yaml(config_dir)
 
         # train은 충분하나 validate가 부족하도록 데이터 구성
-        # 15건, n_dates=3 → TRAIN_RATIO=0.7 → train=10, validate=5
-        # 하지만 windowed 10건 미만이 될 수 있음
-        # 대신 20건/2날짜로 만들되, 날짜 간격을 넓게
+        # 최근 날짜 사용 (ROLLING_WINDOW_DAYS 안에 들어오도록)
         acc_path = feedback_dir / "accuracy_report_US.csv"
         rows = []
-        # 2024-01-01에만 18건, 2024-02-01에 2건 → validate 2건 < 5
-        base_dt1 = pd.Timestamp("2024-01-01")
-        base_dt2 = pd.Timestamp("2024-02-01")
+        # 대부분 첫 날짜에, 소수만 두 번째 날짜에 → validate 부족
+        base_dt1 = pd.Timestamp.now() - pd.Timedelta(days=30)
+        base_dt2 = pd.Timestamp.now() - pd.Timedelta(days=5)
         for i in range(18):
             rows.append({
                 "rec_date": base_dt1.strftime("%Y%m%d"),
-                "eval_date": "2024-01-15",
+                "eval_date": (base_dt1 + pd.Timedelta(days=14)).strftime("%Y-%m-%d"),
                 "ticker": f"TICK{i}",
                 "source": "top30",
                 "horizon_days": 7,
@@ -281,7 +282,7 @@ class TestValidationInsufficient:
         for i in range(2):
             rows.append({
                 "rec_date": base_dt2.strftime("%Y%m%d"),
-                "eval_date": "2024-02-15",
+                "eval_date": (base_dt2 + pd.Timedelta(days=14)).strftime("%Y-%m-%d"),
                 "ticker": f"TICK{i + 18}",
                 "source": "top30",
                 "horizon_days": 7,
@@ -329,7 +330,7 @@ class TestSuccessfulOptimization:
 
         # 충분한 데이터 (80건, 10날짜)
         _make_accuracy_csv(feedback_dir / "accuracy_report_US.csv",
-                           n_rows=80, n_dates=10)
+                           n_rows=200, n_dates=15)
 
         maybe_optimize_weights(output_dir, str(config_dir), market="US")
 
@@ -361,7 +362,7 @@ class TestSuccessfulOptimization:
         _make_factors_yaml(config_dir)
 
         _make_accuracy_csv(feedback_dir / "accuracy_report_US.csv",
-                           n_rows=80, n_dates=10)
+                           n_rows=200, n_dates=15)
 
         maybe_optimize_weights(output_dir, str(config_dir), market="US")
 
@@ -393,7 +394,7 @@ class TestCorruptedWeightsRecovery:
         _make_factors_yaml(config_dir)
 
         _make_accuracy_csv(feedback_dir / "accuracy_report_US.csv",
-                           n_rows=80, n_dates=10)
+                           n_rows=200, n_dates=15)
 
         # 손상된 weights JSON
         weights_path = feedback_dir / "weight_adjustments_US.json"
@@ -418,7 +419,7 @@ class TestCorruptedWeightsRecovery:
         _make_factors_yaml(config_dir)
 
         _make_accuracy_csv(feedback_dir / "accuracy_report_US.csv",
-                           n_rows=80, n_dates=10)
+                           n_rows=200, n_dates=15)
 
         weights_path = feedback_dir / "weight_adjustments_US.json"
         # UTF-8로 읽을 수 있지만 JSON이 아닌 내용 (UnicodeDecodeError 방지)
@@ -541,7 +542,7 @@ class TestHistoryTrimming:
         _atomic_json_write(weights_path, data)
 
         _make_accuracy_csv(feedback_dir / "accuracy_report_US.csv",
-                           n_rows=80, n_dates=10)
+                           n_rows=200, n_dates=15)
 
         maybe_optimize_weights(output_dir, str(config_dir), market="US")
 

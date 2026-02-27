@@ -523,6 +523,26 @@ def comprehensive_scoring(
         factor_w = factor_w / _blend_sum * 0.80
         trend_w = trend_w / _blend_sum * 0.80
 
+    # 시장 레짐에 따라 팩터 카테고리 가중치 동적 조정
+    _regime = kwargs.get("regime")
+    if _regime is not None:
+        adj = _regime.adjustments
+        _mom_boost = adj.get("momentum_boost", 1.0)
+        _risk_mult = adj.get("risk_weight", 1.0)
+        if abs(_mom_boost - 1.0) > 1e-10 or abs(_risk_mult - 1.0) > 1e-10:
+            for cat in registry.categories:
+                if cat.name == "momentum":
+                    cat.weight *= _mom_boost
+                elif cat.name == "risk":
+                    cat.weight *= _risk_mult
+            # 카테고리 가중치 합계 재정규화 (1.0으로)
+            _cat_total = sum(c.weight for c in registry.categories)
+            if _cat_total > 0:
+                for cat in registry.categories:
+                    cat.weight /= _cat_total
+            logger.info("레짐 가중치 조정: momentum×%.1f, risk×%.1f (%s)",
+                        _mom_boost, _risk_mult, _regime.label)
+
     scorer = CompositeScorer(registry)
     scoring_names = registry.all_factor_names()
     scoring_cols = [c for c in scoring_names if c in factors.columns]
@@ -629,8 +649,7 @@ def comprehensive_scoring(
 
     save_cols = score_cols + ["composite_score", "rank"]
 
-    # 시장 레짐 반영
-    _regime = kwargs.get("regime")
+    # 시장 레짐 반영 (TOP N 축소 — _regime은 위에서 추출됨)
     if _regime is not None:
         adj = _regime.adjustments
         # 하락장: TOP N 축소, 현금 비중 확보
@@ -660,6 +679,15 @@ def comprehensive_scoring(
         portfolio, max_position=_max_pos,
         max_sector_weight=_max_sec, sector_map=_sec_map,
     )
+
+    # 레짐 기반 현금 비중 적용: 하락장에서는 전체 비중을 축소하여 현금 확보
+    if _regime is not None:
+        _cash_ratio = adj.get("cash_ratio", 0.0)
+        if _cash_ratio > 0:
+            _invest_ratio = 1.0 - _cash_ratio
+            portfolio["weight"] = portfolio["weight"] * _invest_ratio
+            logger.info("레짐 현금 비중: %.0f%% 현금 확보 (투자 비중 %.0f%%)",
+                        _cash_ratio * 100, _invest_ratio * 100)
 
     logger.info("종합 스코어링 완료: TOP %d 선별 (필터 통과 %d종목 중)", len(top), len(filtered))
     return result[save_cols], portfolio

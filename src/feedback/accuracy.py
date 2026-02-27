@@ -163,11 +163,17 @@ def evaluate_accuracy(
 
             price_at_eval = float(ticker_prices.loc[eval_trade_date])
 
-            # SPY 평가일 가격
-            spy_eval_dates = spy_valid.index[spy_valid.index >= eval_dt]
+            # SPY 평가일 가격 — 종목과 동일한 거래일 기준 (기간 불일치 방지)
+            # 종목의 실제 평가 거래일(eval_trade_date)에 가장 가까운 벤치마크 거래일 사용
+            spy_eval_dates = spy_valid.index[spy_valid.index <= eval_trade_date]
             if spy_eval_dates.empty:
-                continue
-            spy_at_eval = float(spy_valid.loc[spy_eval_dates[0]])
+                # fallback: eval_trade_date 이후 가장 가까운 거래일
+                spy_eval_dates = spy_valid.index[spy_valid.index >= eval_trade_date]
+                if spy_eval_dates.empty:
+                    continue
+                spy_at_eval = float(spy_valid.loc[spy_eval_dates[0]])
+            else:
+                spy_at_eval = float(spy_valid.loc[spy_eval_dates[-1]])
 
             return_pct = (price_at_eval - price_at_rec) / price_at_rec * 100
             # 거래 비용 차감 (매수+매도 왕복)

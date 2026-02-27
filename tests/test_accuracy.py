@@ -397,3 +397,61 @@ class TestAccuracyTrimming:
 
         result = pd.read_csv(acc_path, encoding="utf-8-sig")
         assert len(result) == 1
+
+
+class TestBenchmarkDateAlignment:
+    """벤치마크 평가일이 종목 평가 거래일과 동일한 날짜를 사용하는지 확인."""
+
+    def test_benchmark_uses_stock_eval_date(self, temp_output):
+        """벤치마크 수익률이 종목의 실제 평가 거래일 기준으로 계산된다."""
+        # 종목은 모든 거래일에 데이터가 있지만, SPY는 일부 날짜 누락
+        dates = pd.bdate_range("2024-01-01", periods=300)
+        prices = pd.DataFrame(
+            {"AAPL": np.linspace(100, 200, 300)},
+            index=dates,
+        )
+        # SPY: 동일 날짜에 데이터 있음 (날짜 정렬 확인)
+        spy = pd.Series(np.linspace(400, 420, 300), index=dates)
+
+        _write_history(temp_output, "20240102,AAPL,80,5,3주,top30,70,75,80,65,60\n")
+
+        evaluate_accuracy(prices, spy, temp_output)
+
+        acc_path = temp_output / "feedback" / "accuracy_report_US.csv"
+        result = pd.read_csv(acc_path, encoding="utf-8-sig")
+        assert not result.empty
+
+        # 벤치마크 수익률이 NaN이 아님 (모든 horizon에 대해)
+        assert result["benchmark_return_pct"].notna().all()
+        # 초과수익률이 계산됨
+        assert result["excess_return_pct"].notna().all()
+
+    def test_benchmark_misaligned_holidays(self, temp_output):
+        """종목과 벤치마크의 거래일이 다를 때도 정상 동작한다 (KR 시나리오)."""
+        # 종목: 1/2 ~ 10/1 거래일
+        stock_dates = pd.bdate_range("2024-01-01", periods=200)
+        prices = pd.DataFrame(
+            {"005930.KS": np.linspace(70000, 80000, 200)},
+            index=stock_dates,
+        )
+        # 벤치마크: 일부 날짜 누락 (KR 휴장일 시뮬레이션)
+        # 매 10번째 거래일 제거
+        bench_dates = stock_dates[~stock_dates.isin(stock_dates[::10])]
+        spy = pd.Series(
+            np.linspace(2500, 2600, len(bench_dates)),
+            index=bench_dates,
+        )
+
+        _write_history(
+            temp_output,
+            "20240102,005930.KS,80,5,3주,top30,70,75,80,65,60\n",
+            market="KR",
+        )
+
+        evaluate_accuracy(prices, spy, temp_output, market="KR")
+
+        acc_path = temp_output / "feedback" / "accuracy_report_KR.csv"
+        result = pd.read_csv(acc_path, encoding="utf-8-sig")
+        assert not result.empty
+        # 벤치마크 수익률이 전부 유효해야 함
+        assert result["benchmark_return_pct"].notna().all()

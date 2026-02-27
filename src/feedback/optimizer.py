@@ -17,14 +17,14 @@ logger = logging.getLogger(__name__)
 
 
 # 최적화 상수
-MIN_HISTORY_DAYS = 3        # 최소 이력 일수 (단기 horizon 지원)
-MIN_UNIQUE_DATES = 2        # 최소 고유 추천 날짜 수 (초기 데이터 허용)
+MIN_HISTORY_DAYS = 14       # 최소 이력 일수 (2주: 통계적 안정성 확보)
+MIN_UNIQUE_DATES = 5        # 최소 고유 추천 날짜 수 (1주치: 과적합 방지)
 OPTIMIZE_INTERVAL_DAYS = 7  # 최적화 간격
-ROLLING_WINDOW_DAYS = 60    # 롤링 윈도우
+ROLLING_WINDOW_DAYS = 90    # 롤링 윈도우 (60→90: 시장 사이클 1.5배 커버)
 LAMBDA_REG = 0.5            # 정규화 강도
 MAX_WEIGHT_CHANGE = 0.05    # 단일 가중치 최대 변동
 TRAIN_RATIO = 0.7           # train/validate 분할
-MIN_IMPROVEMENT = 0.1       # 최소 개선 (%)
+MIN_IMPROVEMENT = 0.5       # 최소 개선 (%) — 0.1→0.5: 노이즈 기반 최적화 방지
 TOP_N = 30                  # TOP N 선택
 
 CATEGORY_NAMES = ["risk", "quality", "value", "momentum", "growth"]

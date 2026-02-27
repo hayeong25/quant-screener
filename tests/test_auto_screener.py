@@ -316,3 +316,111 @@ class TestStaleDataCheck:
         with caplog.at_level(logging.WARNING):
             _check_stale_data(tmp_path, "US")
         assert "신선도 경고" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Tests: Regime factor weight adjustment
+# ---------------------------------------------------------------------------
+
+class TestRegimeWeightAdjustment:
+    """시장 레짐에 따른 팩터 카테고리 가중치 동적 조정 테스트."""
+
+    def test_bear_regime_boosts_risk_reduces_momentum(self):
+        """하락장에서 리스크 가중치 증가, 모멘텀 가중치 감소."""
+        from scripts.auto_screener import comprehensive_scoring
+        from src.scoring.regime import MarketRegime, REGIME_ADJUSTMENTS
+
+        # 최소한의 factor/trend 데이터 생성
+        np.random.seed(42)
+        tickers = [f"TICK{i}" for i in range(50)]
+        factors = pd.DataFrame({
+            "pe_ratio": np.random.uniform(10, 30, 50),
+            "pb_ratio": np.random.uniform(1, 5, 50),
+            "roe": np.random.uniform(5, 25, 50),
+            "beta": np.random.uniform(0.5, 1.5, 50),
+            "volatility_annual": np.random.uniform(0.15, 0.35, 50),
+            "max_drawdown": np.random.uniform(-0.4, -0.05, 50),
+            "downside_volatility": np.random.uniform(0.1, 0.3, 50),
+            "rsi_14": np.random.uniform(30, 70, 50),
+            "price_momentum_12_1": np.random.uniform(-10, 30, 50),
+            "sector": ["Technology"] * 25 + ["Healthcare"] * 25,
+        }, index=tickers)
+
+        trend = pd.DataFrame({
+            "r_squared": np.random.uniform(0.3, 0.9, 50),
+            "trend_return": np.random.uniform(-5, 20, 50),
+            "smoothness": np.random.uniform(2, 30, 50),
+            "pos_months": np.random.randint(3, 10, 50),
+            "above_ma200": [True] * 30 + [False] * 20,
+            "golden_cross": [True] * 25 + [False] * 25,
+        }, index=tickers)
+
+        config_dir = str(Path(__file__).resolve().parent.parent / "config")
+
+        # 하락장 레짐 생성
+        bear = MarketRegime(
+            regime="bear", label="하락장", confidence=0.8,
+            signals={}, adjustments=REGIME_ADJUSTMENTS["bear"],
+        )
+
+        # 하락장 레짐으로 스코어링
+        result_bear, portfolio_bear = comprehensive_scoring(
+            factors, trend, {"Technology": 1.0, "Healthcare": 1.0},
+            config_dir, top_n=15, market="US", regime=bear,
+        )
+
+        # 결과가 비어있지 않아야 함
+        assert not result_bear.empty
+        assert not portfolio_bear.empty
+
+        # 하락장에서 TOP N 축소 (0.5×15=7~8)
+        assert len(result_bear) <= 10
+
+        # 하락장 현금 비중 적용: 총 비중 < 1.0 (cash_ratio=0.3 → 투자 70%)
+        total_weight = portfolio_bear["weight"].sum()
+        assert total_weight < 0.75  # 약 0.7
+
+    def test_bull_regime_no_cash_reserve(self):
+        """상승장에서는 현금 비중 없이 전체 투자."""
+        from scripts.auto_screener import comprehensive_scoring
+        from src.scoring.regime import MarketRegime, REGIME_ADJUSTMENTS
+
+        np.random.seed(42)
+        tickers = [f"TICK{i}" for i in range(50)]
+        factors = pd.DataFrame({
+            "pe_ratio": np.random.uniform(10, 30, 50),
+            "pb_ratio": np.random.uniform(1, 5, 50),
+            "roe": np.random.uniform(5, 25, 50),
+            "beta": np.random.uniform(0.5, 1.5, 50),
+            "volatility_annual": np.random.uniform(0.15, 0.35, 50),
+            "max_drawdown": np.random.uniform(-0.4, -0.05, 50),
+            "downside_volatility": np.random.uniform(0.1, 0.3, 50),
+            "rsi_14": np.random.uniform(30, 70, 50),
+            "price_momentum_12_1": np.random.uniform(-10, 30, 50),
+            "sector": ["Technology"] * 25 + ["Healthcare"] * 25,
+        }, index=tickers)
+
+        trend = pd.DataFrame({
+            "r_squared": np.random.uniform(0.3, 0.9, 50),
+            "trend_return": np.random.uniform(-5, 20, 50),
+            "smoothness": np.random.uniform(2, 30, 50),
+            "pos_months": np.random.randint(3, 10, 50),
+            "above_ma200": [True] * 30 + [False] * 20,
+            "golden_cross": [True] * 25 + [False] * 25,
+        }, index=tickers)
+
+        config_dir = str(Path(__file__).resolve().parent.parent / "config")
+
+        bull = MarketRegime(
+            regime="bull", label="상승장", confidence=0.8,
+            signals={}, adjustments=REGIME_ADJUSTMENTS["bull"],
+        )
+
+        _, portfolio_bull = comprehensive_scoring(
+            factors, trend, {"Technology": 1.0, "Healthcare": 1.0},
+            config_dir, top_n=15, market="US", regime=bull,
+        )
+
+        # 상승장: 현금 비중 0% → 총 비중 ~1.0
+        total_weight = portfolio_bull["weight"].sum()
+        assert total_weight == pytest.approx(1.0, abs=0.01)
