@@ -437,7 +437,8 @@ def send_screening_alert(market: str = "US") -> bool:
             prices = yf.download(candidates, period="3mo", auto_adjust=True, progress=False)["Close"]
             if isinstance(prices, pd.Series):
                 prices = prices.to_frame(name=candidates[0])
-        except Exception:
+        except Exception as e:
+            logger.warning("Top 30 candidate 가격 수집 실패: %s", e)
             prices = pd.DataFrame()
 
     # '높음 이상' + '지금 매수/매수 괜찮음' 필터 → 점수 높은 순 최대 10개
