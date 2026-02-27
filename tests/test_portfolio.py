@@ -7,6 +7,7 @@ import pytest
 from src.portfolio.constructor import PortfolioConstructor
 from src.portfolio.risk_manager import analyze_portfolio_risk, RiskReport
 from src.portfolio.rebalancer import Rebalancer, RebalanceOrder
+from src.backtest.engine import BacktestEngine
 
 
 @pytest.fixture
@@ -400,3 +401,64 @@ class TestConvictionWeight:
         result = pc5.conviction_weight(scored, prices=prices)
         # 가격 이력 부족 → score_weight fallback → 합계 1.0
         assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+
+
+class TestHHIDiversification:
+    """HHI 기반 분산투자 점수 테스트."""
+
+    def test_equal_weight_high_diversification(self):
+        """동일 비중 → 높은 분산투자 점수."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        prices = pd.DataFrame({
+            f"T{i}": 100 * np.cumprod(1 + np.random.normal(0.001, 0.02, 60))
+            for i in range(10)
+        }, index=dates)
+        weights = pd.Series([0.1] * 10, index=[f"T{i}" for i in range(10)])
+        result = analyze_portfolio_risk(weights, prices)
+        # HHI = 10 × 0.1² = 0.10 → score = 90
+        assert result.diversification_score == pytest.approx(90.0, abs=1)
+
+    def test_concentrated_low_diversification(self):
+        """집중 비중 → 낮은 분산투자 점수."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        prices = pd.DataFrame({
+            "A": 100 * np.cumprod(1 + np.random.normal(0.001, 0.02, 60)),
+            "B": 100 * np.cumprod(1 + np.random.normal(0.001, 0.02, 60)),
+        }, index=dates)
+        weights = pd.Series([0.9, 0.1], index=["A", "B"])
+        result = analyze_portfolio_risk(weights, prices)
+        # HHI = 0.81 + 0.01 = 0.82 → score = 18
+        assert result.diversification_score < 25
+
+    def test_single_stock_minimum_diversification(self):
+        """단일 종목 → 최소 분산투자."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        prices = pd.DataFrame({
+            "A": 100 * np.cumprod(1 + np.random.normal(0.001, 0.02, 60)),
+        }, index=dates)
+        weights = pd.Series([1.0], index=["A"])
+        result = analyze_portfolio_risk(weights, prices)
+        # HHI = 1.0 → score = 0
+        assert result.diversification_score == 0.0
+
+
+class TestTurnoverEdgeCases:
+    """BacktestEngine._calc_turnover 추가 엣지 케이스."""
+
+    def test_empty_to_full(self):
+        """빈 포트폴리오 → 전체 매수."""
+        turnover = BacktestEngine._calc_turnover({}, {"A": 0.5, "B": 0.5})
+        assert turnover == pytest.approx(0.5)  # sum(new) / 2
+
+    def test_full_to_empty(self):
+        """전체 매도."""
+        turnover = BacktestEngine._calc_turnover({"A": 0.5, "B": 0.5}, {})
+        assert turnover == pytest.approx(0.5)  # sum(old) / 2
+
+    def test_both_empty(self):
+        """둘 다 비어있으면 turnover = 0."""
+        turnover = BacktestEngine._calc_turnover({}, {})
+        assert turnover == pytest.approx(0.0)
