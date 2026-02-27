@@ -121,6 +121,11 @@ def fetch_prices(tickers: list[str], period: str = "2y") -> tuple[pd.DataFrame, 
     data = yf.download(tickers, period=period, auto_adjust=True, progress=False)
     close = data["Close"]
     volume = data["Volume"]
+    # 단일 ticker → Series 반환 시 DataFrame으로 변환
+    if isinstance(close, pd.Series):
+        close = close.to_frame(name=tickers[0])
+    if isinstance(volume, pd.Series):
+        volume = volume.to_frame(name=tickers[0])
     logger.info("가격 데이터: %d일 × %d종목", *close.shape)
     return close, volume
 
@@ -767,11 +772,13 @@ def print_results(
     print("\n[ 상위 30 종목 순위 ]")
     print("-" * 80)
 
-    # 깔끔한 테이블 출력
-    pd.set_option("display.max_columns", 20)
-    pd.set_option("display.width", 120)
-    pd.set_option("display.float_format", lambda x: f"{x:.2f}")
-    print(top.to_string())
+    # 깔끔한 테이블 출력 (컨텍스트매니저로 전역 설정 오염 방지)
+    with pd.option_context(
+        "display.max_columns", 20,
+        "display.width", 120,
+        "display.float_format", "{:.2f}".format,
+    ):
+        print(top.to_string())
 
     # 포트폴리오 구성
     print("\n\n[ 포트폴리오 구성 (동일 비중) ]")

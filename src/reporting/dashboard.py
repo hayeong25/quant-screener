@@ -198,7 +198,7 @@ def load_holding_fundamentals(tickers: tuple[str, ...]) -> dict[str, dict]:
     result: dict[str, dict] = {}
     for tk in tickers:
         try:
-            result[tk] = yf.Ticker(tk).info
+            result[tk] = yf.Ticker(tk).info or {}
         except Exception:
             result[tk] = {}
     return result
@@ -277,7 +277,7 @@ def load_dividend_etfs() -> pd.DataFrame:
             continue
 
         try:
-            info = yf.Ticker(tk).info
+            info = yf.Ticker(tk).info or {}
         except Exception as e:
             logger.debug("US ETF %s info 조회 실패: %s", tk, e)
             continue

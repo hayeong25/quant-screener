@@ -242,7 +242,7 @@ def analyze_market_sentiment() -> dict[str, float]:
     return sector_scores
 
 
-def _update_dynamic_benchmarks(factor_df: pd.DataFrame, fundamentals: pd.DataFrame, output_dir: Path, market: str = "US") -> None:
+def _update_dynamic_benchmarks(factor_df: pd.DataFrame, output_dir: Path, market: str = "US") -> None:
     """유니버스 중앙값으로 동적 벤치마크를 갱신한다. market별 데이터를 병합 저장."""
     if "sector" not in factor_df.columns:
         return
@@ -480,9 +480,10 @@ def analyze_trend_quality(prices: pd.DataFrame) -> pd.DataFrame:
         trend_return = (slope * 252 / y_c[0]) * 100 if abs(y_c[0]) > 1e-10 else 0.0
 
         daily_ret = ts_1y.pct_change(fill_method=None).dropna()
-        if len(daily_ret) < 10 or abs(daily_ret.mean()) < 1e-10:
+        if len(daily_ret) < 10:
             continue
-        smoothness = min(daily_ret.std() / abs(daily_ret.mean()), 200.0)
+        _mean_abs = abs(daily_ret.mean())
+        smoothness = min(daily_ret.std() / _mean_abs, 200.0) if _mean_abs > 1e-10 else 200.0
 
         monthly = ts_1y.resample("ME").last().pct_change(fill_method=None).dropna()
         pos_months = int((monthly > 0).sum())
@@ -921,7 +922,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
 
     # 7-1) 동적 벤치마크 갱신 (유니버스 중앙값 → benchmarks_dynamic.json)
     try:
-        _update_dynamic_benchmarks(factor_df, fundamentals, output_dir=PROJECT_ROOT / "output", market=market)
+        _update_dynamic_benchmarks(factor_df, output_dir=PROJECT_ROOT / "output", market=market)
     except Exception as e:
         logger.warning("동적 벤치마크 갱신 오류 (무시): %s", e)
 

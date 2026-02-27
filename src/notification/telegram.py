@@ -171,7 +171,7 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
         return []
 
     results = []
-    for tk in tickers:
+    for idx, tk in enumerate(tickers):
         if tk not in prices.columns:
             continue
         ts = prices[tk].dropna()
@@ -180,7 +180,7 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
 
         # 배당수익률 + 변동성 기반 간이 점수로 정렬
         try:
-            info = yf.Ticker(tk).info
+            info = yf.Ticker(tk).info or {}
         except Exception as e:
             logger.debug("ETF %s info 조회 실패: %s", tk, e)
             continue
@@ -196,6 +196,10 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
 
         timing = _buy_timing_label(ts)
         results.append((etf_list[tk], tk, timing, etf_score))
+
+        # rate limit 방어: 5건마다 0.5초 대기
+        if (idx + 1) % 5 == 0:
+            time.sleep(0.5)
 
     results.sort(key=lambda x: x[3], reverse=True)
     return [(name, tk, timing) for name, tk, timing, _ in results]
@@ -341,7 +345,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
 
         # 추가 매수 평가
         try:
-            fund_info = yf.Ticker(tk).info
+            fund_info = yf.Ticker(tk).info or {}
         except Exception as e:
             logger.debug("보유종목 %s 펀더멘탈 조회 실패: %s", tk, e)
             fund_info = {}
