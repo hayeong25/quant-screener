@@ -20,7 +20,7 @@ class MomentumFactors:
         Returns:
             모멘텀 수익률 (%)
         """
-        past_price = close.shift(lookback)
+        past_price = close.shift(lookback).replace(0, float("nan"))
         recent_price = close.shift(skip)
         return (recent_price / past_price - 1) * 100
 

@@ -319,3 +319,23 @@ class TestQualityFactorsExtended:
         )
         assert result.iloc[0] == 9  # 정상 종목
         assert isinstance(result.iloc[1], (int, np.integer))  # NaN 종목도 크래시 없음
+
+
+class TestMomentumZeroPrice:
+    """가격 0인 경우 모멘텀 inf 방지."""
+
+    def test_zero_past_price_returns_nan(self):
+        """과거 가격이 0이면 inf 대신 NaN 반환."""
+        close = pd.Series([0.0] * 252 + [100.0] * 22, dtype=float)
+        mom = MomentumFactors.price_momentum(close, lookback=252, skip=21)
+        # past_price=0 → replace(0,nan) → NaN, not inf
+        valid = mom.dropna()
+        assert not np.isinf(valid).any(), "Momentum should not contain inf"
+
+    def test_zero_sprinkled_no_inf(self):
+        """중간에 0 가격이 섞여도 inf 발생 안 함."""
+        prices = list(range(1, 300))
+        prices[50] = 0  # 하나의 0 가격
+        close = pd.Series(prices, dtype=float)
+        mom = MomentumFactors.price_momentum(close, lookback=252, skip=21)
+        assert not np.isinf(mom).any()

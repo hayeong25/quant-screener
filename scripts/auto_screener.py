@@ -1034,8 +1034,8 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
             try:
                 from src.notification.telegram import send_error_alert
                 send_error_alert(market, str(e))
-            except Exception:
-                pass
+            except Exception as te:
+                logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
 
         # 실행 시간을 감안하여 남은 시간만 sleep (드리프트 방지)
         _elapsed = time.time() - _loop_start
@@ -1082,8 +1082,8 @@ def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
                 try:
                     from src.notification.telegram import send_error_alert
                     send_error_alert("KR", str(e))
-                except Exception:
-                    pass
+                except Exception as te:
+                    logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
             _remaining = 3600 - (time.time() - _start)
             if _remaining > 0:
                 logger.info("다음 실행: %.0f초 후", _remaining)
@@ -1130,8 +1130,8 @@ def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
                 try:
                     from src.notification.telegram import send_error_alert
                     send_error_alert("US", str(e))
-                except Exception:
-                    pass
+                except Exception as te:
+                    logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
             _remaining = 3600 - (time.time() - _start)
             if _remaining > 0:
                 logger.info("다음 실행: %.0f초 후", _remaining)
