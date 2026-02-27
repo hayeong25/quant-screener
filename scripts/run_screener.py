@@ -893,8 +893,8 @@ def main() -> None:
     # ── 7. 포트폴리오 구성 ──
     constructor = PortfolioConstructor(f"{config_dir}/universe.yaml")
     portfolio = constructor.equal_weight(scored_df)
-    # max_position은 PortfolioConstructor가 universe.yaml에서 로드
-    portfolio = constructor.apply_constraints(portfolio)
+    _sec_map = factor_df["sector"] if "sector" in factor_df.columns else None
+    portfolio = constructor.apply_constraints(portfolio, sector_map=_sec_map)
 
     # ── 8. 결과 출력 ──
     elapsed = time.time() - start_time
