@@ -486,10 +486,13 @@ st.markdown("""
 
 # 시장별 자동 새로고침 (해당 거래소 운영 시간에만)
 def _is_market_open(calendar_name: str) -> bool:
-    import exchange_calendars as ecals
-    cal = ecals.get_calendar(calendar_name)
-    now_utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-    return cal.is_open_on_minute(now_utc)
+    try:
+        import exchange_calendars as ecals
+        cal = ecals.get_calendar(calendar_name)
+        now_utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+        return cal.is_open_on_minute(now_utc)
+    except Exception:
+        return False
 
 # =========================================================================
 # Overview (단일 페이지)
@@ -982,8 +985,11 @@ if _accuracy_path.exists():
     else:
         st.info("적중률 데이터 축적 중...")
 elif _history_path.exists():
-    _hist_df = pd.read_csv(_history_path, encoding="utf-8-sig")
-    _days = _hist_df["date"].nunique() if not _hist_df.empty else 0
+    try:
+        _hist_df = pd.read_csv(_history_path, encoding="utf-8-sig", on_bad_lines="skip")
+        _days = _hist_df["date"].nunique() if (not _hist_df.empty and "date" in _hist_df.columns) else 0
+    except Exception:
+        _days = 0
     st.info(f"데이터 축적 중 ({_days}일 / 최소 1일 후 첫 적중률 표시)")
 else:
     st.info("다음 스크리너 실행부터 추천 이력이 기록됩니다.")
