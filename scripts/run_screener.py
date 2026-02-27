@@ -241,10 +241,17 @@ def _extract_financial_statements(tk_obj, row: dict) -> dict:
                 rev_series = inc.loc["Total Revenue"].dropna()
                 if len(rev_series) >= 1:
                     row["fs_revenue_latest"] = _safe_float(rev_series.iloc[0])
-                # 3년 전 매출: 최소 4개 연도(0,1,2,3)가 있어야 3년 전 존재
-                if len(rev_series) >= 4:
-                    row["fs_revenue_3y_ago"] = _safe_float(rev_series.iloc[3])
-                    row["fs_cagr_years"] = 3.0
+                # 3년 전 매출: 최소 2개 연도가 있어야 CAGR 계산 가능
+                if len(rev_series) >= 2:
+                    _oldest_idx = min(len(rev_series) - 1, 3)  # 최대 3년 전
+                    row["fs_revenue_3y_ago"] = _safe_float(rev_series.iloc[_oldest_idx])
+                    # 실제 연도 차이 계산 (dropna로 비연속 연도 방어)
+                    try:
+                        _latest_date = pd.Timestamp(rev_series.index[0])
+                        _oldest_date = pd.Timestamp(rev_series.index[_oldest_idx])
+                        row["fs_cagr_years"] = max((_latest_date - _oldest_date).days / 365.25, 1.0)
+                    except Exception:
+                        row["fs_cagr_years"] = float(_oldest_idx)
     except Exception as e:
         logger.debug("income_stmt 추출 실패: %s", e)
 
