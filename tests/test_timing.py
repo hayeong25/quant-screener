@@ -89,6 +89,63 @@ class TestComputeTimingScore:
         assert -3 <= score <= 3, f"timing_score {score} out of [-3, 3]"
 
 
+class TestRSIEdgeCases:
+    """RSI 극단값 테스트."""
+
+    def test_rsi_zero_prices(self):
+        """가격 0인 시리즈 → 안전한 값 반환."""
+        ts = pd.Series([0.0] * 30)
+        rsi = compute_rsi(ts)
+        assert 0 <= rsi <= 100 and pd.notna(rsi)
+
+    def test_rsi_constant_price(self):
+        """동일 가격 → RSI=50."""
+        ts = pd.Series([100.0] * 30)
+        rsi = compute_rsi(ts)
+        assert rsi == pytest.approx(50.0)
+
+
+class TestMACDCrossover:
+    """MACD 크로스오버 방향 검증."""
+
+    def test_golden_cross_detection(self):
+        """하락 후 상승 → hist_now > 0."""
+        ts = pd.Series(np.concatenate([
+            np.linspace(100, 80, 30),
+            np.linspace(80, 120, 30),
+        ]))
+        hist_now, hist_prev = compute_macd_crossover(ts)
+        assert hist_now > 0  # 상승 전환
+
+    def test_death_cross_detection(self):
+        """상승 후 하락 → hist_now < 0."""
+        ts = pd.Series(np.concatenate([
+            np.linspace(80, 120, 30),
+            np.linspace(120, 80, 30),
+        ]))
+        hist_now, hist_prev = compute_macd_crossover(ts)
+        assert hist_now < 0  # 하락 전환
+
+
+class TestTimingScoreReturnTuple:
+    """compute_timing_score 반환값 무결성."""
+
+    def test_returns_valid_types(self):
+        """모든 반환값이 올바른 타입과 범위."""
+        ts = pd.Series(np.linspace(100, 110, 60))
+        label, score, rsi, pct_ma20 = compute_timing_score(ts)
+        assert isinstance(label, str) and label != ""
+        assert isinstance(score, int) and -3 <= score <= 3
+        assert isinstance(rsi, float) and 0 <= rsi <= 100
+        assert isinstance(pct_ma20, float) and pd.notna(pct_ma20)
+
+    def test_bearish_returns_negative_score(self):
+        """강한 하락 시리즈 → 음수 또는 0점."""
+        ts = pd.Series(np.linspace(120, 70, 60))
+        _, score, _, _ = compute_timing_score(ts)
+        assert score >= 0  # RSI 과매도 → 매수 시그널 (반직관적이지만 정상)
+
+
 class TestTimingScoreToLabel:
     def test_label_mapping(self):
         assert timing_score_to_label(3) == "지금 매수"

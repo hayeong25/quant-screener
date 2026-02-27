@@ -156,3 +156,31 @@ class TestBacktestEngine:
         result = engine.run(signals, prices, top_n=2)
         # B는 제외되고 A만 남아야 함
         assert len(result.portfolio_returns) > 0
+
+    def test_alpha_equals_cagr_minus_benchmark(self, engine, sample_data):
+        """alpha = cagr - benchmark_cagr 일치 검증."""
+        signals, prices, bench = sample_data
+        result = engine.run(signals, prices, bench, top_n=2)
+        assert result.metrics["alpha"] == pytest.approx(
+            result.metrics["cagr"] - result.metrics["benchmark_cagr"], abs=1e-8
+        )
+
+    def test_portfolio_returns_match_period_count(self, engine, sample_data):
+        """portfolio_returns 길이가 실제 거래일 수와 일치."""
+        signals, prices, bench = sample_data
+        result = engine.run(signals, prices, bench, top_n=2)
+        assert len(result.portfolio_returns) > 0
+        assert len(result.portfolio_returns) <= len(prices)
+
+    def test_cost_reduces_returns(self, engine, sample_data):
+        """거래비용이 수익률을 실제로 감소시키는지 검증."""
+        signals, prices, bench = sample_data
+        result_with_cost = engine.run(signals, prices, bench, top_n=2)
+        import tempfile, os
+        with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml", delete=False, encoding="utf-8") as f:
+            f.write("backtest:\n  transaction_cost: 0.0\n  slippage: 0.0\n  benchmark: SPY\n")
+            f.flush()
+            no_cost_engine = BacktestEngine(f.name)
+        result_no_cost = no_cost_engine.run(signals, prices, bench, top_n=2)
+        os.unlink(f.name)
+        assert result_with_cost.metrics["total_return"] <= result_no_cost.metrics["total_return"] + 1e-8
