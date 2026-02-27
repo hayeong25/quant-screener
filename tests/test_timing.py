@@ -154,3 +154,58 @@ class TestTimingScoreToLabel:
         assert timing_score_to_label(0) == "중립"
         assert timing_score_to_label(-1) == "조금 대기"
         assert timing_score_to_label(-2) == "대기 권장"
+
+    def test_extreme_values(self):
+        assert timing_score_to_label(-3) == "대기 권장"
+        assert timing_score_to_label(10) == "지금 매수"
+        assert timing_score_to_label(-10) == "대기 권장"
+
+
+class TestClassifyBuyStyle:
+    """투자 스타일 분류 테스트."""
+
+    def test_short_series_returns_unknown(self):
+        from src.scoring.timing import classify_buy_style
+        ts = pd.Series([100, 101, 102])
+        style, reason = classify_buy_style(ts)
+        assert style == "판단 불가"
+        assert "데이터 부족" in reason
+
+    def test_high_quality_long_term(self):
+        """강한 펀더멘탈 → 장기보유."""
+        from src.scoring.timing import classify_buy_style
+        ts = pd.Series(np.linspace(100, 110, 60))
+        factor_scores = {
+            "score_quality": 80, "score_value": 75,
+            "score_growth": 70, "score_momentum": 50, "score_risk": 75,
+        }
+        style, reason = classify_buy_style(ts, factor_scores)
+        assert style == "장기보유"
+
+    def test_high_volatility_short_term(self):
+        """고변동성 + 과매도 → 단타."""
+        from src.scoring.timing import classify_buy_style
+        # 급락 시리즈 → 높은 변동성 + 낮은 RSI
+        np.random.seed(42)
+        ts = pd.Series(100 * np.cumprod(1 + np.random.normal(-0.02, 0.05, 60)))
+        factor_scores = {
+            "score_quality": 30, "score_value": 30,
+            "score_growth": 30, "score_momentum": 70, "score_risk": 30,
+        }
+        style, reason = classify_buy_style(ts, factor_scores)
+        assert style in ["단타", "스윙(1~4주)"]
+
+    def test_no_factor_scores_defaults(self):
+        """팩터 점수 없으면 기본값(50) 사용."""
+        from src.scoring.timing import classify_buy_style
+        ts = pd.Series(np.linspace(100, 110, 60))
+        style, reason = classify_buy_style(ts, None)
+        assert style in ["장기보유", "스윙(1~4주)", "단타"]
+
+    def test_returns_valid_style(self):
+        """모든 경우에 유효한 스타일 반환."""
+        from src.scoring.timing import classify_buy_style
+        ts = pd.Series(np.linspace(100, 105, 30))
+        style, reason = classify_buy_style(ts)
+        assert style in ["장기보유", "스윙(1~4주)", "단타", "판단 불가"]
+        assert isinstance(reason, str)

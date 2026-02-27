@@ -336,3 +336,67 @@ class TestConstraintInteraction:
         )
         result = constructor.apply_constraints(df, max_position=0.05)
         assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+
+
+class TestConvictionWeight:
+    """확신도 기반 포트폴리오 테스트."""
+
+    @pytest.fixture
+    def pc5(self):
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+        return pc
+
+    def test_no_prices_fallback_to_score(self, pc5):
+        """가격 데이터 없으면 score_weight 사용."""
+        scored = pd.DataFrame({
+            "composite_score": [90, 80, 70, 60, 50],
+            "rank": [1, 2, 3, 4, 5],
+        }, index=[f"T{i}" for i in range(5)])
+        result = pc5.conviction_weight(scored, prices=None)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+
+    def test_with_prices_weights_sum_one(self, pc5):
+        """가격 데이터로 확신도 비중 → 합계 1.0."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        scored = pd.DataFrame({
+            "composite_score": [90, 80, 70, 60, 50],
+            "rank": [1, 2, 3, 4, 5],
+        }, index=[f"T{i}" for i in range(5)])
+        prices = pd.DataFrame({
+            f"T{i}": 100 * np.cumprod(1 + np.random.normal(0.001, 0.01 * (i + 1), 60))
+            for i in range(5)
+        }, index=dates)
+        result = pc5.conviction_weight(scored, prices=prices)
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        assert len(result) == 5
+
+    def test_low_vol_gets_higher_weight(self, pc5):
+        """저변동성 종목이 고변동성보다 높은 비중."""
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        scored = pd.DataFrame({
+            "composite_score": [80.0, 80.0],
+            "rank": [1, 2],
+        }, index=["LOW_VOL", "HIGH_VOL"])
+        prices = pd.DataFrame({
+            "LOW_VOL": 100 * np.cumprod(1 + np.random.normal(0, 0.005, 60)),
+            "HIGH_VOL": 100 * np.cumprod(1 + np.random.normal(0, 0.05, 60)),
+        }, index=dates)
+        result = pc5.conviction_weight(scored, prices=prices)
+        assert result.loc["LOW_VOL", "weight"] > result.loc["HIGH_VOL", "weight"]
+
+    def test_short_price_history_fallback(self, pc5):
+        """가격 이력이 짧으면(< 20일) score_weight 사용."""
+        scored = pd.DataFrame({
+            "composite_score": [90, 80],
+            "rank": [1, 2],
+        }, index=["A", "B"])
+        prices = pd.DataFrame({
+            "A": [100, 101, 102],
+            "B": [50, 51, 52],
+        })
+        result = pc5.conviction_weight(scored, prices=prices)
+        # 가격 이력 부족 → score_weight fallback → 합계 1.0
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
