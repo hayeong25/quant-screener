@@ -680,11 +680,40 @@ def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
         lock.release()
 
 
+def _check_stale_data(output_dir: Path, market: str, threshold_hours: int = 48) -> None:
+    """마지막 성공 실행 이후 시간을 확인하여 stale 경고를 발송한다."""
+    meta_path = output_dir / f"meta_{market}.json"
+    if not meta_path.exists():
+        return
+    try:
+        age_hours = (time.time() - meta_path.stat().st_mtime) / 3600
+        if age_hours > threshold_hours:
+            logger.warning(
+                "데이터 신선도 경고: %s 시장 마지막 성공 파이프라인이 %.0f시간 전 "
+                "(기준: %d시간) — 연속 실패 또는 스케줄러 중단 가능",
+                market, age_hours, threshold_hours,
+            )
+            try:
+                from src.notification.telegram import send_error_alert
+                send_error_alert(
+                    market,
+                    f"데이터 신선도 경고: {market} 시장 마지막 성공 실행이 {age_hours:.0f}시간 전입니다. "
+                    f"스케줄러 상태를 확인해 주세요.",
+                )
+            except Exception as _te:
+                logger.debug("stale 경고 텔레그램 전송 실패: %s", _te)
+    except OSError:
+        pass
+
+
 def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     """파이프라인 내부 구현 (락 획득 후 호출)."""
     start = time.time()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     logger.info("=== 파이프라인 시작: %s [%s] ===", timestamp, market)
+
+    # 0) 데이터 신선도 검사 (연속 실패 감지)
+    _check_stale_data(PROJECT_ROOT / "output", market)
 
     # 1) 섹터 전망 분석
     if market == "KR":

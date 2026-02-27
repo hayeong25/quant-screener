@@ -5,6 +5,7 @@ _PipelineLock, _cleanup_old_outputs, _atomic_csv_write,
 """
 
 import json
+import logging
 import os
 import time
 from pathlib import Path
@@ -241,3 +242,77 @@ class TestAnalyzeTrendQuality:
         prices = pd.DataFrame()
         result = analyze_trend_quality(prices)
         assert result.empty
+
+
+class TestHistoryTrimming:
+    """추천 이력 CSV 무한 성장 방지 테스트."""
+
+    def test_trim_old_history_removes_old_data(self, tmp_path):
+        """_trim_old_history가 오래된 데이터를 삭제한다."""
+        from src.feedback.history import _trim_old_history, HISTORY_COLS
+
+        history_path = tmp_path / "recommendation_history_US.csv"
+        header = ",".join(HISTORY_COLS)
+        # 5001행 (threshold 5000 초과)
+        old_rows = []
+        new_rows = []
+        for i in range(2501):
+            old_rows.append("20230101,09:00,top30,AAPL,80,40,30,1.0,매수 적기,7,가치투자,3주,150.0,45.0,2.5,70,75,80,65,60")
+            new_rows.append("20260201,09:00,top30,AAPL,80,40,30,1.0,매수 적기,7,가치투자,3주,150.0,45.0,2.5,70,75,80,65,60")
+
+        history_path.write_text(
+            header + "\n" + "\n".join(old_rows + new_rows), encoding="utf-8-sig"
+        )
+
+        _trim_old_history(history_path, keep_days=180)
+
+        result = pd.read_csv(history_path, encoding="utf-8-sig")
+        assert len(result) == 2501
+        assert all(str(d).startswith("2026") for d in result["date"])
+
+    def test_trim_skips_small_history(self, tmp_path):
+        """행 수가 적으면 정리하지 않는다."""
+        from src.feedback.history import _trim_old_history, HISTORY_COLS
+
+        history_path = tmp_path / "recommendation_history_US.csv"
+        header = ",".join(HISTORY_COLS)
+        row = "20200101,09:00,top30,AAPL,80,40,30,1.0,매수 적기,7,가치투자,3주,150.0,45.0,2.5,70,75,80,65,60"
+        history_path.write_text(header + "\n" + row, encoding="utf-8-sig")
+
+        _trim_old_history(history_path, keep_days=180)
+
+        result = pd.read_csv(history_path, encoding="utf-8-sig")
+        assert len(result) == 1
+
+
+class TestStaleDataCheck:
+    """_check_stale_data: 데이터 신선도 경고."""
+
+    def test_no_meta_file_no_error(self, tmp_path):
+        """meta 파일이 없으면 조용히 통과."""
+        from scripts.auto_screener import _check_stale_data
+        _check_stale_data(tmp_path, "US")  # 예외 없이 반환
+
+    def test_fresh_meta_no_warning(self, tmp_path, caplog):
+        """최근 meta 파일은 경고하지 않는다."""
+        import json
+        from scripts.auto_screener import _check_stale_data
+        meta_path = tmp_path / "meta_US.json"
+        meta_path.write_text(json.dumps({"last_updated": "2026-02-28"}), encoding="utf-8")
+        with caplog.at_level(logging.WARNING):
+            _check_stale_data(tmp_path, "US")
+        assert "신선도 경고" not in caplog.text
+
+    def test_stale_meta_warns(self, tmp_path, caplog):
+        """48시간 넘은 meta 파일은 경고한다."""
+        import json
+        import os
+        from scripts.auto_screener import _check_stale_data
+        meta_path = tmp_path / "meta_US.json"
+        meta_path.write_text(json.dumps({"last_updated": "2026-01-01"}), encoding="utf-8")
+        # 파일 mtime을 3일 전으로 설정
+        old_time = time.time() - 72 * 3600
+        os.utime(meta_path, (old_time, old_time))
+        with caplog.at_level(logging.WARNING):
+            _check_stale_data(tmp_path, "US")
+        assert "신선도 경고" in caplog.text

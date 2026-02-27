@@ -229,5 +229,27 @@ def save_recommendations(
             new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
 
         logger.info("추천 이력 저장: %d건 (%s)", len(new_df), date)
+
+        # 이력 무한 성장 방지: 180일 이전 데이터 삭제 (연 2회)
+        _trim_old_history(history_path, keep_days=180)
     except OSError as e:
         logger.error("추천 이력 저장 실패: %s", e)
+
+
+def _trim_old_history(history_path: Path, keep_days: int = 180) -> None:
+    """오래된 추천 이력을 삭제하여 CSV 무한 성장을 방지한다."""
+    try:
+        df = pd.read_csv(history_path, on_bad_lines="skip", encoding="utf-8-sig")
+        if df.empty or "date" not in df.columns:
+            return
+        # 현재 행 수가 임계값 미만이면 건너뜀 (빈번한 재작성 방지)
+        if len(df) < 5000:
+            return
+        cutoff = (pd.Timestamp.now() - pd.Timedelta(days=keep_days)).strftime("%Y%m%d")
+        before = len(df)
+        df = df[df["date"].astype(str) >= cutoff]
+        if len(df) < before:
+            df.to_csv(history_path, index=False, encoding="utf-8-sig")
+            logger.info("추천 이력 정리: %d → %d건 (%d일 이전 삭제)", before, len(df), keep_days)
+    except Exception as e:
+        logger.debug("추천 이력 정리 오류 (무시): %s", e)

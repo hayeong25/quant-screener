@@ -28,6 +28,7 @@ MIN_IMPROVEMENT = 0.1       # 최소 개선 (%)
 TOP_N = 30                  # TOP N 선택
 
 CATEGORY_NAMES = ["risk", "quality", "value", "momentum", "growth"]
+MAX_HISTORY_ENTRIES = 365  # 이력 최대 보관 수 (무한 성장 방지)
 
 
 def _load_baseline_weights(config_dir: str, market: str = "US") -> dict:
@@ -331,6 +332,9 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         "n_samples": len(window_data),
         "accepted": True,
     })
+    # 이력 무한 성장 방지: 최근 MAX_HISTORY_ENTRIES건만 보관
+    if len(result_data["history"]) > MAX_HISTORY_ENTRIES:
+        result_data["history"] = result_data["history"][-MAX_HISTORY_ENTRIES:]
 
     try:
         _atomic_json_write(weights_path, result_data)
@@ -373,6 +377,9 @@ def _save_log(
         "n_samples": n_samples,
         "accepted": accepted,
     })
+    # 이력 무한 성장 방지: 최근 MAX_HISTORY_ENTRIES건만 보관
+    if len(data["history"]) > MAX_HISTORY_ENTRIES:
+        data["history"] = data["history"][-MAX_HISTORY_ENTRIES:]
 
     try:
         _atomic_json_write(weights_path, data)

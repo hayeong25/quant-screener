@@ -10,6 +10,9 @@ cd /d "%WORKDIR%"
 
 if not exist output mkdir output
 
+REM Log rotation: 2MB 초과 시 이전 로그 삭제 후 새로 시작
+%PYTHON% -c "from pathlib import Path;[p.unlink() for p in [Path('output/scheduled_run_US.log'),Path('output/scheduled_skip.log')] if p.exists() and p.stat().st_size>2*1024*1024]" 2>nul
+
 REM Skip if meta_US.json was modified within last 2 hours (--force로 무시 가능)
 if "%1"=="--force" goto run
 %PYTHON% -c "import time;from pathlib import Path;m=Path('output/meta_US.json');exit(0 if not m.exists() or time.time()-m.stat().st_mtime>7200 else 1)" 2>nul

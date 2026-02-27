@@ -343,3 +343,57 @@ class TestBenchmarkComparison:
         assert acc_path.exists()
         result = pd.read_csv(acc_path, encoding="utf-8-sig")
         assert not result.empty
+
+
+class TestAccuracyTrimming:
+    """적중률 CSV 무한 성장 방지 테스트."""
+
+    def test_trim_old_accuracy_removes_old_data(self, tmp_path):
+        """_trim_old_accuracy가 오래된 데이터를 삭제한다."""
+        from src.feedback.accuracy import _trim_old_accuracy
+
+        acc_path = tmp_path / "accuracy_report_US.csv"
+        header = (
+            "rec_date,eval_date,ticker,source,horizon_days,"
+            "price_at_rec,price_at_eval,return_pct,benchmark_return_pct,"
+            "excess_return_pct,was_positive,beat_benchmark,"
+            "composite_score,timing_score,recommended_qty,"
+            "score_risk,score_quality,score_value,score_momentum,score_growth"
+        )
+        old_rows = [
+            "20230101,2023-02-01,AAPL,top30,30,100,110,10,5,5,True,True,80,5,3,70,75,80,65,60"
+            for _ in range(5001)
+        ]
+        new_rows = [
+            "20260201,2026-03-01,AAPL,top30,30,100,110,10,5,5,True,True,80,5,3,70,75,80,65,60"
+            for _ in range(5001)
+        ]
+        acc_path.write_text(
+            header + "\n" + "\n".join(old_rows + new_rows), encoding="utf-8-sig"
+        )
+
+        _trim_old_accuracy(acc_path, keep_days=360)
+
+        result = pd.read_csv(acc_path, encoding="utf-8-sig")
+        assert len(result) == 5001
+        assert all(str(d).startswith("2026") for d in result["rec_date"])
+
+    def test_trim_skips_small_files(self, tmp_path):
+        """행 수가 적으면 정리하지 않는다."""
+        from src.feedback.accuracy import _trim_old_accuracy
+
+        acc_path = tmp_path / "accuracy_report_US.csv"
+        header = (
+            "rec_date,eval_date,ticker,source,horizon_days,"
+            "price_at_rec,price_at_eval,return_pct,benchmark_return_pct,"
+            "excess_return_pct,was_positive,beat_benchmark,"
+            "composite_score,timing_score,recommended_qty,"
+            "score_risk,score_quality,score_value,score_momentum,score_growth"
+        )
+        row = "20200101,2020-02-01,AAPL,top30,30,100,110,10,5,5,True,True,80,5,3,70,75,80,65,60"
+        acc_path.write_text(header + "\n" + row, encoding="utf-8-sig")
+
+        _trim_old_accuracy(acc_path, keep_days=360)
+
+        result = pd.read_csv(acc_path, encoding="utf-8-sig")
+        assert len(result) == 1

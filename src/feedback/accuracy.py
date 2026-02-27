@@ -210,5 +210,27 @@ def evaluate_accuracy(
         else:
             new_df.to_csv(accuracy_path, index=False, encoding="utf-8-sig")
         logger.info("적중률 평가 완료: %d건 추가", len(new_rows))
+
+        # 적중률 CSV 무한 성장 방지: 360일 이전 데이터 삭제
+        _trim_old_accuracy(accuracy_path, keep_days=360)
     except OSError as e:
         logger.error("적중률 평가 저장 실패: %s", e)
+
+
+def _trim_old_accuracy(accuracy_path: Path, keep_days: int = 360) -> None:
+    """오래된 적중률 데이터를 삭제하여 CSV 무한 성장을 방지한다."""
+    try:
+        df = pd.read_csv(accuracy_path, on_bad_lines="skip", encoding="utf-8-sig")
+        if df.empty or "rec_date" not in df.columns:
+            return
+        # 현재 행 수가 임계값 미만이면 건너뜀 (빈번한 재작성 방지)
+        if len(df) < 10000:
+            return
+        cutoff = (pd.Timestamp.now() - pd.Timedelta(days=keep_days)).strftime("%Y%m%d")
+        before = len(df)
+        df = df[df["rec_date"].astype(str) >= cutoff]
+        if len(df) < before:
+            df.to_csv(accuracy_path, index=False, encoding="utf-8-sig")
+            logger.info("적중률 데이터 정리: %d → %d건 (%d일 이전 삭제)", before, len(df), keep_days)
+    except Exception as e:
+        logger.debug("적중률 데이터 정리 오류 (무시): %s", e)

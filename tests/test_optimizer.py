@@ -510,3 +510,41 @@ class TestAtomicJsonWrite:
         with open(path, encoding="utf-8") as f:
             loaded = json.load(f)
         assert loaded == {"new": True}
+
+
+class TestHistoryTrimming:
+    """optimizer history 배열 무한 성장 방지."""
+
+    def test_history_trimmed_to_max_entries(self, tmp_path):
+        """MAX_HISTORY_ENTRIES 초과 시 오래된 이력이 삭제된다."""
+        from src.feedback.optimizer import MAX_HISTORY_ENTRIES
+
+        output_dir = tmp_path / "output"
+        feedback_dir = output_dir / "feedback"
+        feedback_dir.mkdir(parents=True)
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        _make_factors_yaml(config_dir)
+
+        # 큰 이력이 있는 가중치 파일 생성
+        weights_path = feedback_dir / "weight_adjustments_US.json"
+        old_history = [
+            {"date": f"2025-01-{i:02d}", "old_weights": {}, "new_weights": {},
+             "improvement_pct": 0.01, "n_samples": 50, "accepted": False}
+            for i in range(1, 32)
+        ] * 20  # 620 entries > MAX_HISTORY_ENTRIES(365)
+        data = {
+            "current_weights": {},
+            "baseline_weights": {c: 0.2 for c in CATEGORY_NAMES},
+            "history": old_history,
+        }
+        _atomic_json_write(weights_path, data)
+
+        _make_accuracy_csv(feedback_dir / "accuracy_report_US.csv",
+                           n_rows=80, n_dates=10)
+
+        maybe_optimize_weights(output_dir, str(config_dir), market="US")
+
+        with open(weights_path, encoding="utf-8") as f:
+            result = json.load(f)
+        assert len(result["history"]) <= MAX_HISTORY_ENTRIES
