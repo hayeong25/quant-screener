@@ -70,8 +70,36 @@ def fetch_korean_universe(
     except Exception as e:
         logger.warning("KOSDAQ 수집 실패: %s", e)
 
+    # KOSPI/KOSDAQ 모두 실패 시 KRX-DESC fallback
+    if not tickers and krx_sector:
+        logger.warning("KOSPI/KOSDAQ 수집 실패 — KRX-DESC fallback으로 유니버스 구성")
+        try:
+            desc = fdr.StockListing("KRX-DESC")
+            # Marcap 컬럼이 있으면 시가총액 기준, 없으면 상위 N개만
+            max_n = kospi_top_n + kosdaq_top_n
+            if "Marcap" in desc.columns:
+                desc = desc[desc["Marcap"] > 0].nlargest(max_n, "Marcap")
+            else:
+                desc = desc.head(max_n)
+                logger.info("  KRX-DESC Marcap 없음 — 상위 %d종목만 사용", max_n)
+            for _, row in desc.iterrows():
+                code = str(row.get("Code", ""))
+                name = str(row.get("Name", code))
+                market = str(row.get("Market", ""))
+                if not code or len(code) != 6:
+                    continue
+                suffix = ".KQ" if market in ("KOSDAQ", "코스닥") else ".KS"
+                tk = f"{code}{suffix}"
+                tickers.append(tk)
+                name_map[tk] = name
+                if code in krx_sector:
+                    sector_map[tk] = krx_sector[code]
+            logger.info("  KRX-DESC fallback: %d종목", len(tickers))
+        except Exception as e:
+            logger.error("KRX-DESC fallback도 실패: %s", e)
+
     if not tickers:
-        logger.error("KR 유니버스 0종목 — KOSPI/KOSDAQ 수집 모두 실패")
+        logger.error("KR 유니버스 0종목 — KOSPI/KOSDAQ 및 KRX-DESC 수집 모두 실패")
     logger.info("유니버스: %d종목 (섹터 매핑: %d종목)", len(tickers), len(sector_map))
     return tickers, name_map, sector_map
 
