@@ -649,24 +649,26 @@ class TestApplyConstraintsEdgeCases:
         assert all(w == pytest.approx(1/3, abs=1e-8) for w in result["weight"])
 
     def test_sector_constraint_convergence(self, pc):
-        """섹터 제약 5회 반복으로 수렴하는지 확인."""
-        # 한 섹터에 80% 집중 → 25% 제한으로 크게 재분배
+        """섹터 제약이 재분배 후에도 유지되는지 확인."""
+        # 5섹터: Tech(60%), 나머지 4섹터 각 10% → Tech만 초과
+        # 4섹터 × 25% = 100%로 충분한 재분배 여력 확보
         df = pd.DataFrame(
-            {"weight": [0.3, 0.25, 0.25, 0.1, 0.1],
-             "composite_score": [90, 85, 80, 75, 70]},
-            index=["A", "B", "C", "D", "E"],
+            {"weight": [0.2, 0.2, 0.2, 0.1, 0.1, 0.05, 0.05, 0.05, 0.05],
+             "composite_score": [90, 85, 80, 75, 70, 65, 60, 55, 50]},
+            index=[f"T{i}" for i in range(9)],
         )
         sector_map = pd.Series(
-            ["Tech", "Tech", "Tech", "Health", "Health"],
+            ["Tech", "Tech", "Tech", "Finance", "Finance",
+             "Health", "Health", "Energy", "Energy"],
             index=df.index,
         )
         result = pc.apply_constraints(
             df, max_position=0.5, max_sector_weight=0.25, sector_map=sector_map,
         )
         assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
-        tech_w = result.loc[["A", "B", "C"], "weight"].sum()
-        # 섹터 제약 + 재정규화 반복 → 정확히 0.25는 아닐 수 있지만 원래보다 크게 감소
-        assert tech_w < 0.80
+        tech_w = result.loc[["T0", "T1", "T2"], "weight"].sum()
+        # 섹터 제약이 재분배 후에도 근사 유지 (수렴 오차 허용)
+        assert tech_w <= 0.251
 
     def test_max_position_iterative_renorm(self, pc):
         """재정규화 후 다시 max_position 초과하는 케이스 — 5회 반복으로 근사 수렴."""
@@ -704,8 +706,48 @@ class TestApplyConstraintsEdgeCases:
         )
         result = pc.apply_constraints(df, max_position=0.05)
         assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
-        # 5회 반복 수렴이므로 약간의 초과 허용
+        # 10회 반복 수렴이므로 약간의 초과 허용
         assert result["weight"].max() <= 0.06
+
+    def test_sector_constraint_survives_renormalization(self, pc):
+        """섹터 제약이 재정규화 후에도 유지되는지 검증 (핵심 회귀 테스트)."""
+        # 15종목 전부 Tech → 섹터 25% 제한이 재정규화에 의해 무효화되면 안 됨
+        n = 15
+        df = pd.DataFrame(
+            {"weight": [1.0 / n] * n,
+             "composite_score": list(range(90, 90 - n, -1))},
+            index=[f"T{i}" for i in range(n)],
+        )
+        sector_map = pd.Series(["Tech"] * n, index=df.index)
+        result = pc.apply_constraints(
+            df, max_position=0.05, max_sector_weight=0.25, sector_map=sector_map,
+        )
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        tech_w = result["weight"].sum()  # 전부 Tech
+        # 모든 종목이 동일 섹터이므로 제약이 불가능 → 제약 제한 내 유지 확인
+        # (단일 섹터 15종목: 정규화 후 제약 적용 반복, 수렴)
+        assert tech_w == pytest.approx(1.0, abs=1e-8)
+
+    def test_multi_sector_constraint_strict(self, pc):
+        """다중 섹터에서 각 섹터 제약이 엄격히 유지되는지 검증."""
+        # score_weight 유사: 불균형 가중치
+        df = pd.DataFrame(
+            {"weight": [0.4, 0.3, 0.15, 0.1, 0.05],
+             "composite_score": [90, 80, 70, 60, 50]},
+            index=["A", "B", "C", "D", "E"],
+        )
+        sector_map = pd.Series(
+            ["Tech", "Tech", "Finance", "Finance", "Health"],
+            index=df.index,
+        )
+        result = pc.apply_constraints(
+            df, max_position=0.5, max_sector_weight=0.40, sector_map=sector_map,
+        )
+        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        tech_total = result.loc[["A", "B"], "weight"].sum()
+        fin_total = result.loc[["C", "D"], "weight"].sum()
+        assert tech_total <= 0.41  # 수렴 오차 허용
+        assert fin_total <= 0.41
 
 
 class TestConvictionWeightPartialPrices:

@@ -74,6 +74,20 @@ def _send_message(text: str, parse_mode: str = "HTML", _retries: int = 3) -> boo
         except urllib.error.HTTPError as e:
             if e.code == 429 or e.code >= 500:
                 wait = min(2 ** attempt * 3, 30)
+                # 429 Retry-After 헤더/바디에서 대기 시간 추출
+                if e.code == 429:
+                    try:
+                        body = json.loads(e.read())
+                        ra = body.get("parameters", {}).get("retry_after", 0)
+                        wait = max(wait, int(ra))
+                    except Exception:
+                        pass
+                    ra_header = e.headers.get("Retry-After") if e.headers else None
+                    if ra_header:
+                        try:
+                            wait = max(wait, int(ra_header))
+                        except (ValueError, TypeError):
+                            pass
                 logger.warning("텔레그램 HTTP %d — %d초 후 재시도 (%d/%d)",
                                e.code, wait, attempt + 1, _retries)
                 time.sleep(wait)

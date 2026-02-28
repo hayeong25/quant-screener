@@ -138,21 +138,8 @@ class PortfolioConstructor:
         # 개별 종목 비중 제한
         result["weight"] = result["weight"].clip(upper=max_position)
 
-        # 섹터 비중 제한 (sector_map 있을 때만)
-        if sector_map is not None and not sector_map.empty:
-            sectors = sector_map.reindex(result.index).fillna("Unknown")
-            for _ in range(5):  # 최대 5회 반복 수렴
-                sector_weights = result.groupby(sectors)["weight"].sum()
-                over = sector_weights[sector_weights > max_sector_weight]
-                if over.empty:
-                    break
-                for sec, sw in over.items():
-                    mask = sectors == sec
-                    scale = max_sector_weight / sw
-                    result.loc[mask, "weight"] *= scale
-
-        # 비중 합계 1로 재정규화 (반복 수렴: 재정규화 후 max_position 재초과 방지)
-        for _ in range(5):
+        # Phase 1: 개별 종목 비중 제한 + 정규화 (반복 수렴)
+        for _ in range(10):
             _total = result["weight"].sum()
             if _total > 1e-10:
                 result["weight"] = result["weight"] / _total
@@ -161,6 +148,43 @@ class PortfolioConstructor:
             if result["weight"].max() <= max_position + 1e-10:
                 break
             result["weight"] = result["weight"].clip(upper=max_position)
+
+        # Phase 2: 섹터 비중 제한 (초과분을 미달 섹터로 재분배)
+        has_sector = sector_map is not None and not sector_map.empty
+        if has_sector:
+            sectors = sector_map.reindex(result.index).fillna("Unknown")
+            for _ in range(10):
+                sector_weights = result.groupby(sectors)["weight"].sum()
+                over = sector_weights[sector_weights > max_sector_weight + 1e-10]
+                if over.empty:
+                    break
+                capped_secs = set(over.index)
+                for sec in capped_secs:
+                    mask = sectors == sec
+                    sw = result.loc[mask, "weight"].sum()
+                    if sw > 1e-10:
+                        result.loc[mask, "weight"] *= max_sector_weight / sw
+
+                # 초과분을 미달 섹터로 재분배
+                uncapped_mask = ~sectors.isin(capped_secs)
+                uncapped_total = result.loc[uncapped_mask, "weight"].sum()
+                capped_total = len(capped_secs) * max_sector_weight
+                target_uncapped = 1.0 - capped_total
+                if uncapped_total > 1e-10 and target_uncapped > 1e-10:
+                    result.loc[uncapped_mask, "weight"] *= target_uncapped / uncapped_total
+                else:
+                    # 모든 섹터 초과 → 비례 배분 (수학적으로 불가능한 제약)
+                    break
+
+            # Phase 2 후 개별 종목 비중 재확인
+            for _ in range(5):
+                if result["weight"].max() <= max_position + 1e-10:
+                    break
+                result["weight"] = result["weight"].clip(upper=max_position)
+                _total = result["weight"].sum()
+                if _total > 1e-10:
+                    result["weight"] = result["weight"] / _total
+
         # 최종 정규화 보장
         _total = result["weight"].sum()
         if abs(_total - 1.0) > 1e-10 and _total > 1e-10:

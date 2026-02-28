@@ -1,5 +1,6 @@
 """텔레그램 메시지 분할 및 알림 기능 테스트."""
 
+import urllib.error
 from unittest.mock import patch, MagicMock, PropertyMock
 import json
 
@@ -7,12 +8,101 @@ import pandas as pd
 import pytest
 
 from src.notification.telegram import (
+    _send_message,
     _split_and_send,
     _fetch_holdings_combined,
     _fetch_etf_timings,
     send_screening_alert,
     MAX_MSG_LEN,
 )
+
+
+class TestSendMessageRetry:
+    """_send_message 429 Retry-After 및 재시도 로직 테스트."""
+
+    @patch("src.notification.telegram.CHAT_ID", "123")
+    @patch("src.notification.telegram.BOT_TOKEN", "tok")
+    @patch("src.notification.telegram.time.sleep")
+    @patch("src.notification.telegram.urllib.request.urlopen")
+    def test_429_retry_after_body(self, mock_urlopen, mock_sleep):
+        """429 응답에서 body의 retry_after를 존중."""
+        # 1차: 429 with retry_after=30, 2차: 성공
+        body_429 = json.dumps({"ok": False, "parameters": {"retry_after": 30}}).encode()
+        err = urllib.error.HTTPError(
+            "url", 429, "Rate limited", {"Retry-After": "30"}, MagicMock(read=MagicMock(return_value=body_429)),
+        )
+        # HTTPError.read() 패치
+        err.read = MagicMock(return_value=body_429)
+        err.headers = {"Retry-After": "30"}
+
+        ok_resp = MagicMock()
+        ok_resp.__enter__ = MagicMock(return_value=ok_resp)
+        ok_resp.__exit__ = MagicMock(return_value=False)
+        ok_resp.read.return_value = json.dumps({"ok": True}).encode()
+
+        mock_urlopen.side_effect = [err, ok_resp]
+
+        result = _send_message("test")
+        assert result is True
+        # sleep 시간이 retry_after(30)를 존중해야 함
+        assert mock_sleep.call_count == 1
+        assert mock_sleep.call_args[0][0] >= 30
+
+    @patch("src.notification.telegram.CHAT_ID", "123")
+    @patch("src.notification.telegram.BOT_TOKEN", "tok")
+    @patch("src.notification.telegram.time.sleep")
+    @patch("src.notification.telegram.urllib.request.urlopen")
+    def test_500_exponential_backoff(self, mock_urlopen, mock_sleep):
+        """500 에러 시 지수 백오프 재시도."""
+        err = urllib.error.HTTPError("url", 500, "Server Error", {}, MagicMock())
+        err.read = MagicMock(return_value=b"")
+        err.headers = {}
+
+        ok_resp = MagicMock()
+        ok_resp.__enter__ = MagicMock(return_value=ok_resp)
+        ok_resp.__exit__ = MagicMock(return_value=False)
+        ok_resp.read.return_value = json.dumps({"ok": True}).encode()
+
+        mock_urlopen.side_effect = [err, err, ok_resp]
+
+        result = _send_message("test")
+        assert result is True
+        assert mock_sleep.call_count == 2
+        # attempt 0: 3s, attempt 1: 6s
+        assert mock_sleep.call_args_list[0][0][0] == 3
+        assert mock_sleep.call_args_list[1][0][0] == 6
+
+    @patch("src.notification.telegram.CHAT_ID", "123")
+    @patch("src.notification.telegram.BOT_TOKEN", "tok")
+    @patch("src.notification.telegram.time.sleep")
+    @patch("src.notification.telegram.urllib.request.urlopen")
+    def test_all_retries_exhausted_returns_false(self, mock_urlopen, mock_sleep):
+        """3회 모두 실패 시 False 반환."""
+        err = urllib.error.HTTPError("url", 429, "Rate limited", {}, MagicMock())
+        err.read = MagicMock(return_value=b"{}")
+        err.headers = {}
+        mock_urlopen.side_effect = [err, err, err]
+
+        result = _send_message("test")
+        assert result is False
+        assert mock_sleep.call_count == 3
+
+    @patch("src.notification.telegram.CHAT_ID", "123")
+    @patch("src.notification.telegram.BOT_TOKEN", "tok")
+    @patch("src.notification.telegram.urllib.request.urlopen")
+    def test_4xx_not_429_no_retry(self, mock_urlopen):
+        """400/403 등 429 아닌 4xx → 재시도 없이 즉시 False."""
+        err = urllib.error.HTTPError("url", 400, "Bad Request", {}, MagicMock())
+        mock_urlopen.side_effect = err
+
+        result = _send_message("test")
+        assert result is False
+
+    @patch("src.notification.telegram.CHAT_ID", "")
+    @patch("src.notification.telegram.BOT_TOKEN", "tok")
+    def test_no_chat_id_returns_false(self):
+        """CHAT_ID 미설정 시 즉시 False."""
+        assert _send_message("test") is False
 
 
 class TestSplitAndSend:
