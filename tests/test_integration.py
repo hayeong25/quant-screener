@@ -822,10 +822,9 @@ class TestCompositeToConstructorNaN:
         }, index=[f"T{i}" for i in range(10)])
 
         scored = scorer.score(df)
-        # 모든 composite_score가 NaN
-        assert scored["composite_score"].isna().all()
-        # rank는 bottom 처리 — 1~10
-        assert scored["rank"].max() == 10
+        # 모든 팩터 NaN → percentile fallback 50.0 → 동일 점수
+        assert pd.notna(scored["composite_score"]).all()
+        assert scored["composite_score"].nunique() == 1  # 모두 동일 점수
 
         pc = object.__new__(PortfolioConstructor)
         pc._top_n = 5

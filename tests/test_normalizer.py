@@ -19,10 +19,10 @@ class TestPercentileRankEdgeCases:
         assert result.iloc[0] == pytest.approx(62.5)
 
     def test_all_nan(self):
-        """전체 NaN → 전체 NaN."""
+        """전체 NaN → 전체 50.0 (일관성 있는 fallback)."""
         s = pd.Series([np.nan, np.nan, np.nan])
         result = Normalizer.percentile_rank(s)
-        assert result.isna().all()
+        assert (result == 50.0).all()
 
 
 class TestZscoreEdgeCases:
@@ -45,11 +45,11 @@ class TestNormalizeEdgeCases:
     """normalize 통합 엣지 케이스."""
 
     def test_all_nan_percentile(self):
-        """전체 NaN + percentile."""
+        """전체 NaN + percentile → 전체 50.0."""
         norm = Normalizer()
         s = pd.Series([np.nan, np.nan, np.nan])
         result = norm.normalize(s, method="percentile")
-        assert result.isna().all()
+        assert (result == 50.0).all()
 
     def test_all_nan_zscore(self):
         """전체 NaN + zscore → 전체 0.0."""
@@ -82,3 +82,22 @@ class TestNormalizeEdgeCases:
         result = norm.normalize(s, method="percentile")
         assert len(result) == 1
         assert pd.notna(result.iloc[0])
+
+
+class TestAllNaNConsistency:
+    """정규화 메서드 간 all-NaN 처리 일관성 검증."""
+
+    def test_all_nan_returns_numeric_for_all_methods(self):
+        """모든 정규화 방법이 all-NaN 입력에 대해 숫자 값을 반환해야 한다."""
+        norm = Normalizer()
+        s = pd.Series([np.nan, np.nan, np.nan])
+        for method in ("zscore", "percentile", "minmax"):
+            result = norm.normalize(s, method=method, winsorize=False)
+            assert not result.isna().any(), f"{method}: all-NaN 입력에서 NaN 반환"
+
+    def test_all_nan_fallback_values(self):
+        """zscore→0.0, percentile→50.0, minmax→0.5."""
+        s = pd.Series([np.nan, np.nan])
+        assert (Normalizer.zscore(s) == 0.0).all()
+        assert (Normalizer.percentile_rank(s) == 50.0).all()
+        assert (Normalizer.minmax(s) == 0.5).all()

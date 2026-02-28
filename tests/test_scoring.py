@@ -99,8 +99,8 @@ class TestCompositeScorer:
         # A의 composite_score가 NaN이 아니어야 함 (나머지 팩터로 계산)
         assert pd.notna(result.loc["A", "composite_score"])
 
-    def test_all_nan_returns_nan_score(self, mini_registry):
-        """모든 팩터가 NaN이면 composite_score도 NaN이어야 한다."""
+    def test_all_nan_returns_fallback_score(self, mini_registry):
+        """모든 팩터가 NaN이면 percentile fallback(50.0)으로 중립 점수 반환."""
         scorer = CompositeScorer(mini_registry)
         df = pd.DataFrame({
             "pe_ratio": [float("nan")],
@@ -109,7 +109,7 @@ class TestCompositeScorer:
             "debt_to_equity": [float("nan")],
         }, index=["A"])
         result = scorer.score(df)
-        assert pd.isna(result.loc["A", "composite_score"])
+        assert pd.notna(result.loc["A", "composite_score"])
 
     def test_direction_asc_inverts_score(self, mini_registry):
         """direction='asc' 팩터는 낮은 값이 높은 점수를 받아야 한다."""

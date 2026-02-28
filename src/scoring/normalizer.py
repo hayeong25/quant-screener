@@ -37,6 +37,8 @@ class Normalizer:
     @staticmethod
     def percentile_rank(series: pd.Series) -> pd.Series:
         """백분위 순위 (0~100)."""
+        if series.dropna().empty:
+            return pd.Series(50.0, index=series.index)
         return series.rank(pct=True) * 100
 
     @staticmethod
