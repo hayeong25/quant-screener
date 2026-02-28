@@ -165,7 +165,7 @@ def detect_regime(
         signals["모멘텀"] = f"보통 (1M:{ret_1m:+.1f}%, 3M:{ret_3m:+.1f}%)"
 
     # ── 4) 변동성 — 실현 변동성 (가중치: 1) ──
-    daily_ret = benchmark_prices.pct_change().dropna()
+    daily_ret = benchmark_prices.pct_change(fill_method=None).dropna()
     vol_20d = float(daily_ret.iloc[-20:].std() * np.sqrt(252) * 100) if len(daily_ret) >= 20 else 15.0
 
     if vol_20d > 25:

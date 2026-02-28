@@ -150,7 +150,7 @@ def compute_sell_signals(
         try:
             # ts가 price series인 경우 volume은 별도로 전달되지 않으므로
             # 가격 변동폭으로 매도 압력 대용 (가격 하락 + 변동성 확대)
-            daily_ret = ts.pct_change().dropna()
+            daily_ret = ts.pct_change(fill_method=None).dropna()
             if len(daily_ret) >= 5:
                 recent_vol = float(daily_ret.iloc[-5:].std())
                 avg_vol = float(daily_ret.std())

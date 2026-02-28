@@ -104,11 +104,11 @@ class BacktestEngine:
         )
 
         # 일별 수익률
-        daily_returns = prices.pct_change()
+        daily_returns = prices.pct_change(fill_method=None)
 
         # 벤치마크 수익률
         if benchmark_prices is not None:
-            bench_ret = benchmark_prices.pct_change()
+            bench_ret = benchmark_prices.pct_change(fill_method=None)
         else:
             bench_ret = pd.Series(0.0, index=prices.index)
 

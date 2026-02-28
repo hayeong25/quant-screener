@@ -177,7 +177,7 @@ def _score_etf_timings(
 
         div_yield = div_yield_map.get(tk, 0)
         beta = beta_map.get(tk, None)
-        daily_ret = ts.pct_change().dropna()
+        daily_ret = ts.pct_change(fill_method=None).dropna()
         vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
         _base_price = float(ts.iloc[0])
         ret_3m = (float(ts.iloc[-1]) / _base_price - 1) * 100 if abs(_base_price) > 1e-10 else 0.0
