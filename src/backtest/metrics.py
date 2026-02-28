@@ -36,7 +36,7 @@ class PerformanceMetrics:
             return 0.0
         rf = risk_free if risk_free is not None else PerformanceMetrics.RISK_FREE_RATE
         excess = returns.mean() - rf / PerformanceMetrics.TRADING_DAYS
-        return float(excess / returns.std() * np.sqrt(PerformanceMetrics.TRADING_DAYS))
+        return float(excess / _std * np.sqrt(PerformanceMetrics.TRADING_DAYS))
 
     @staticmethod
     def sortino_ratio(returns: pd.Series, risk_free: float | None = None) -> float:
