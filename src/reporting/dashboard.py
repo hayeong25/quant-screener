@@ -462,7 +462,8 @@ def _is_market_open(calendar_name: str) -> bool:
         cal = ecals.get_calendar(calendar_name)
         now_utc = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
         return cal.is_open_on_minute(now_utc)
-    except Exception:
+    except Exception as e:
+        logger.debug("시장 상태 확인 실패 (%s): %s", calendar_name, e)
         return False
 
 # =========================================================================
@@ -960,7 +961,8 @@ elif _history_path.exists():
     try:
         _hist_df = pd.read_csv(_history_path, encoding="utf-8-sig", on_bad_lines="skip")
         _days = _hist_df["date"].nunique() if (not _hist_df.empty and "date" in _hist_df.columns) else 0
-    except Exception:
+    except Exception as e:
+        logger.debug("추천 이력 CSV 파싱 실패: %s", e)
         _days = 0
     st.info(f"데이터 축적 중 ({_days}일 / 최소 1일 후 첫 적중률 표시)")
 else:

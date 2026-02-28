@@ -544,7 +544,7 @@ def send_screening_alert(market: str = "US") -> bool:
             _icon = "🔴" if sa["urgency"] >= 4 else "🟡" if sa["urgency"] >= 2 else "⚪"
             lines.append(
                 f"{_icon} {_esc_name}({_esc_tk}) — "
-                f"<b>{html_mod.escape(sa['label'])}</b> ({sa.get('pnl_pct', 0):+.1f}%)"
+                f"<b>{html_mod.escape(sa['label'])}</b> ({(float(sa['pnl_pct']) if pd.notna(sa.get('pnl_pct')) else 0):+.1f}%)"
             )
             lines.append(f"   └ {_reasons}")
         if len(sell_alerts) > len(_sell_display):

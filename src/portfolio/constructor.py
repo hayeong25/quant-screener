@@ -96,6 +96,8 @@ class PortfolioConstructor:
         # 변동성의 역수 × composite_score = 확신도 비중
         vol_series = vol_series.reindex(top.index)
         median_vol = vol_series.median()
+        if pd.isna(median_vol):
+            return self.score_weight(scored_df)
         vol_series = vol_series.fillna(median_vol).clip(lower=0.05)  # 최소 5% vol
 
         inv_vol = 1.0 / vol_series
