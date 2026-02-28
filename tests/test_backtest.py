@@ -230,6 +230,27 @@ class TestTotalReturnNaN:
         assert result["total_return"] == 0.0
 
 
+class TestInformationRatioNaN:
+    """Information Ratio NaN 안전성 테스트."""
+
+    def test_ir_with_nan_in_excess(self):
+        """포트폴리오/벤치마크 수익률에 NaN이 있어도 IR 계산이 안전해야 한다."""
+        port = pd.Series([0.01, np.nan, 0.02, -0.01, 0.005] * 10)
+        bench = pd.Series([0.005, 0.003, np.nan, -0.002, 0.001] * 10)
+        excess = (port - bench).dropna()
+        assert len(excess) < len(port)  # NaN이 제거됨
+        if len(excess) > 20 and abs(excess.std()) >= 1e-10:
+            ir = float(excess.mean() / excess.std() * np.sqrt(252))
+            assert not pd.isna(ir)
+
+    def test_ir_all_nan_excess(self):
+        """전부 NaN이면 IR 계산을 건너뛴다."""
+        port = pd.Series([np.nan] * 30)
+        bench = pd.Series([np.nan] * 30)
+        excess = (port - bench).dropna()
+        assert len(excess) == 0  # 전부 NaN → 빈 Series
+
+
 class TestEngineSingleTickerSignal:
     """signals.loc[date]가 단일 ticker일 때 Series→DataFrame 변환 검증."""
 

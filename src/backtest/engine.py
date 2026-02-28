@@ -259,7 +259,7 @@ class BacktestEngine:
         ) if period_records else 0.0
 
         # Information Ratio = 연율화(초과수익 평균) / 연율화(초과수익 std)
-        excess = portfolio_returns - benchmark_returns
+        excess = (portfolio_returns - benchmark_returns).dropna()
         if len(excess) > 20 and abs(excess.std()) >= 1e-10:
             metrics["information_ratio"] = float(
                 excess.mean() / excess.std() * np.sqrt(252)

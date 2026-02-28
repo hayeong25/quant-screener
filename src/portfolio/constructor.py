@@ -52,6 +52,7 @@ class PortfolioConstructor:
         scores = top["composite_score"].clip(lower=0)
         total_score = scores.sum()
         if abs(total_score) < 1e-10:
+            logger.warning("점수비례: 점수 합계 ≈ 0 — equal_weight 폴백")
             top["weight"] = 1.0 / len(top)
         else:
             top["weight"] = scores / total_score
@@ -106,6 +107,7 @@ class PortfolioConstructor:
 
         total = conviction.sum()
         if abs(total) < 1e-10:
+            logger.warning("확신도: conviction 합계 ≈ 0 — equal_weight 폴백")
             top["weight"] = 1.0 / len(top)
         else:
             top["weight"] = conviction / total

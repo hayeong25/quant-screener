@@ -587,6 +587,48 @@ class TestConvictionWeightBranches:
         assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
 
 
+class TestScoreWeightFallbackWarning:
+    """score_weight 및 conviction_weight 0합계 fallback 경고 로그 테스트."""
+
+    @pytest.fixture
+    def pc(self):
+        pc = object.__new__(PortfolioConstructor)
+        pc._top_n = 5
+        return pc
+
+    def test_score_weight_zero_total_logs_warning(self, pc, caplog):
+        """모든 점수 0 → equal_weight 폴백 경고 로그."""
+        import logging
+        df = pd.DataFrame({
+            "composite_score": [0.0, 0.0, 0.0],
+            "rank": [1, 2, 3],
+        }, index=["A", "B", "C"])
+        with caplog.at_level(logging.WARNING):
+            result = pc.score_weight(df)
+        assert any("폴백" in r.message for r in caplog.records)
+        assert result["weight"].sum() == pytest.approx(1.0)
+
+    def test_conviction_zero_total_logs_warning(self, pc, caplog):
+        """모든 conviction ≈ 0 → equal_weight 폴백 경고 로그."""
+        import logging
+        np.random.seed(42)
+        dates = pd.bdate_range("2024-01-01", periods=60)
+        # 모든 composite_score = 0 → conviction = 0
+        df = pd.DataFrame({
+            "composite_score": [0.0, 0.0, 0.0],
+            "rank": [1, 2, 3],
+        }, index=["A", "B", "C"])
+        prices = pd.DataFrame({
+            "A": 100 * np.cumprod(1 + np.random.normal(0, 0.02, 60)),
+            "B": 100 * np.cumprod(1 + np.random.normal(0, 0.02, 60)),
+            "C": 100 * np.cumprod(1 + np.random.normal(0, 0.02, 60)),
+        }, index=dates)
+        with caplog.at_level(logging.WARNING):
+            result = pc.conviction_weight(df, prices=prices)
+        assert any("폴백" in r.message for r in caplog.records)
+        assert result["weight"].sum() == pytest.approx(1.0)
+
+
 class TestApplyConstraintsEdgeCases:
     """apply_constraints 추가 엣지 케이스."""
 
