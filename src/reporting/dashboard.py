@@ -624,7 +624,7 @@ else:
         _row_height = 35
         _header_height = 38
         _table_height = min(700, _header_height + len(display_df) * _row_height + 2)
-        st.dataframe(display_df, width="stretch", height=_table_height, hide_index=True)
+        st.dataframe(display_df, use_container_width=True, height=_table_height, hide_index=True)
         st.markdown(
             """<small>
 <b>상승 가능성</b> — 장기 전망 (팩터 점수 + 추세 품질 + 시장 전망 종합). 향후 수개월~1년 관점의 상승 여력.<br>
@@ -643,7 +643,7 @@ st.subheader("배당 ETF")
 
 div_etf_df = load_korean_dividend_etfs() if _market_code == "KR" else load_dividend_etfs()
 if not div_etf_df.empty:
-    st.dataframe(div_etf_df.reset_index(drop=True), width="stretch", height=550, hide_index=True)
+    st.dataframe(div_etf_df.reset_index(), use_container_width=True, height=550, hide_index=True)
     st.markdown(
         """<small>
 <b>배당수익률</b> — 최근 12개월 기준 연간 배당금 / 현재가. 높을수록 배당 수입이 큼.<br>
@@ -701,7 +701,10 @@ if my_holdings:
 
             if len(ts) > 0:
                 pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
-                add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
+                try:
+                    add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
+                except Exception:
+                    logger.debug("보유종목 평가 실패: %s", tk)
 
         total_value += current_val
         if current_val > 0 and cost > 0:
@@ -754,7 +757,7 @@ if my_holdings:
     with col_h4:
         st.metric("보유 종목 수", f"{len(my_holdings)}종목")
 
-    st.dataframe(hold_df, width="stretch", height=500, hide_index=True)
+    st.dataframe(hold_df, use_container_width=True, height=500, hide_index=True)
 
     # ── 포트폴리오 리스크 모니터링 ──
     with st.expander("포트폴리오 리스크 분석", expanded=False):
@@ -833,7 +836,7 @@ if my_holdings:
                             alt.value("#4caf50"),
                         ),
                     ).properties(height=max(len(_sec_sorted) * 30, 100))
-                    st.altair_chart(_chart, width="stretch")
+                    st.altair_chart(_chart, use_container_width=True)
         except Exception as _risk_err:
             st.caption(f"리스크 분석 오류: {_risk_err}")
 
@@ -993,7 +996,7 @@ if _weights_path.exists():
             })
         st.dataframe(
             pd.DataFrame(_w_rows).set_index("카테고리"),
-            width="stretch",
+            use_container_width=True,
         )
 
 # ── 매도 시그널 (보유 종목) ──
@@ -1077,7 +1080,7 @@ if my_holdings:
                 logger.warning("매도 시그널 분석 실패 (%s): %s", _tk, _sell_err)
         if _sell_rows:
             _sell_df = pd.DataFrame(_sell_rows)
-            st.dataframe(_sell_df, width="stretch", hide_index=True)
+            st.dataframe(_sell_df, use_container_width=True, hide_index=True)
         else:
             st.info("매도 시그널 없음")
     except ImportError:

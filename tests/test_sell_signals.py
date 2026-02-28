@@ -122,14 +122,15 @@ class TestSellUrgencyLabel:
     def test_labels(self):
         assert sell_urgency_label(0) == "안전"
         assert sell_urgency_label(1) == "주의 관찰"
-        assert sell_urgency_label(3) == "매도 검토"
+        assert sell_urgency_label(3) == "매도 권장"
         assert sell_urgency_label(4) == "매도 권장"
+        assert sell_urgency_label(5) == "즉시 매도"
         assert sell_urgency_label(6) == "즉시 매도"
 
     def test_boundary_values(self):
-        """경계값 정확한 매핑."""
+        """경계값 정확한 매핑 — action 판정과 일관."""
         assert sell_urgency_label(2) == "주의 관찰"
-        assert sell_urgency_label(5) == "매도 권장"
+        assert sell_urgency_label(5) == "즉시 매도"  # 전량 매도 = 즉시 매도
         assert sell_urgency_label(7) == "즉시 매도"
         assert sell_urgency_label(10) == "즉시 매도"
 

@@ -226,13 +226,17 @@ def compute_sell_signals(
 
 
 def sell_urgency_label(urgency: int) -> str:
-    """매도 긴급도를 한글 라벨로 변환."""
-    if urgency >= 6:
+    """매도 긴급도를 한글 라벨로 변환.
+
+    compute_sell_signals의 action 판정과 일관:
+      urgency >= 5 → 전량 매도 → 즉시 매도
+      urgency >= 3 → 일부 매도 → 매도 권장
+      urgency >= 1 → 주의 관찰
+    """
+    if urgency >= 5:
         return "즉시 매도"
-    elif urgency >= 4:
-        return "매도 권장"
     elif urgency >= 3:
-        return "매도 검토"
+        return "매도 권장"
     elif urgency >= 1:
         return "주의 관찰"
     return "안전"
