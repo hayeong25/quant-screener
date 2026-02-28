@@ -645,7 +645,7 @@ def calculate_factors(
     # --- 리스크 팩터 ---
     # 직접 Beta 계산 (1년 일간, yfinance fallback)
     factor_df["beta"] = fundamentals["beta"]  # fallback 초기값
-    _bench_returns = benchmark_close.pct_change(fill_method=None).dropna()
+    _bench_returns = benchmark_close.pct_change().dropna()
 
     for ticker in tickers:
         if ticker not in close_prices.columns:
@@ -654,7 +654,7 @@ def calculate_factors(
         if len(ts) < 253:
             continue
 
-        returns = ts.pct_change(fill_method=None).dropna()
+        returns = ts.pct_change().dropna()
 
         # 직접 Beta 계산
         _common_idx = returns.index.intersection(_bench_returns.index)

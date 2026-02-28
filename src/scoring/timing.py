@@ -219,7 +219,7 @@ def classify_buy_style(
     current = float(ts.iloc[-1])
     rsi = compute_rsi(ts)
 
-    daily_ret = ts.pct_change(fill_method=None).dropna()
+    daily_ret = ts.pct_change().dropna()
     vol_annual = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0.0
 
     # 5일 모멘텀 (단기 반등/급등)
