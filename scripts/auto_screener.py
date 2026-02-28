@@ -843,8 +843,10 @@ def _validate_and_save_results(
             return False
     if "weight" in portfolio.columns:
         _wsum = portfolio["weight"].sum()
-        if abs(_wsum - 1.0) > 0.05:
-            logger.warning("포트폴리오 비중 합 %.4f != 1.0 — 보정 필요", _wsum)
+        _cash_ratio_meta = meta.get("regime", {}).get("adjustments", {}).get("cash_ratio", 0)
+        _expected_sum = 1.0 - _cash_ratio_meta
+        if abs(_wsum - _expected_sum) > 0.05:
+            logger.warning("포트폴리오 비중 합 %.4f != %.4f — 보정 필요", _wsum, _expected_sum)
 
     try:
         _atomic_csv_write(output_dir / f"screening_{suffix}.csv", screening, encoding="utf-8-sig")
@@ -971,6 +973,8 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
 
     # 데이터 신선도 검증: 마지막 거래일이 3일 이상 오래되면 경고
     _last_date = close.index[-1]
+    if _last_date.tz is not None:
+        _last_date = _last_date.tz_convert(None)
     _data_age = (pd.Timestamp.now() - _last_date).days
     if _data_age > 3:
         logger.warning("가격 데이터가 %d일 전 기준 (마지막: %s) — yfinance 응답 확인 필요",
@@ -1193,7 +1197,12 @@ def _run_hourly_loop(
 
     while True:
         now_utc = datetime.now(timezone.utc)
-        if cal.is_open_on_minute(now_utc):
+        try:
+            _is_open = cal.is_open_on_minute(now_utc)
+        except Exception as _cal_err:
+            logger.warning("캘린더 체크 오류 — 장 열린 것으로 간주: %s", _cal_err)
+            _is_open = True
+        if _is_open:
             was_open = True
             run_count += 1
             try:

@@ -679,55 +679,58 @@ if my_holdings:
         tk = h.get("ticker", "")
         if not tk:
             continue
-        nm = h.get("name", tk)
-        shares = h.get("shares", 0)
-        cost = h.get("cost_krw", h.get("cost", 0))
-        total_cost += cost
+        try:
+            nm = h.get("name", tk)
+            shares = h.get("shares", 0)
+            cost = h.get("cost_krw", h.get("cost", 0))
+            total_cost += cost
 
-        current_krw = avg_1w = None
-        current_val = 0
-        stop_loss = "판단 불가"
-        add_buy = "판단 불가"
-        rec_qty = "-"
+            current_krw = avg_1w = None
+            current_val = 0
+            stop_loss = "판단 불가"
+            add_buy = "판단 불가"
+            rec_qty = "-"
 
-        if not hold_prices.empty and tk in hold_prices.columns:
-            ts = hold_prices[tk].dropna()
-            if len(ts) > 0:
-                _h_latest = hold_latest.get(tk, float(ts.iloc[-1]))
-                current_krw = int(round(_h_latest * hold_fx))
-                current_val = int(round(_h_latest * hold_fx * shares))
-            if len(ts) >= 5:
-                avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
+            if not hold_prices.empty and tk in hold_prices.columns:
+                ts = hold_prices[tk].dropna()
+                if len(ts) > 0:
+                    _h_latest = hold_latest.get(tk, float(ts.iloc[-1]))
+                    current_krw = int(round(_h_latest * hold_fx))
+                    current_val = int(round(_h_latest * hold_fx * shares))
+                if len(ts) >= 5:
+                    avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
 
-            if len(ts) > 0:
-                pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
-                try:
-                    add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
-                except Exception:
-                    logger.debug("보유종목 평가 실패: %s", tk)
+                if len(ts) > 0:
+                    pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
+                    try:
+                        add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
+                    except Exception:
+                        logger.debug("보유종목 평가 실패: %s", tk)
 
-        total_value += current_val
-        if current_val > 0 and cost > 0:
-            pnl = current_val - cost
-            pnl_pct = pnl / cost * 100
-        else:
-            pnl = 0
-            pnl_pct = 0
+            total_value += current_val
+            if current_val > 0 and cost > 0:
+                pnl = current_val - cost
+                pnl_pct = pnl / cost * 100
+            else:
+                pnl = 0
+                pnl_pct = 0
 
-        hold_rows.append({
-            "기업명": nm,
-            "추가 매수 추천": add_buy,
-            "추천 수량": rec_qty,
-            "손절 판단": stop_loss,
-            "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
-            "투자원금(원)": f"₩{cost:,}",
-            "현재가치(원)": f"₩{current_val:,}" if current_val else "-",
-            "수익률": f"{pnl_pct:+.1f}%" if current_val else "-",
-            "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
-            "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
-        })
+            hold_rows.append({
+                "기업명": nm,
+                "추가 매수 추천": add_buy,
+                "추천 수량": rec_qty,
+                "손절 판단": stop_loss,
+                "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
+                "투자원금(원)": f"₩{cost:,}",
+                "현재가치(원)": f"₩{current_val:,}" if current_val else "-",
+                "수익률": f"{pnl_pct:+.1f}%" if current_val else "-",
+                "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
+                "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
+            })
+        except Exception as _h_err:
+            logger.warning("보유종목 %s 처리 오류: %s", tk, _h_err)
 
-    hold_df = pd.DataFrame(hold_rows, index=holding_tickers)
+    hold_df = pd.DataFrame(hold_rows)
 
     # 추가 매수 추천 기준 정렬
     _buy_order = {
@@ -1083,7 +1086,8 @@ if my_holdings:
             st.dataframe(_sell_df, use_container_width=True, hide_index=True)
         else:
             st.info("매도 시그널 없음")
-    except ImportError:
+    except Exception as _sell_module_err:
+        logger.debug("매도 시그널 모듈 오류: %s", _sell_module_err)
         st.info("매도 시그널 모듈 로드 실패")
 
 # ── 백테스트 결과 ──
