@@ -36,16 +36,19 @@ class CompositeScorer:
                 series, method=method, winsorize=winsorize, lower=lower, upper=upper,
             )
 
-        # 섹터별 정규화 후 합치기
+        # 섹터별 정규화 후 합치기 — 전체 정규화를 사전 계산하여 소규모 섹터 재사용
         result = pd.Series(index=series.index, dtype=float)
+        global_normed = None  # 소규모 섹터 fallback용 (lazy 계산)
         for sector, group_idx in sectors.groupby(sectors).groups.items():
             group_vals = series.loc[group_idx].dropna()
             if len(group_vals) < 5:
-                # 섹터 종목 수가 너무 적으면 전체 기준 정규화
-                normed = self._normalizer.normalize(
-                    series, method=method, winsorize=winsorize,
-                    lower=lower, upper=upper,
-                ).loc[group_idx]
+                # 섹터 종목 수가 너무 적으면 전체 기준 정규화 (1회만 계산)
+                if global_normed is None:
+                    global_normed = self._normalizer.normalize(
+                        series, method=method, winsorize=winsorize,
+                        lower=lower, upper=upper,
+                    )
+                normed = global_normed.loc[group_idx]
             else:
                 normed = self._normalizer.normalize(
                     series.loc[group_idx], method=method, winsorize=winsorize,

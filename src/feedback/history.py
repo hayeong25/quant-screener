@@ -213,14 +213,10 @@ def save_recommendations(
                 existing.to_csv(history_path, index=False, encoding="utf-8-sig")
             if not existing.empty and all(c in existing.columns for c in ("date", "ticker", "source")):
                 existing_keys = set(
-                    zip(existing["date"].astype(str), existing["ticker"], existing["source"])
+                    existing[["date", "ticker", "source"]].astype(str).agg("|".join, axis=1)
                 )
-                new_df = new_df[
-                    ~new_df.apply(
-                        lambda r: (str(r["date"]), r["ticker"], r["source"]) in existing_keys,
-                        axis=1,
-                    )
-                ]
+                new_keys = new_df[["date", "ticker", "source"]].astype(str).agg("|".join, axis=1)
+                new_df = new_df[~new_keys.isin(existing_keys)]
             if new_df.empty:
                 logger.info("추천 이력: 중복 — 새 기록 없음 (%s)", date)
                 return
