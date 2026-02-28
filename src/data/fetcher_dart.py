@@ -289,12 +289,12 @@ def merge_dart_fundamentals(fundamentals: pd.DataFrame, dart_df: pd.DataFrame) -
         if pd.notna(ca) and pd.notna(cl) and cl > 0 and pd.isna(fundamentals.loc[tk, "currentRatio"]):
             fundamentals.loc[tk, "currentRatio"] = ca / cl
 
-        # EBIT (영업이익) → ROIC 계산용
-        if pd.notna(d.get("operating_income")):
+        # EBIT (영업이익) → ROIC 계산용 (yfinance 값이 없을 때만 채움)
+        if pd.notna(d.get("operating_income")) and pd.isna(fundamentals.loc[tk, "fs_ebit"]):
             fundamentals.loc[tk, "fs_ebit"] = d["operating_income"]
-        if pd.notna(d.get("total_equity")) and pd.notna(d.get("total_liabilities")):
+        if pd.notna(d.get("total_equity")) and pd.notna(d.get("total_liabilities")) and pd.isna(fundamentals.loc[tk, "fs_invested_capital"]):
             fundamentals.loc[tk, "fs_invested_capital"] = d["total_equity"] + d.get("total_liabilities", 0)
-        if pd.notna(d.get("revenue")):
+        if pd.notna(d.get("revenue")) and pd.isna(fundamentals.loc[tk, "fs_revenue_latest"]):
             fundamentals.loc[tk, "fs_revenue_latest"] = d["revenue"]
         if pd.notna(d.get("revenue_prev")) and pd.isna(fundamentals.loc[tk, "fs_revenue_3y_ago"]):
             fundamentals.loc[tk, "fs_revenue_3y_ago"] = d["revenue_prev"]

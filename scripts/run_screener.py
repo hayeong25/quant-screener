@@ -49,24 +49,42 @@ def _fetch_wiki_table(url: str, symbol_col: str, name_col: str) -> pd.DataFrame:
     with urllib.request.urlopen(req, timeout=30) as resp:
         html = resp.read().decode("utf-8")
     tables = pd.read_html(io.StringIO(html))
+
+    _sym_names = {symbol_col.lower(), "symbol", "ticker", "ticker symbol"}
+    _nm_names = {name_col.lower(), "security", "company", "company name", "name"}
+
+    # 모든 테이블을 순회하여 티커/기업명 컬럼이 있는 테이블을 찾는다.
+    # NASDAQ-100 등 일부 페이지는 Table[0]이 차트 범례이므로 Table[0] 고정 불가.
+    best_df = None
+    best_len = 0
+    for tbl in tables:
+        sc, nc = None, None
+        for c in tbl.columns:
+            cl = str(c).lower().strip()
+            if cl in _sym_names:
+                sc = c
+            if cl in _nm_names:
+                nc = c
+        if sc is not None and nc is not None:
+            candidate = tbl[[sc, nc]].copy()
+            candidate.columns = ["symbol", "name"]
+            candidate["symbol"] = candidate["symbol"].astype(str).str.strip().str.replace(".", "-", regex=False)
+            valid = candidate["symbol"].str.match(r"^[A-Z][A-Z0-9\-]{0,5}$")
+            candidate = candidate[valid].reset_index(drop=True)
+            if len(candidate) > best_len:
+                best_df = candidate
+                best_len = len(candidate)
+
+    if best_df is not None and best_len > 0:
+        return best_df
+
+    # fallback: 첫 번째 테이블에서 컬럼 위치 기반 추출
     df = tables[0]
-    # Symbol 컬럼명이 다를 수 있으므로 유연하게 매칭
-    sym_col = None
-    nm_col = None
-    for c in df.columns:
-        cl = str(c).lower().strip()
-        if cl in (symbol_col.lower(), "symbol", "ticker", "ticker symbol"):
-            sym_col = c
-        if cl in (name_col.lower(), "security", "company", "company name", "name"):
-            nm_col = c
-    if sym_col is None:
-        sym_col = df.columns[0]
-    if nm_col is None:
-        nm_col = df.columns[1]
-    result = df[[sym_col, nm_col]].copy()
+    sym_c = df.columns[0]
+    nm_c = df.columns[1] if len(df.columns) > 1 else df.columns[0]
+    result = df[[sym_c, nm_c]].copy()
     result.columns = ["symbol", "name"]
     result["symbol"] = result["symbol"].astype(str).str.strip().str.replace(".", "-", regex=False)
-    # 유효한 티커만 남기기 (영문 대문자 + 숫자 + 하이픈, 최대 5자)
     valid_mask = result["symbol"].str.match(r"^[A-Z][A-Z0-9\-]{0,5}$")
     result = result[valid_mask].reset_index(drop=True)
     return result

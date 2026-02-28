@@ -5,8 +5,9 @@ import pandas as pd
 import pytest
 import yaml
 from types import SimpleNamespace
+from unittest.mock import patch, MagicMock
 
-from scripts.run_screener import _safe_float, apply_universe_filter, _extract_financial_statements
+from scripts.run_screener import _safe_float, apply_universe_filter, _extract_financial_statements, _fetch_wiki_table
 
 
 class TestSafeFloat:
@@ -230,3 +231,99 @@ class TestExtractFinancialStatements:
         row = {}
         result = _extract_financial_statements(tk, row)
         assert result["fs_ebit"] is None
+
+
+# ── _fetch_wiki_table: multi-table search ───────────────────────────────
+
+class TestFetchWikiTable:
+    """Wikipedia 테이블 스크래핑 — 여러 테이블에서 올바른 테이블을 찾는지 테스트."""
+
+    def _make_html(self, tables_html: list[str]) -> str:
+        body = "\n".join(tables_html)
+        return f"<html><body>{body}</body></html>"
+
+    @patch("urllib.request.urlopen")
+    def test_finds_correct_table_not_first(self, mock_urlopen):
+        """첫 번째 테이블이 차트 범례이고 세 번째가 티커 목록인 경우."""
+        t0 = "<table><tr><td>1000</td><td>2000</td></tr></table>"
+        t1 = "<table><tr><th>Year</th><th>Return</th></tr><tr><td>2024</td><td>10%</td></tr></table>"
+        t2 = """<table>
+        <tr><th>Ticker</th><th>Company</th></tr>
+        <tr><td>AAPL</td><td>Apple Inc.</td></tr>
+        <tr><td>MSFT</td><td>Microsoft</td></tr>
+        <tr><td>GOOG</td><td>Alphabet</td></tr>
+        </table>"""
+        html = self._make_html([t0, t1, t2])
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = html.encode("utf-8")
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = MagicMock(return_value=False)
+        mock_urlopen.return_value = mock_resp
+
+        result = _fetch_wiki_table("http://example.com", "ticker", "company")
+        assert len(result) == 3
+        assert "AAPL" in result["symbol"].values
+
+    @patch("urllib.request.urlopen")
+    def test_first_table_works(self, mock_urlopen):
+        """첫 번째 테이블에 Symbol/Security 컬럼이 있으면 그대로 사용."""
+        html = self._make_html([
+            """<table>
+            <tr><th>Symbol</th><th>Security</th></tr>
+            <tr><td>TSLA</td><td>Tesla</td></tr>
+            </table>"""
+        ])
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = html.encode("utf-8")
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = MagicMock(return_value=False)
+        mock_urlopen.return_value = mock_resp
+
+        result = _fetch_wiki_table("http://example.com", "symbol", "security")
+        assert len(result) == 1
+        assert result.iloc[0]["symbol"] == "TSLA"
+
+    @patch("urllib.request.urlopen")
+    def test_picks_largest_matching_table(self, mock_urlopen):
+        """여러 테이블이 매칭되면 가장 큰 테이블을 선택."""
+        small = """<table>
+        <tr><th>Ticker</th><th>Company</th></tr>
+        <tr><td>AAA</td><td>Small Co</td></tr>
+        </table>"""
+        large = """<table>
+        <tr><th>Ticker</th><th>Company</th></tr>
+        <tr><td>AAPL</td><td>Apple</td></tr>
+        <tr><td>MSFT</td><td>Microsoft</td></tr>
+        <tr><td>GOOG</td><td>Alphabet</td></tr>
+        <tr><td>AMZN</td><td>Amazon</td></tr>
+        </table>"""
+        html = self._make_html([small, large])
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = html.encode("utf-8")
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = MagicMock(return_value=False)
+        mock_urlopen.return_value = mock_resp
+
+        result = _fetch_wiki_table("http://example.com", "ticker", "company")
+        assert len(result) == 4
+
+    @patch("urllib.request.urlopen")
+    def test_invalid_symbols_filtered(self, mock_urlopen):
+        """숫자나 소문자 티커는 필터링된다."""
+        html = self._make_html([
+            """<table>
+            <tr><th>Ticker</th><th>Company</th></tr>
+            <tr><td>AAPL</td><td>Apple</td></tr>
+            <tr><td>1000</td><td>Chart data</td></tr>
+            <tr><td>abc</td><td>lowercase</td></tr>
+            </table>"""
+        ])
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = html.encode("utf-8")
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = MagicMock(return_value=False)
+        mock_urlopen.return_value = mock_resp
+
+        result = _fetch_wiki_table("http://example.com", "ticker", "company")
+        assert len(result) == 1
+        assert result.iloc[0]["symbol"] == "AAPL"

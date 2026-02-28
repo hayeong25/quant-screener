@@ -795,7 +795,8 @@ def _fetch_fundamentals_with_rate_limit_wait(
             try:
                 _test = yf.Ticker("AAPL").info
                 if _test and _test.get("symbol"):
-                    logger.info("rate limit 해제 확인 (%d분 후) — 재시도 시작", attempt)
+                    logger.info("rate limit 해제 확인 (%d분 후) — 30초 추가 대기 후 재시도", attempt)
+                    time.sleep(30)  # 즉시 전체 재시도 시 재차 rate limit 방지
                     fundamentals = fetch_fundamentals(tickers)
                     if not fundamentals.empty:
                         break
@@ -1001,7 +1002,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
 
     # 유니버스 수집률 검증
     _coverage = len(fundamentals) / max(len(tickers), 1)
-    if _coverage < 0.3 and not fundamentals.empty:
+    if _coverage < 0.3 or fundamentals.empty:
         logger.error("유니버스 수집률 %.0f%% (%d/%d) — 결과 신뢰도 부족, 파이프라인 중단",
                      _coverage * 100, len(fundamentals), len(tickers))
         raise RuntimeError(f"유니버스 수집률 {_coverage:.0%} — 스크리닝 불가")

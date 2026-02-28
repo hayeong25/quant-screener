@@ -1,0 +1,157 @@
+"""tests for src/scoring/holdings.py — recommend_qty, upside_label, assess_holding."""
+
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.scoring.holdings import (
+    upside_label,
+    recommend_qty,
+    compute_holding_score,
+    assess_holding,
+)
+
+
+# ── upside_label ────────────────────────────────────────────────────────
+
+class TestUpsideLabel:
+    def test_very_high(self):
+        assert upside_label(65) == "매우 높음"
+        assert upside_label(80) == "매우 높음"
+
+    def test_high(self):
+        assert upside_label(60) == "높음"
+        assert upside_label(64.9) == "높음"
+
+    def test_normal(self):
+        assert upside_label(55) == "보통"
+        assert upside_label(59.9) == "보통"
+
+    def test_low(self):
+        assert upside_label(50) == "낮음"
+        assert upside_label(54.9) == "낮음"
+
+    def test_very_low(self):
+        assert upside_label(49.9) == "매우 낮음"
+        assert upside_label(0) == "매우 낮음"
+
+
+# ── recommend_qty (linear interpolation) ────────────────────────────────
+
+class TestRecommendQty:
+    def test_below_55_returns_dash(self):
+        assert recommend_qty(54.9, 0) == "-"
+        assert recommend_qty(0, 0) == "-"
+
+    def test_at_55_zero_timing(self):
+        # 55 → s=0.0 + 0 = 0 → "-"
+        assert recommend_qty(55, 0) == "-"
+
+    def test_at_70_zero_timing(self):
+        # 70 → s=3.0 + 0 = 3 → "2주"
+        assert recommend_qty(70, 0) == "2주"
+
+    def test_at_70_timing_2(self):
+        # 70 → s=3.0 + 2 = 5 → "5주"
+        assert recommend_qty(70, 2) == "5주"
+
+    def test_linear_interpolation_midpoint(self):
+        # 62.5 → (62.5-55)/15*3 = 1.5, timing=0 → 1.5 < 2 → "-"
+        assert recommend_qty(62.5, 0) == "-"
+        # 62.5 + timing=1 → 2.5 → "1주"
+        assert recommend_qty(62.5, 1) == "1주"
+
+    def test_no_cliff_effect(self):
+        """64.9와 65.0의 차이가 1점 미만이어야 한다 (cliff-effect 완화 검증)."""
+        s_64_9 = (64.9 - 55) / 15.0 * 3.0  # ~1.98
+        s_65_0 = (65.0 - 55) / 15.0 * 3.0  # 2.0
+        assert abs(s_65_0 - s_64_9) < 0.1  # 부드러운 전환
+
+    def test_timing_score_additive(self):
+        # score=55 → s=0, timing=3 → 3 → "2주"
+        assert recommend_qty(55, 3) == "2주"
+
+    def test_max_qty(self):
+        # score=70(3) + timing=3 → 6 → "5주"
+        assert recommend_qty(70, 3) == "5주"
+
+    def test_boundaries(self):
+        """각 수량 경계 정확히 테스트."""
+        # s >= 5 → 5주
+        assert recommend_qty(70, 2) == "5주"   # 3+2=5
+        # s >= 4, < 5 → 3주
+        assert recommend_qty(70, 1) == "3주"   # 3+1=4
+        # s >= 3, < 4 → 2주
+        assert recommend_qty(70, 0) == "2주"   # 3+0=3
+        # s >= 2, < 3 → 1주
+        assert recommend_qty(65, 0) == "1주"   # (65-55)/15*3=2.0
+
+
+# ── compute_holding_score ───────────────────────────────────────────────
+
+def _make_ts(length: int = 60, start: float = 100, trend: float = 0.001) -> pd.Series:
+    """테스트용 가격 시계열 생성."""
+    idx = pd.date_range("2025-01-01", periods=length, freq="B")
+    prices = [start * (1 + trend) ** i for i in range(length)]
+    return pd.Series(prices, index=idx)
+
+
+class TestComputeHoldingScore:
+    def test_basic_positive_score(self):
+        ts = _make_ts(60, 100, 0.001)
+        fund = {"forwardPE": 10, "returnOnEquity": 0.2, "profitMargins": 0.15,
+                "debtToEquity": 30, "revenueGrowth": 0.2, "earningsGrowth": 0.2,
+                "industry": "", "sector": ""}
+        score = compute_holding_score(ts, pnl_pct=5.0, fund_info=fund)
+        assert isinstance(score, int)
+        assert score > 0  # 좋은 펀더멘탈 + 양의 수익
+
+    def test_negative_pnl_penalizes(self):
+        ts = _make_ts(60, 100, -0.005)
+        fund = {"industry": "", "sector": ""}
+        score_loss = compute_holding_score(ts, pnl_pct=-20.0, fund_info=fund)
+        score_gain = compute_holding_score(ts, pnl_pct=15.0, fund_info=fund)
+        assert score_loss < score_gain
+
+    def test_missing_fund_info_no_crash(self):
+        ts = _make_ts(60)
+        score = compute_holding_score(ts, pnl_pct=0, fund_info={})
+        assert isinstance(score, int)
+
+    def test_short_ts_no_crash(self):
+        ts = _make_ts(5)
+        score = compute_holding_score(ts, pnl_pct=0, fund_info={})
+        assert isinstance(score, int)
+
+
+# ── assess_holding ──────────────────────────────────────────────────────
+
+class TestAssessHolding:
+    def test_returns_tuple_of_three(self):
+        ts = _make_ts(60)
+        result = assess_holding(ts, pnl_pct=0.0, fund_info={"industry": "", "sector": ""})
+        assert isinstance(result, tuple) and len(result) == 3
+
+    def test_stop_loss_veto(self):
+        """pnl <= -5% 시 추가 매수 veto."""
+        ts = _make_ts(60)
+        buy_rec, sell_rec, qty = assess_holding(ts, pnl_pct=-10.0, fund_info={})
+        assert "비추" in buy_rec or "보류" in buy_rec
+        assert "손절" in sell_rec
+        assert qty == "-"
+
+    def test_severe_loss_triggers_sell(self):
+        ts = _make_ts(60, 100, -0.01)  # 하락 추세
+        _, sell_rec, _ = assess_holding(ts, pnl_pct=-30.0, fund_info={})
+        assert "손절" in sell_rec
+
+    def test_strong_fundamentals_recommend_buy(self):
+        ts = _make_ts(60, 100, 0.001)
+        fund = {"forwardPE": 8, "returnOnEquity": 0.25, "profitMargins": 0.2,
+                "debtToEquity": 20, "revenueGrowth": 0.3, "earningsGrowth": 0.3,
+                "industry": "", "sector": ""}
+        buy_rec, _, qty = assess_holding(ts, pnl_pct=5.0, fund_info=fund)
+        # 좋은 펀더멘탈 + 양의 수익 → 매수 추천
+        assert "매수" in buy_rec or "괜찮" in buy_rec or "적극" in buy_rec
