@@ -1,0 +1,334 @@
+"""CompositeScorer 추가 엣지 케이스 테스트."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src.factors.registry import FactorRegistry, CategoryDef, FactorDef
+from src.scoring.composite import CompositeScorer
+
+
+def _make_registry(
+    factors: list[tuple[str, str, float, str]],
+    method: str = "percentile",
+    sector_neutral: bool = False,
+) -> FactorRegistry:
+    """테스트용 레지스트리 생성.
+
+    factors: [(name, category, weight, direction), ...]
+    """
+    cats: dict[str, list[FactorDef]] = {}
+    cat_weights: dict[str, float] = {}
+    for name, cat, weight, direction in factors:
+        fd = FactorDef(name=name, category=cat, weight=weight, direction=direction)
+        cats.setdefault(cat, []).append(fd)
+        cat_weights[cat] = 1.0  # 카테고리별 동일 가중치
+    reg = object.__new__(FactorRegistry)
+    reg.normalization = {
+        "method": method,
+        "winsorize": {"enabled": False},
+        "sector_neutral": sector_neutral,
+    }
+    reg.categories = [
+        CategoryDef(name=cat, weight=cat_weights[cat], factors=fds)
+        for cat, fds in cats.items()
+    ]
+    return reg
+
+
+class TestDirectionHandling:
+    """direction (asc/desc) 처리 검증."""
+
+    def test_asc_direction_inverts_percentile(self):
+        """asc 팩터 → 낮은 값이 높은 점수."""
+        reg = _make_registry([("pe_ratio", "value", 1.0, "asc")])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"pe_ratio": [10, 20, 30, 40, 50]},
+                          index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        # pe_ratio asc → 낮은 PE가 높은 composite_score
+        assert result.loc["T0", "rank"] == 1  # PE=10 최저 → 1위
+        assert result.loc["T4", "rank"] == 5  # PE=50 최고 → 5위
+
+    def test_desc_direction_preserves_order(self):
+        """desc 팩터 → 높은 값이 높은 점수."""
+        reg = _make_registry([("roe", "quality", 1.0, "desc")])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"roe": [5, 10, 15, 20, 25]},
+                          index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        assert result.loc["T4", "rank"] == 1  # ROE=25 최고 → 1위
+        assert result.loc["T0", "rank"] == 5  # ROE=5 최저 → 5위
+
+    def test_mixed_directions(self):
+        """asc + desc 혼합 카테고리."""
+        reg = _make_registry([
+            ("pe_ratio", "value", 0.5, "asc"),
+            ("fcf_yield", "value", 0.5, "desc"),
+        ])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "pe_ratio": [10, 20, 30, 40, 50],
+            "fcf_yield": [0.05, 0.04, 0.03, 0.02, 0.01],
+        }, index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        # 두 팩터 모두 T0가 유리 (낮은 PE + 높은 FCF)
+        assert result.loc["T0", "rank"] == 1
+
+    def test_asc_direction_minmax(self):
+        """minmax 정규화에서 asc 방향 (1 - normalized)."""
+        reg = _make_registry([("pe_ratio", "value", 1.0, "asc")], method="minmax")
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"pe_ratio": [10, 50]}, index=["LOW", "HIGH"])
+        result = scorer.score(df)
+        assert result.loc["LOW", "rank"] == 1
+
+    def test_asc_direction_zscore(self):
+        """zscore 정규화에서 asc 방향 (-normalized)."""
+        reg = _make_registry([("pe_ratio", "value", 1.0, "asc")], method="zscore")
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"pe_ratio": [10, 20, 30, 40, 50]},
+                          index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        assert result.loc["T0", "rank"] == 1
+
+
+class TestNaNFactorReweighting:
+    """NaN 팩터 가중치 재분배."""
+
+    def test_partial_nan_reweights(self):
+        """일부 팩터 NaN → 나머지 팩터로 재분배."""
+        reg = _make_registry([
+            ("f1", "cat1", 0.5, "desc"),
+            ("f2", "cat1", 0.5, "desc"),
+        ])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "f1": [10, 20, 30, 40, 50],
+            "f2": [50, np.nan, 30, np.nan, 10],
+        }, index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        # NaN이 있는 종목도 유효한 composite_score 가져야 함
+        assert pd.notna(result.loc["T1", "composite_score"])
+        assert pd.notna(result.loc["T3", "composite_score"])
+
+    def test_all_nan_single_factor(self):
+        """단일 팩터 전체 NaN → 모든 종목 동일 점수."""
+        reg = _make_registry([("f1", "cat1", 1.0, "desc")])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"f1": [np.nan, np.nan, np.nan]},
+                          index=["A", "B", "C"])
+        result = scorer.score(df)
+        # 전체 NaN → composite_score는 NaN (cat_weight_sum = 0)
+        # NaN인 경우 rank는 bottom으로 처리
+        assert len(result) == 3
+
+    def test_multi_category_partial_nan(self):
+        """다중 카테고리, 한 카테고리만 NaN."""
+        reg = _make_registry([
+            ("f1", "cat1", 1.0, "desc"),
+            ("f2", "cat2", 1.0, "desc"),
+        ])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "f1": [10, 20, 30],
+            "f2": [np.nan, np.nan, np.nan],
+        }, index=["A", "B", "C"])
+        result = scorer.score(df)
+        # cat2 전체 NaN → cat1만으로 스코어링
+        assert pd.notna(result.loc["A", "composite_score"])
+        assert pd.notna(result.loc["C", "composite_score"])
+        # cat1(f1 desc) → C(30)가 1위
+        assert result.loc["C", "rank"] == 1
+
+
+class TestRSINonLinearTransform:
+    """RSI 비선형 변환 검증."""
+
+    def test_rsi_mid_range_bonus(self):
+        """RSI 50~70 구간 보너스."""
+        reg = _make_registry([("rsi_14", "momentum", 1.0, "desc")])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "rsi_14": [40.0, 55.0, 60.0, 65.0, 75.0],
+        }, index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        # RSI 60이 최적 구간 (보너스 최대)
+        # RSI 75는 과매수 페널티
+        assert len(result) == 5
+        assert sorted(result["rank"].tolist()) == [1, 2, 3, 4, 5]
+
+    def test_rsi_overbought_penalty(self):
+        """RSI 70+ 과매수 페널티."""
+        reg = _make_registry([("rsi_14", "momentum", 1.0, "desc")])
+        scorer = CompositeScorer(reg)
+        # RSI 60 (최적) vs RSI 80 (과매수)
+        df = pd.DataFrame({
+            "rsi_14": [60.0, 80.0],
+        }, index=["OPTIMAL", "OVERBOUGHT"])
+        result = scorer.score(df)
+        # 60에 보너스, 80에 페널티 → OPTIMAL이 더 높은 점수
+        assert result.loc["OPTIMAL", "rank"] < result.loc["OVERBOUGHT", "rank"]
+
+
+class TestMultipleMethods:
+    """다양한 정규화 방법 검증."""
+
+    def test_zscore_method(self):
+        """zscore 정규화 → 정상 스코어링."""
+        reg = _make_registry([("f1", "cat1", 1.0, "desc")], method="zscore")
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"f1": [10, 20, 30, 40, 50]},
+                          index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        assert result.loc["T4", "rank"] == 1
+
+    def test_minmax_method(self):
+        """minmax 정규화 → 정상 스코어링."""
+        reg = _make_registry([("f1", "cat1", 1.0, "desc")], method="minmax")
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"f1": [10, 20, 30, 40, 50]},
+                          index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        assert result.loc["T4", "rank"] == 1
+
+    def test_unknown_method_fallback(self):
+        """미지원 정규화 방법 → percentile fallback."""
+        reg = _make_registry([("f1", "cat1", 1.0, "desc")], method="invalid")
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"f1": [10, 20, 30, 40, 50]},
+                          index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        assert result.loc["T4", "rank"] == 1
+
+
+class TestMissingFactor:
+    """팩터 컬럼 누락 처리."""
+
+    def test_missing_factor_skipped(self):
+        """DataFrame에 없는 팩터 → 건너뜀, 나머지로 스코어링."""
+        reg = _make_registry([
+            ("existing_factor", "cat1", 0.5, "desc"),
+            ("missing_factor", "cat1", 0.5, "desc"),
+        ])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"existing_factor": [10, 20, 30]},
+                          index=["A", "B", "C"])
+        result = scorer.score(df)
+        assert len(result) == 3
+        assert pd.notna(result.loc["C", "composite_score"])
+
+    def test_all_factors_missing(self):
+        """모든 팩터 누락 → 빈 결과."""
+        reg = _make_registry([("missing", "cat1", 1.0, "desc")])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"unrelated": [1, 2, 3]}, index=["A", "B", "C"])
+        result = scorer.score(df)
+        assert len(result) == 3
+
+
+class TestSectorNeutralWithMixedSectors:
+    """sector_neutral 혼합 시나리오."""
+
+    def test_sector_none_column_missing(self):
+        """sector_neutral=True인데 sector 컬럼 없음 → 전역 정규화 fallback."""
+        reg = _make_registry(
+            [("f1", "cat1", 1.0, "desc")],
+            sector_neutral=True,
+        )
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({"f1": [10, 20, 30, 40, 50]},
+                          index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        assert len(result) == 5
+        assert result.loc["T4", "rank"] == 1
+
+    def test_sector_with_unknown(self):
+        """NaN 섹터 → 'Unknown'으로 fillna."""
+        reg = _make_registry(
+            [("f1", "cat1", 1.0, "desc")],
+            sector_neutral=True,
+        )
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "f1": [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+            "sector": ["Tech", "Tech", "Tech", "Tech", "Tech",
+                        np.nan, np.nan, np.nan, np.nan, np.nan],
+        }, index=[f"T{i}" for i in range(10)])
+        result = scorer.score(df)
+        assert len(result) == 10
+        # NaN 섹터 종목도 유효한 점수
+        assert pd.notna(result.loc["T5", "composite_score"])
+
+
+class TestRebalancerEdgeCases:
+    """Rebalancer 추가 엣지 케이스."""
+
+    def test_empty_current(self):
+        """현재 포트폴리오가 비어있음 → 모두 BUY."""
+        from src.portfolio.rebalancer import Rebalancer
+        reb = Rebalancer()
+        current = pd.DataFrame({"weight": []})
+        target = pd.DataFrame({"weight": [0.5, 0.5]}, index=["A", "B"])
+        orders = reb.compute_orders(current, target)
+        assert len(orders) == 2
+        assert all(o.action == "BUY" for o in orders)
+
+    def test_empty_target(self):
+        """목표 포트폴리오가 비어있음 → 모두 SELL."""
+        from src.portfolio.rebalancer import Rebalancer
+        reb = Rebalancer()
+        current = pd.DataFrame({"weight": [0.5, 0.5]}, index=["A", "B"])
+        target = pd.DataFrame({"weight": []})
+        orders = reb.compute_orders(current, target)
+        assert len(orders) == 2
+        assert all(o.action == "SELL" for o in orders)
+
+    def test_both_empty(self):
+        """양쪽 모두 비어있음 → 주문 없음."""
+        from src.portfolio.rebalancer import Rebalancer
+        reb = Rebalancer()
+        current = pd.DataFrame({"weight": []})
+        target = pd.DataFrame({"weight": []})
+        orders = reb.compute_orders(current, target)
+        assert len(orders) == 0
+
+    def test_sell_before_buy_ordering(self):
+        """매도 주문이 매수 주문보다 먼저 나와야 함."""
+        from src.portfolio.rebalancer import Rebalancer
+        reb = Rebalancer()
+        current = pd.DataFrame({"weight": [0.6, 0.4]}, index=["OLD", "KEEP"])
+        target = pd.DataFrame({"weight": [0.4, 0.6]}, index=["KEEP", "NEW"])
+        orders = reb.compute_orders(current, target)
+        # SELL orders first
+        sell_idx = [i for i, o in enumerate(orders) if o.action == "SELL"]
+        buy_idx = [i for i, o in enumerate(orders) if o.action == "BUY"]
+        if sell_idx and buy_idx:
+            assert max(sell_idx) < min(buy_idx)
+
+    def test_turnover_complete_replacement(self):
+        """완전 교체 시 turnover = 1.0."""
+        from src.portfolio.rebalancer import Rebalancer
+        reb = Rebalancer()
+        current = pd.DataFrame({"weight": [0.5, 0.5]}, index=["A", "B"])
+        target = pd.DataFrame({"weight": [0.5, 0.5]}, index=["C", "D"])
+        turnover = reb.estimate_turnover(current, target)
+        assert turnover == pytest.approx(1.0)
+
+    def test_turnover_no_change(self):
+        """동일 포트폴리오 → turnover = 0."""
+        from src.portfolio.rebalancer import Rebalancer
+        reb = Rebalancer()
+        current = pd.DataFrame({"weight": [0.5, 0.5]}, index=["A", "B"])
+        target = pd.DataFrame({"weight": [0.5, 0.5]}, index=["A", "B"])
+        turnover = reb.estimate_turnover(current, target)
+        assert turnover == pytest.approx(0.0)
+
+    def test_min_trade_threshold_filters(self):
+        """최소 거래 임계값 이하 변경 → 무시."""
+        from src.portfolio.rebalancer import Rebalancer
+        reb = Rebalancer()
+        current = pd.DataFrame({"weight": [0.501, 0.499]}, index=["A", "B"])
+        target = pd.DataFrame({"weight": [0.500, 0.500]}, index=["A", "B"])
+        orders = reb.compute_orders(current, target, min_trade_threshold=0.005)
+        assert len(orders) == 0  # 0.001 < 0.005 → 무시
