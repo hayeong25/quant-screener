@@ -193,10 +193,15 @@ class DartFetcher:
             report_attempts.append((year_prev, "11014"))  # 전년 3분기 (11월 제출)
             report_attempts.append((year_prev, "11012"))  # 전년 반기 (8월 제출)
         report_attempts.append((year_prev2, "11011"))  # 전전년도 사업보고서
+        # 사업보고서 누락 시 분기/반기 보고서 fallback (비표준 결산월 기업 대응)
         if now.month >= 11:
             report_attempts.append((year_prev, "11014"))  # 3분기
+        elif now.month >= 4:
+            report_attempts.append((year_prev, "11014"))  # 3분기 fallback
         if now.month >= 8:
             report_attempts.append((year_prev, "11012"))  # 반기
+        elif now.month >= 4:
+            report_attempts.append((year_prev, "11012"))  # 반기 fallback
 
         records = []
         success = 0

@@ -52,7 +52,7 @@ def compute_bollinger(
         return 0.0, 0.0, 0.0
     middle = ts.rolling(window).mean().iloc[-1]
     std = ts.rolling(window).std().iloc[-1]
-    if pd.isna(middle) or pd.isna(std):
+    if pd.isna(middle) or pd.isna(std) or std == 0:
         return 0.0, 0.0, 0.0
     upper = float(middle + num_std * std)
     lower = float(middle - num_std * std)
