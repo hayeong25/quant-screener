@@ -403,6 +403,14 @@ def analyze_trend_quality(prices: pd.DataFrame) -> pd.DataFrame:
     logger.info("추세 품질 분석 중...")
     results = []
 
+    # 벡터화된 MA 사전계산 (루프 내 개별 rolling 제거 → 성능 개선)
+    if prices.empty or len(prices) == 0:
+        logger.info("추세 분석 완료: 0종목 (빈 가격 데이터)")
+        return pd.DataFrame()
+    _ma50_all = prices.rolling(50).mean().iloc[-1]
+    _ma200_all = prices.rolling(200).mean().iloc[-1]
+    _last_all = prices.iloc[-1]
+
     for ticker in prices.columns:
         ts = prices[ticker].dropna()
         if len(ts) < 252:
@@ -432,9 +440,9 @@ def analyze_trend_quality(prices: pd.DataFrame) -> pd.DataFrame:
         monthly = ts_1y.resample("ME").last().pct_change(fill_method=None).dropna()
         pos_months = int((monthly > 0).sum())
 
-        ma50 = ts.rolling(50).mean().iloc[-1]
-        ma200 = ts.rolling(200).mean().iloc[-1] if len(ts) >= 200 else np.nan
-        current = ts.iloc[-1]
+        ma50 = _ma50_all[ticker]
+        ma200 = _ma200_all[ticker] if len(ts) >= 200 else np.nan
+        current = _last_all[ticker]
 
         results.append({
             "ticker": ticker,
@@ -667,12 +675,7 @@ def comprehensive_scoring(
     constructor = PortfolioConstructor(f"{config_dir}/universe.yaml")
     constructor._top_n = len(top)
     portfolio = constructor.equal_weight(result[save_cols].loc[top.index])
-    _port_cfg = {}
-    try:
-        with open(Path(config_dir) / "universe.yaml", encoding="utf-8") as _f:
-            _port_cfg = (yaml.safe_load(_f) or {}).get("portfolio", {})
-    except Exception as _cfg_err:
-        logger.debug("포트폴리오 설정 로드 실패 (기본값 사용): %s", _cfg_err)
+    _port_cfg = _uni_all.get("portfolio", {})
     _max_pos = _port_cfg.get("max_position", round(1.0 / effective_top_n + 0.005, 3))
     _max_sec = _port_cfg.get("max_sector_weight", 0.25)
     _sec_map = factors["sector"] if "sector" in factors.columns else None

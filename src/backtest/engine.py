@@ -420,7 +420,7 @@ def run_walkforward_backtest(
         scored_with_date = scored.copy()
         scored_with_date["date"] = reb_date
         scored_with_date = scored_with_date.set_index("date", append=True)
-        scored_with_date = scored_with_date.swaplevel()
+        scored_with_date = scored_with_date.swaplevel(0, 1)
         all_signals.append(scored_with_date)
 
         logger.info("  %s: %d종목 스코어링 완료",
