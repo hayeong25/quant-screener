@@ -142,6 +142,32 @@ class TestFlatPrice:
 # ── Extreme RSI values ───────────────────────────────────────────────
 
 
+class TestNearZeroEpsilon:
+    """R46: 부동소수점 근사 0 처리."""
+
+    def test_rsi_near_zero_loss_returns_100(self):
+        """avg_loss ≈ 0 (1e-15) → RSI = 100."""
+        # 거의 순수 상승이지만 미세한 하락 1건
+        prices = list(range(1, 30))
+        prices[15] = prices[14] - 1e-12  # 극미한 하락
+        ts = pd.Series(prices, dtype=float)
+        rsi = compute_rsi(ts)
+        assert rsi == pytest.approx(100.0)
+
+    def test_bollinger_near_zero_std_returns_zero(self):
+        """std ≈ 0 (1e-15) → (0, 0, 0) 반환."""
+        # 거의 동일한 가격 + 극미한 변동
+        ts = pd.Series([100.0 + i * 1e-14 for i in range(25)])
+        u, m, l = compute_bollinger(ts)
+        assert u == 0.0 and m == 0.0 and l == 0.0
+
+    def test_rsi_exact_zero_gain_loss_returns_50(self):
+        """gain=0, loss=0 (완전 횡보) → RSI = 50."""
+        ts = pd.Series([100.0] * 30)
+        rsi = compute_rsi(ts)
+        assert rsi == pytest.approx(50.0)
+
+
 class TestExtremeRSI:
     """극단적 가격 움직임에서 RSI 범위."""
 

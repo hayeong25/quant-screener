@@ -344,6 +344,10 @@ def run_walkforward_backtest(
 
     engine = BacktestEngine(config_path, market=market)
 
+    if prices.empty:
+        logger.warning("가격 데이터 없음 — 백테스트 중단")
+        return BacktestResult.empty()
+
     # 리밸런싱 날짜 생성
     date_range = prices.index
     reb_dates = pd.date_range(

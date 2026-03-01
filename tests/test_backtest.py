@@ -272,3 +272,33 @@ class TestEngineSingleTickerSignal:
         result = engine.run(signals, prices, top_n=5)
         # 크래시 없이 결과 반환
         assert isinstance(result, BacktestResult)
+
+
+# ── R46: 빈 prices 가드 ──────────────────────────────────────────────
+
+
+class TestWalkforwardEmptyPrices:
+    """run_walkforward_backtest에 빈 prices 전달 시 안전 반환."""
+
+    def test_empty_prices_returns_empty_result(self, tmp_path):
+        """빈 DataFrame → BacktestResult.empty() 반환, 크래시 없음."""
+        from src.backtest.engine import run_walkforward_backtest
+
+        settings = tmp_path / "settings.yaml"
+        settings.write_text(
+            "backtest:\n  round_trip_cost_pct: 0.1\n  max_position_weight: 0.05\n",
+            encoding="utf-8",
+        )
+
+        empty_prices = pd.DataFrame()
+        empty_bench = pd.Series(dtype=float)
+
+        result = run_walkforward_backtest(
+            prices=empty_prices,
+            benchmark_prices=empty_bench,
+            fundamentals_fetcher=lambda t: pd.DataFrame(),
+            factor_calculator=lambda f, p, b: pd.DataFrame(),
+            config_path=str(settings),
+        )
+        assert isinstance(result, BacktestResult)
+        assert result.portfolio_returns.empty

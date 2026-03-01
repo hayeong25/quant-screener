@@ -17,9 +17,9 @@ def compute_rsi(ts: pd.Series, period: int = 14) -> float:
     loss = (-delta.where(delta < 0, 0.0)).ewm(com=period - 1, min_periods=period).mean()
     _gv = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
     _lv = float(loss.iloc[-1]) if pd.notna(loss.iloc[-1]) else 0.0
-    if _gv == 0 and _lv == 0:
+    if abs(_gv) < 1e-10 and abs(_lv) < 1e-10:
         return 50.0  # 완전 횡보 — 중립
-    if _lv == 0:
+    if abs(_lv) < 1e-10:
         return 100.0  # 손실 없음 → RSI 정의상 100
     rs = _gv / _lv
     return 100 - (100 / (1 + rs))
@@ -54,7 +54,7 @@ def compute_bollinger(
         return 0.0, 0.0, 0.0
     middle = ts.rolling(window).mean().iloc[-1]
     std = ts.rolling(window).std().iloc[-1]
-    if pd.isna(middle) or pd.isna(std) or std == 0:
+    if pd.isna(middle) or pd.isna(std) or abs(std) < 1e-10:
         return 0.0, 0.0, 0.0
     upper = float(middle + num_std * std)
     lower = float(middle - num_std * std)
