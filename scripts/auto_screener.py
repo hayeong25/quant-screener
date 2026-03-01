@@ -1228,9 +1228,10 @@ def _run_hourly_loop(
                 except Exception as te:
                     logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
             _remaining = 3600 - (time.time() - _start)
-            if _remaining > 0:
-                logger.info("다음 실행: %.0f초 후", _remaining)
-                time.sleep(_remaining)
+            _sleep = max(60, _remaining)  # 최소 60초 보장 (rate limit 폭주 방지)
+            if _sleep > 0:
+                logger.info("다음 실행: %.0f초 후", _sleep)
+                time.sleep(_sleep)
         else:
             if was_open:
                 logger.info("%s 장 마감 — 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",

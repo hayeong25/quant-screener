@@ -1046,7 +1046,7 @@ if my_holdings:
                     _sell_ts = hold_prices[_tk].dropna()
                 else:
                     import yfinance as _yf_sell
-                    _sell_ts = _yf_sell.download(_tk, period="1y", auto_adjust=True, progress=False)["Close"]
+                    _sell_ts = _yf_sell.download(_tk, period="1y", auto_adjust=True, progress=False, timeout=30)["Close"]
                     if isinstance(_sell_ts, pd.DataFrame):
                         _sell_ts = _sell_ts.iloc[:, 0]
                     _sell_ts = _sell_ts.dropna()
