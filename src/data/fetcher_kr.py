@@ -3,10 +3,34 @@
 from __future__ import annotations
 
 import logging
+import time
 
 import pandas as pd
 
 logger = logging.getLogger(__name__)
+
+
+def _fetch_listing_with_retry(
+    fdr, listing_type: str, max_retries: int = 2, delay: float = 3.0,
+) -> pd.DataFrame:
+    """fdr.StockListing 호출을 재시도 포함하여 수행한다."""
+    for attempt in range(max_retries + 1):
+        try:
+            df = fdr.StockListing(listing_type)
+            if df is not None and not df.empty:
+                return df
+            if attempt < max_retries:
+                logger.debug("%s 빈 응답 — %g초 후 재시도 (%d/%d)",
+                             listing_type, delay, attempt + 1, max_retries)
+                time.sleep(delay)
+        except Exception as e:
+            if attempt < max_retries:
+                logger.debug("%s 수집 실패: %s — %g초 후 재시도 (%d/%d)",
+                             listing_type, e, delay, attempt + 1, max_retries)
+                time.sleep(delay)
+            else:
+                raise
+    return pd.DataFrame()
 
 
 def fetch_korean_universe(
@@ -27,11 +51,12 @@ def fetch_korean_universe(
     name_map: dict[str, str] = {}
     sector_map: dict[str, str] = {}
 
-    # KRX-DESC에서 섹터/업종 매핑 수집 (Code → Sector)
+    # KRX-DESC에서 섹터/업종 매핑 수집 (Code → Sector) — 결과 캐싱
     krx_sector: dict[str, str] = {}
+    krx_desc_df: pd.DataFrame = pd.DataFrame()
     try:
-        desc = fdr.StockListing("KRX-DESC")
-        for _, row in desc.iterrows():
+        krx_desc_df = _fetch_listing_with_retry(fdr, "KRX-DESC")
+        for _, row in krx_desc_df.iterrows():
             code = row.get("Code", "")
             sector = row.get("Sector", "")
             if code and sector:
@@ -42,64 +67,66 @@ def fetch_korean_universe(
 
     # KOSPI 시가총액 상위
     try:
-        kospi = fdr.StockListing("KOSPI")
-        kospi = kospi[kospi["Marcap"] > 0].nlargest(kospi_top_n, "Marcap")
-        for _, row in kospi.iterrows():
-            code = row["Code"]
-            tk = f"{code}.KS"
-            tickers.append(tk)
-            name_map[tk] = row["Name"]
-            if code in krx_sector:
-                sector_map[tk] = krx_sector[code]
-        logger.info("  KOSPI: %d종목", len(kospi))
+        kospi = _fetch_listing_with_retry(fdr, "KOSPI")
+        if not kospi.empty and "Marcap" in kospi.columns:
+            kospi = kospi[kospi["Marcap"] > 0].nlargest(kospi_top_n, "Marcap")
+            for _, row in kospi.iterrows():
+                code = row["Code"]
+                tk = f"{code}.KS"
+                tickers.append(tk)
+                name_map[tk] = row["Name"]
+                if code in krx_sector:
+                    sector_map[tk] = krx_sector[code]
+        logger.info("  KOSPI: %d종목", len(kospi) if not kospi.empty else 0)
     except Exception as e:
         logger.warning("KOSPI 수집 실패: %s", e)
 
     # KOSDAQ 시가총액 상위
     try:
-        kosdaq = fdr.StockListing("KOSDAQ")
-        kosdaq = kosdaq[kosdaq["Marcap"] > 0].nlargest(kosdaq_top_n, "Marcap")
-        for _, row in kosdaq.iterrows():
-            code = row["Code"]
-            tk = f"{code}.KQ"
-            tickers.append(tk)
-            name_map[tk] = row["Name"]
-            if code in krx_sector:
-                sector_map[tk] = krx_sector[code]
-        logger.info("  KOSDAQ: %d종목", len(kosdaq))
+        kosdaq = _fetch_listing_with_retry(fdr, "KOSDAQ")
+        if not kosdaq.empty and "Marcap" in kosdaq.columns:
+            kosdaq = kosdaq[kosdaq["Marcap"] > 0].nlargest(kosdaq_top_n, "Marcap")
+            for _, row in kosdaq.iterrows():
+                code = row["Code"]
+                tk = f"{code}.KQ"
+                tickers.append(tk)
+                name_map[tk] = row["Name"]
+                if code in krx_sector:
+                    sector_map[tk] = krx_sector[code]
+        logger.info("  KOSDAQ: %d종목", len(kosdaq) if not kosdaq.empty else 0)
     except Exception as e:
         logger.warning("KOSDAQ 수집 실패: %s", e)
 
-    # KOSPI/KOSDAQ 모두 실패 시 KRX-DESC fallback
-    if not tickers and krx_sector:
+    # KOSPI/KOSDAQ 모두 실패 시 KRX-DESC fallback (캐싱된 결과 재사용)
+    if not tickers:
         logger.warning("KOSPI/KOSDAQ 수집 실패 — KRX-DESC fallback으로 유니버스 구성")
         try:
-            desc = fdr.StockListing("KRX-DESC")
-            # Marcap 컬럼이 있으면 시가총액 기준, 없으면 상위 N개만
+            desc = krx_desc_df if not krx_desc_df.empty else _fetch_listing_with_retry(fdr, "KRX-DESC")
             max_n = kospi_top_n + kosdaq_top_n
-            if "Marcap" in desc.columns:
-                desc = desc[desc["Marcap"] > 0].nlargest(max_n, "Marcap")
-            else:
-                desc = desc.head(max_n)
-                logger.info("  KRX-DESC Marcap 없음 — 상위 %d종목만 사용", max_n)
-            for _, row in desc.iterrows():
-                code = str(row.get("Code", ""))
-                name = str(row.get("Name", code))
-                market = str(row.get("Market", ""))
-                if not code or len(code) != 6:
-                    continue
-                suffix = ".KQ" if market in ("KOSDAQ", "코스닥") else ".KS"
-                tk = f"{code}{suffix}"
-                tickers.append(tk)
-                name_map[tk] = name
-                if code in krx_sector:
-                    sector_map[tk] = krx_sector[code]
-            logger.info("  KRX-DESC fallback: %d종목", len(tickers))
+            if not desc.empty:
+                if "Marcap" in desc.columns:
+                    desc = desc[desc["Marcap"] > 0].nlargest(max_n, "Marcap")
+                else:
+                    desc = desc.head(max_n)
+                    logger.info("  KRX-DESC Marcap 없음 — 상위 %d종목만 사용", max_n)
+                for _, row in desc.iterrows():
+                    code = str(row.get("Code", ""))
+                    name = str(row.get("Name", code))
+                    market = str(row.get("Market", ""))
+                    if not code or len(code) != 6:
+                        continue
+                    suffix = ".KQ" if market in ("KOSDAQ", "코스닥") else ".KS"
+                    tk = f"{code}{suffix}"
+                    tickers.append(tk)
+                    name_map[tk] = name
+                    if code in krx_sector:
+                        sector_map[tk] = krx_sector[code]
+                logger.info("  KRX-DESC fallback: %d종목", len(tickers))
         except Exception as e:
             logger.error("KRX-DESC fallback도 실패: %s", e)
 
     if not tickers:
-        logger.error("KR 유니버스 0종목 — KOSPI/KOSDAQ 및 KRX-DESC 수집 모두 실패")
+        logger.error("KR 유니버스 0종목 — KOSPI/KOSDAQ 수집 모두 실패")
     logger.info("유니버스: %d종목 (섹터 매핑: %d종목)", len(tickers), len(sector_map))
     return tickers, name_map, sector_map
 
