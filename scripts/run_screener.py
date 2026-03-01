@@ -185,6 +185,7 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
 
     records = []
     total = len(tickers)
+    rate_limited_tickers: list[str] = []
 
     logger.info("재무 데이터 수집 시작: %d개 종목", total)
 
@@ -210,9 +211,54 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
 
                 records.append(row)
             except Exception as e:
-                logger.warning("  %s 건너뜀: %s", symbol, e)
+                err_str = str(e)
+                if "Rate" in err_str or "Too Many" in err_str or "rate" in err_str:
+                    rate_limited_tickers.append(symbol)
+                else:
+                    logger.warning("  %s 건너뜀: %s", symbol, e)
 
         time.sleep(1.0)  # rate limit 방지 (0.2s → 1.0s)
+
+    # rate limit된 티커가 있으면 대기 후 재시도 (최대 3회)
+    if rate_limited_tickers:
+        logger.warning("rate limit된 티커 %d개 감지 — 대기 후 재시도", len(rate_limited_tickers))
+        for retry in range(3):
+            time.sleep(90)  # 90초 대기
+            try:
+                _test = yf.Ticker("AAPL").info
+                if not (_test and _test.get("symbol")):
+                    logger.info("rate limit 아직 유지 중... (재시도 %d/3)", retry + 1)
+                    continue
+            except Exception:
+                logger.info("rate limit 아직 유지 중... (재시도 %d/3)", retry + 1)
+                continue
+
+            logger.info("rate limit 해제 확인 — %d개 티커 재시도 (시도 %d/3)", len(rate_limited_tickers), retry + 1)
+            still_limited: list[str] = []
+            for ri in range(0, len(rate_limited_tickers), batch_size):
+                rbatch = rate_limited_tickers[ri : ri + batch_size]
+                rticker_objs = yf.Tickers(" ".join(rbatch))
+                for symbol in rbatch:
+                    try:
+                        tk_obj = rticker_objs.tickers[symbol]
+                        info = tk_obj.info or {}
+                        row = {"ticker": symbol}
+                        for f in fields:
+                            row[f] = info.get(f)
+                        row = _extract_financial_statements(tk_obj, row)
+                        records.append(row)
+                    except Exception as e:
+                        err_str = str(e)
+                        if "Rate" in err_str or "Too Many" in err_str or "rate" in err_str:
+                            still_limited.append(symbol)
+                        else:
+                            logger.warning("  %s 건너뜀: %s", symbol, e)
+                time.sleep(1.0)
+            rate_limited_tickers = still_limited
+            if not rate_limited_tickers:
+                break
+        if rate_limited_tickers:
+            logger.warning("rate limit 재시도 후에도 %d개 티커 수집 실패", len(rate_limited_tickers))
 
     if not records:
         logger.error("재무 데이터 수집 실패: 모든 종목에서 데이터를 가져오지 못함 (yfinance rate limit 가능)")

@@ -785,28 +785,32 @@ def _fetch_fundamentals_with_rate_limit_wait(
         except Exception as e:
             logger.warning("DART 연동 오류 (yfinance fallback): %s", e)
 
-    if fundamentals.empty:
-        logger.warning("재무 데이터 0건 — yfinance rate limit 감지. 1분 간격으로 해제 대기 시작...")
+    _coverage = len(fundamentals) / max(len(tickers), 1) if not fundamentals.empty else 0.0
+
+    if _coverage < 0.3:
+        _msg = "0건" if fundamentals.empty else f"{len(fundamentals)}건 (수집률 {_coverage:.0%})"
+        logger.warning("재무 데이터 %s — yfinance rate limit 감지. 1분 간격으로 해제 대기 시작...", _msg)
         attempt = 0
         max_wait_attempts = 120  # 최대 2시간
-        while fundamentals.empty and attempt < max_wait_attempts:
+        while _coverage < 0.3 and attempt < max_wait_attempts:
             attempt += 1
             time.sleep(60)
             try:
                 _test = yf.Ticker("AAPL").info
                 if _test and _test.get("symbol"):
                     logger.info("rate limit 해제 확인 (%d분 후) — 30초 추가 대기 후 재시도", attempt)
-                    time.sleep(30)  # 즉시 전체 재시도 시 재차 rate limit 방지
+                    time.sleep(30)
                     fundamentals = fetch_fundamentals(tickers)
-                    if not fundamentals.empty:
+                    _coverage = len(fundamentals) / max(len(tickers), 1) if not fundamentals.empty else 0.0
+                    if _coverage >= 0.3:
                         break
-                    logger.warning("재시도 실패 — 계속 대기...")
+                    logger.warning("재시도 후 수집률 %.0f%% — 계속 대기...", _coverage * 100)
                 else:
                     logger.info("rate limit 아직 유지 중... (%d분 경과)", attempt)
             except Exception:
                 logger.info("rate limit 아직 유지 중... (%d분 경과)", attempt)
 
-        if fundamentals.empty:
+        if _coverage < 0.3:
             logger.error("rate limit 대기 시간 초과 (%d분) — 파이프라인 중단", max_wait_attempts)
             raise RuntimeError("yfinance rate limit 미해제 — 스크리닝 불가")
 
