@@ -94,8 +94,10 @@ def compute_sell_signals(
     trailing_stop_price = None
     # hold_days=0(미지정)이면 최대 90거래일(약 4.5개월)로 제한하여
     # 수년 전 고점 기준 트레일링 스톱이 무의미해지는 것을 방지
-    if 0 < hold_days < len(ts):
-        ts_since_buy = ts.iloc[-hold_days:]
+    # hold_days는 달력일이므로 거래일로 변환 (주 5/7)
+    _trading_days = max(1, int(hold_days * 5 / 7)) if hold_days > 0 else 0
+    if 0 < _trading_days < len(ts):
+        ts_since_buy = ts.iloc[-_trading_days:]
     elif hold_days == 0:
         ts_since_buy = ts.iloc[-min(90, len(ts)):]
     else:

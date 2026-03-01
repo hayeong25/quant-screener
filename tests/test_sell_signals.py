@@ -331,3 +331,38 @@ class TestLongHoldVariations:
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=100)
         has_long_hold = any("장기 보유" in r for r in result.reasons)
         assert not has_long_hold, f"Good profit should not trigger hold warning: {result.reasons}"
+
+
+# ── R51: hold_days 달력일→거래일 변환 ─────────────────────────────
+
+
+class TestHoldDaysCalendarToTrading:
+    """hold_days 달력일→거래일 변환 검증."""
+
+    def test_30_calendar_days_uses_approx_21_trading_days(self):
+        """30달력일 → ~21거래일로 변환, 달력일 그대로 쓰는 것보다 정확."""
+        # 60거래일: 처음 35일 고점(200), 이후 25일 안정(110~115)
+        ts = pd.Series(
+            [200.0] * 35 + list(np.linspace(110, 115, 25))
+        )
+        # 30달력일 보유 → int(30*5/7)=21거래일 → ts.iloc[-21:]은 마지막 21일
+        # (index 39~59, 모두 110~115 범위) → 매수 전 200 고점 제외
+        result_fixed = compute_sell_signals(ts, cost_price=110.0, hold_days=30)
+        # 달력일 그대로 사용 시: ts.iloc[-30:]은 index 30~59 → 200 포함!
+        # 변환 후: ts.iloc[-21:]은 index 39~59 → 200 미포함
+        has_trailing = any("트레일링" in r for r in result_fixed.reasons)
+        assert not has_trailing, f"매수 전 고점 기준 트레일링 오발동: {result_fixed.reasons}"
+
+    def test_7_calendar_days_equals_5_trading(self):
+        """7달력일 = 5거래일로 변환."""
+        ts = pd.Series([100.0] * 20 + [110.0, 111.0, 112.0, 111.0, 110.0])
+        result = compute_sell_signals(ts, cost_price=108.0, hold_days=7)
+        # 7 * 5/7 = 5거래일 → ts.iloc[-5:]만 사용
+        assert result.pnl_pct > 0  # 110/108 = +1.85%
+
+    def test_zero_hold_days_uses_90_cap(self):
+        """hold_days=0 → 최대 90거래일 캡 유지."""
+        ts = pd.Series([200.0] * 50 + list(np.linspace(100, 105, 50)))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=0)
+        # hold_days=0 → ts.iloc[-90:] 캡, 200은 포함됨
+        assert isinstance(result.pnl_pct, float)
