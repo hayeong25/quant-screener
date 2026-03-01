@@ -37,7 +37,7 @@ class DataFetcher:
             멀티인덱스 DataFrame (columns: ticker, rows: date)
         """
         logger.info("가격 데이터 수집 시작: %d개 종목", len(tickers))
-        data = yf.download(tickers, period=period, group_by="ticker", auto_adjust=True)
+        data = yf.download(tickers, period=period, group_by="ticker", auto_adjust=True, timeout=30)
         logger.info("가격 데이터 수집 완료: %s", data.shape)
         return data
 

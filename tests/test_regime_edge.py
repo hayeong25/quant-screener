@@ -582,7 +582,7 @@ class TestFetchVix:
             result = fetch_vix(period="1mo")
 
         mock_dl.assert_called_once_with(
-            "^VIX", period="1mo", auto_adjust=True, progress=False
+            "^VIX", period="1mo", auto_adjust=True, progress=False, timeout=30
         )
         assert isinstance(result, pd.Series)
         assert len(result) == 5

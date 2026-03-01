@@ -226,7 +226,7 @@ def load_dividend_etfs() -> pd.DataFrame:
 
     # 3개월 가격 데이터
     try:
-        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False, timeout=15)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(tickers[0])
     except Exception as e:
@@ -237,7 +237,7 @@ def load_dividend_etfs() -> pd.DataFrame:
     _etf_latest: dict[str, float] = {}
     try:
         _intra = yf.download(tickers, period="1d", interval="1m",
-                             auto_adjust=True, progress=False, threads=True)["Close"]
+                             auto_adjust=True, progress=False, timeout=15, threads=True)["Close"]
         if isinstance(_intra, pd.Series):
             _intra = _intra.to_frame(tickers[0])
         if not _intra.empty:
@@ -252,7 +252,7 @@ def load_dividend_etfs() -> pd.DataFrame:
     # 환율
     fx_rate = 1450.0
     try:
-        fx_data = yf.download("KRW=X", period="5d", progress=False)["Close"]
+        fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
         if len(fx_data) > 0:
             fx_rate = float(fx_data.values.flat[-1])
     except Exception as e:
@@ -351,7 +351,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     tickers = list(etf_list.keys())
 
     try:
-        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False, timeout=15)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(tickers[0])
     except Exception as e:
@@ -362,7 +362,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     _kr_etf_latest: dict[str, float] = {}
     try:
         _intra = yf.download(tickers, period="1d", interval="1m",
-                             auto_adjust=True, progress=False, threads=True)["Close"]
+                             auto_adjust=True, progress=False, timeout=15, threads=True)["Close"]
         if isinstance(_intra, pd.Series):
             _intra = _intra.to_frame(tickers[0])
         if not _intra.empty:

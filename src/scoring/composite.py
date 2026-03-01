@@ -145,7 +145,7 @@ class CompositeScorer:
 
             # 카테고리 점수가 유효한 종목만 composite에 반영
             cat_valid = cat_score.notna()
-            composite = composite + cat_score.infer_objects().fillna(0) * category.weight
+            composite = composite + cat_score.fillna(0) * category.weight
             cat_weight_sum += cat_valid.astype(float) * category.weight
 
         # NaN 카테고리 가중치 재분배

@@ -222,7 +222,7 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
 
     tickers = list(etf_list.keys())
     try:
-        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False, timeout=30)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(tickers[0])
     except Exception as e:
@@ -263,7 +263,7 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
     tickers = list(etf_list.keys())
 
     try:
-        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False)["Close"]
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False, timeout=30)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(tickers[0])
     except Exception as e:
@@ -307,7 +307,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
 
     tickers = [h.get("ticker", "") for h in holdings if h.get("ticker")]
     try:
-        prices = yf.download(tickers, period="1y", auto_adjust=True, progress=False)["Close"]
+        prices = yf.download(tickers, period="1y", auto_adjust=True, progress=False, timeout=30)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(name=tickers[0])
     except Exception as e:
@@ -452,7 +452,7 @@ def send_screening_alert(market: str = "US") -> bool:
         prices = pd.DataFrame()
     else:
         try:
-            prices = yf.download(candidates, period="3mo", auto_adjust=True, progress=False)["Close"]
+            prices = yf.download(candidates, period="3mo", auto_adjust=True, progress=False, timeout=30)["Close"]
             if isinstance(prices, pd.Series):
                 prices = prices.to_frame(name=candidates[0])
         except Exception as e:

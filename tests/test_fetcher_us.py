@@ -219,7 +219,7 @@ class TestFetchPriceHistory:
 
         result = fetcher.fetch_price_history(["AAPL"], period="1y")
         mock_download.assert_called_once_with(
-            ["AAPL"], period="1y", group_by="ticker", auto_adjust=True,
+            ["AAPL"], period="1y", group_by="ticker", auto_adjust=True, timeout=30,
         )
         assert len(result) == 5
 
@@ -258,7 +258,7 @@ class TestFetchPriceHistory:
 
         fetcher.fetch_price_history(["AAPL"])
         mock_download.assert_called_once_with(
-            ["AAPL"], period="10y", group_by="ticker", auto_adjust=True,
+            ["AAPL"], period="10y", group_by="ticker", auto_adjust=True, timeout=30,
         )
 
     @patch("src.data.fetcher.yf.download")

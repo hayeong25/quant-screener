@@ -136,7 +136,7 @@ def fetch_universe() -> tuple[list[str], dict[str, str]]:
 def fetch_prices(tickers: list[str], period: str = "2y") -> tuple[pd.DataFrame, pd.DataFrame]:
     """yfinance로 전 종목 일별 종가 및 거래량을 일괄 다운로드한다."""
     logger.info("가격 데이터 다운로드 (기간: %s)...", period)
-    data = yf.download(tickers, period=period, auto_adjust=True, progress=False)
+    data = yf.download(tickers, period=period, auto_adjust=True, progress=False, timeout=30)
     if data.empty:
         logger.error("가격 데이터 수집 실패: 빈 결과 반환 (rate limit 또는 네트워크 오류)")
         return pd.DataFrame(columns=tickers), pd.DataFrame(columns=tickers)
@@ -924,7 +924,7 @@ def main() -> None:
     close_prices, volume_data = fetch_prices(tickers, period="2y")
 
     # 벤치마크 (SPY)
-    spy = yf.download("SPY", period="2y", auto_adjust=True, progress=False)["Close"]
+    spy = yf.download("SPY", period="2y", auto_adjust=True, progress=False, timeout=30)["Close"]
     if isinstance(spy, pd.DataFrame):
         spy = spy.iloc[:, 0]
 

@@ -184,7 +184,7 @@ def analyze_market_sentiment() -> dict[str, float]:
     _max_adj = _sent_cfg.get("max_adjustment", 0.15)
 
     try:
-        data = yf.download(etf_tickers, period="6mo", auto_adjust=True, progress=False)["Close"]
+        data = yf.download(etf_tickers, period="6mo", auto_adjust=True, progress=False, timeout=30)["Close"]
     except Exception as e:
         logger.warning("섹터 ETF 다운로드 실패: %s — 기본 가중치 사용", e)
         return {s: 1.0 for s in sector_etfs}
@@ -343,7 +343,7 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
     _max_adj = _sent_cfg.get("max_adjustment", 0.15)
 
     try:
-        data = yf.download(etf_tickers, period="6mo", auto_adjust=True, progress=False)["Close"]
+        data = yf.download(etf_tickers, period="6mo", auto_adjust=True, progress=False, timeout=30)["Close"]
     except Exception as e:
         logger.warning("KR 섹터 ETF 다운로드 실패: %s", e)
         return {}
@@ -745,7 +745,7 @@ def _download_prices_with_retry(
     logger.info("가격 데이터 다운로드 (%d종목)...", len(tickers))
     for attempt in range(max_retries):
         try:
-            raw = yf.download(tickers, period=period, auto_adjust=True, progress=False)
+            raw = yf.download(tickers, period=period, auto_adjust=True, progress=False, timeout=30)
             if not raw.empty:
                 return raw
         except Exception as e:
@@ -988,7 +988,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
 
     # 벤치마크: US → SPY, KR → ^KS11 (KOSPI)
     benchmark_ticker = "^KS11" if market == "KR" else "SPY"
-    _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False)
+    _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False, timeout=30)
     if _bm_raw.empty:
         logger.error("벤치마크(%s) 다운로드 실패", benchmark_ticker)
         return

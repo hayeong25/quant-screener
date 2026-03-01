@@ -126,7 +126,7 @@ def evaluate_accuracy(
             ticker_prices = ticker_prices.copy()
             ticker_prices.index = ticker_prices.index.tz_localize(None)
         if rec_dt.tz is not None:
-            rec_dt = rec_dt.tz_convert(None)
+            rec_dt = rec_dt.tz_localize(None)
 
         # 추천일에 가장 가까운 거래일 찾기
         valid_dates = ticker_prices.index[ticker_prices.index <= rec_dt]

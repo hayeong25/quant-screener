@@ -237,7 +237,7 @@ def fetch_vix(period: str = "1y") -> pd.Series | None:
     """VIX 데이터를 가져온다."""
     try:
         import yfinance as yf
-        vix = yf.download("^VIX", period=period, auto_adjust=True, progress=False)["Close"]
+        vix = yf.download("^VIX", period=period, auto_adjust=True, progress=False, timeout=30)["Close"]
         if isinstance(vix, pd.DataFrame):
             vix = vix.iloc[:, 0]
         return vix.dropna()
