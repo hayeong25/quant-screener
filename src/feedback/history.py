@@ -11,6 +11,7 @@ import yaml
 
 from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import recommend_qty
+from src.utils import atomic_csv_write
 
 logger = logging.getLogger(__name__)
 
@@ -210,7 +211,7 @@ def save_recommendations(
                 cols = [c for c in HISTORY_COLS if c in existing.columns]
                 extra = [c for c in existing.columns if c not in HISTORY_COLS]
                 existing = existing[cols + extra]
-                existing.to_csv(history_path, index=False, encoding="utf-8-sig")
+                atomic_csv_write(history_path, existing)
             if not existing.empty and all(c in existing.columns for c in ("date", "ticker", "source")):
                 existing_keys = set(
                     existing[["date", "ticker", "source"]].astype(str).agg("|".join, axis=1)
@@ -245,7 +246,7 @@ def _trim_old_history(history_path: Path, keep_days: int = 180) -> None:
         before = len(df)
         df = df[df["date"].astype(str) >= cutoff]
         if len(df) < before:
-            df.to_csv(history_path, index=False, encoding="utf-8-sig")
+            atomic_csv_write(history_path, df)
             logger.info("추천 이력 정리: %d → %d건 (%d일 이전 삭제)", before, len(df), keep_days)
     except Exception as e:
         logger.debug("추천 이력 정리 오류 (무시): %s", e)

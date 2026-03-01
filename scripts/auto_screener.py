@@ -1283,6 +1283,10 @@ def main():
         ],
     )
 
+    # yfinance/peewee 내부 로그 노이즈 억제 (JSON parse 에러 등)
+    logging.getLogger("yfinance").setLevel(logging.WARNING)
+    logging.getLogger("peewee").setLevel(logging.WARNING)
+
     if args.kr_hourly:
         run_kr_hourly(args.config_dir, top_n=args.top_n)
     elif args.us_hourly:

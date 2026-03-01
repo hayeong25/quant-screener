@@ -8,6 +8,8 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
+from src.utils import atomic_csv_write
+
 logger = logging.getLogger(__name__)
 
 HORIZONS = [1, 3, 5, 7, 14, 30, 60, 90, 180]
@@ -236,7 +238,7 @@ def _trim_old_accuracy(accuracy_path: Path, keep_days: int = 360) -> None:
         before = len(df)
         df = df[df["rec_date"].astype(str) >= cutoff]
         if len(df) < before:
-            df.to_csv(accuracy_path, index=False, encoding="utf-8-sig")
+            atomic_csv_write(accuracy_path, df)
             logger.info("적중률 데이터 정리: %d → %d건 (%d일 이전 삭제)", before, len(df), keep_days)
     except Exception as e:
         logger.debug("적중률 데이터 정리 오류 (무시): %s", e)
