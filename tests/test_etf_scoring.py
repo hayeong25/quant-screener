@@ -132,6 +132,11 @@ class TestComputeEtfScore:
         score = compute_etf_score(0, 0, 0, beta=None)
         assert score == 0.0
 
+    def test_beta_zero_gets_low_beta_bonus(self):
+        """beta=0.0 → 저베타 보너스 +10 (falsy지만 유효값)."""
+        score = compute_etf_score(0, 0, 0, beta=0.0)
+        assert score == 10.0  # beta < 1.0 → +10
+
     def test_beta_nan(self):
         """beta=NaN → 무시."""
         score = compute_etf_score(0, 0, 0, beta=float("nan"))

@@ -239,8 +239,11 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
         except Exception as e:
             logger.debug("ETF %s info 조회 실패: %s", tk, e)
             continue
-        div_yield_map[tk] = info.get("yield") or info.get("dividendYield") or 0
-        beta_map[tk] = info.get("beta3Year") or info.get("beta") or None
+        _dy = info.get("yield")
+        div_yield_map[tk] = _dy if _dy is not None else (info.get("dividendYield") or 0)
+        _b3 = info.get("beta3Year")
+        _b1 = info.get("beta")
+        beta_map[tk] = _b3 if _b3 is not None else (_b1 if _b1 is not None else None)
         valid_etf_list[tk] = etf_list[tk]
         if (idx + 1) % 5 == 0:
             time.sleep(0.5)

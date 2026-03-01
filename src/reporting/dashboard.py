@@ -272,8 +272,11 @@ def load_dividend_etfs() -> pd.DataFrame:
             logger.debug("US ETF %s info 조회 실패: %s", tk, e)
             continue
 
-        div_yield = info.get("yield") or info.get("dividendYield") or 0
-        beta = info.get("beta3Year") or info.get("beta") or 0
+        _dy = info.get("yield")
+        div_yield = _dy if _dy is not None else (info.get("dividendYield") or 0)
+        _b3 = info.get("beta3Year")
+        _b1 = info.get("beta")
+        beta = _b3 if _b3 is not None else (_b1 if _b1 is not None else None)
 
         current = _etf_latest.get(tk, float(ts.iloc[-1]))
         current_krw = int(round(current * fx_rate))
@@ -291,7 +294,7 @@ def load_dividend_etfs() -> pd.DataFrame:
         target_price = compute_target_price(ts, timing_score, fx_rate)
 
         # 종합 점수 (공유 모듈)
-        score = compute_etf_score(div_yield, vol, ret_3m, beta or None)
+        score = compute_etf_score(div_yield, vol, ret_3m, beta)
 
         # 1주/1개월 평균
         avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate)) if len(ts) >= 5 else None
@@ -321,9 +324,9 @@ def load_dividend_etfs() -> pd.DataFrame:
     if not rows:
         return pd.DataFrame()
 
-    # 매수 타이밍 좋은 순 → 배당수익률 높은 순
+    # 매수 타이밍 좋은 순 → 종합점수 높은 순
     df = pd.DataFrame(rows).sort_values(
-        ["_timing_order", "_div_yield_raw"], ascending=[True, False]
+        ["_timing_order", "_score"], ascending=[True, False]
     )
     fx_val = df["_fx"].iloc[0]
     result = df.set_index("ticker").drop(columns=["_score", "_fx", "_timing_order", "_div_yield_raw"])
@@ -429,9 +432,9 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     if not rows:
         return pd.DataFrame()
 
-    # 매수 타이밍 좋은 순 → 배당수익률 높은 순
+    # 매수 타이밍 좋은 순 → 종합점수 높은 순
     df = pd.DataFrame(rows).sort_values(
-        ["_timing_order", "_div_yield_raw"], ascending=[True, False]
+        ["_timing_order", "_score"], ascending=[True, False]
     )
     result = df.set_index("ticker").drop(columns=["_score", "_timing_order", "_div_yield_raw"])
     return result
