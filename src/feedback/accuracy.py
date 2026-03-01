@@ -143,7 +143,6 @@ def evaluate_accuracy(
         idx_pos = ticker_prices.index.searchsorted(rec_dt, side="right")
         if idx_pos == 0:
             continue
-        rec_trade_date = ticker_prices.index[idx_pos - 1]
         price_at_rec = float(ticker_prices.iloc[idx_pos - 1])
 
         if price_at_rec <= 0:
