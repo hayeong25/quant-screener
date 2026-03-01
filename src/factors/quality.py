@@ -54,8 +54,8 @@ class QualityFactors:
         """
         score = pd.Series(0, index=net_income.index)
 
-        # 수익성
-        score += (net_income > 0).astype(int)
+        # 수익성 (F1: ROA > 0 — Piotroski 2000 원본)
+        score += (roa > 0).astype(int)
         score += (roa > roa_prev).astype(int)
         score += (operating_cf > 0).astype(int)
         score += (operating_cf > net_income).astype(int)

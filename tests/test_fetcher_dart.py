@@ -165,8 +165,8 @@ class TestMergeDartFundamentals:
         assert abs(result.loc["005930.KS", "grossMargins"] - 0.6) < 1e-6
         # operatingMargins = op_income / revenue = 2M / 5M = 0.4
         assert abs(result.loc["005930.KS", "operatingMargins"] - 0.4) < 1e-6
-        # debtToEquity = liabilities / equity * 100 = 12M / 8M * 100 = 150
-        assert abs(result.loc["005930.KS", "debtToEquity"] - 150.0) < 1e-6
+        # debtToEquity: DART에서는 금융부채 분리 불가 → NaN 유지 (yfinance 값만 사용)
+        assert pd.isna(result.loc["005930.KS", "debtToEquity"])
         # currentRatio = ca / cl = 6M / 4M = 1.5
         assert abs(result.loc["005930.KS", "currentRatio"] - 1.5) < 1e-6
 
@@ -266,7 +266,7 @@ class TestMergeDartFundamentals:
         assert result.loc["005930.KS", "fs_cagr_years"] == 1.0
 
     def test_fs_ebit_and_invested_capital(self):
-        """DART operating_income → fs_ebit, equity+liabilities → fs_invested_capital."""
+        """DART operating_income → fs_ebit, equity → fs_invested_capital (금융부채 분리 불가)."""
         tickers = ["005930.KS"]
         fund = _make_fundamentals(tickers)
         dart_df = pd.DataFrame({
@@ -279,4 +279,5 @@ class TestMergeDartFundamentals:
 
         result = merge_dart_fundamentals(fund, dart_df)
         assert result.loc["005930.KS", "fs_ebit"] == 2_000_000.0
-        assert result.loc["005930.KS", "fs_invested_capital"] == 20_000_000.0
+        # DART에서는 금융부채 분리 불가 → equity만 사용 (total_assets 왜곡 방지)
+        assert result.loc["005930.KS", "fs_invested_capital"] == 8_000_000.0

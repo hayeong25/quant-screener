@@ -59,27 +59,27 @@ class TestComputeEtfScore:
     """ETF 종합 점수 계산."""
 
     def test_all_zero_inputs(self):
-        """모든 입력이 0이면 점수 = 30 (저변동성 보너스)."""
+        """모든 입력이 0이면 점수 = 0 (vol=0은 데이터 미지 → 중립)."""
         score = compute_etf_score(0, 0, 0)
-        assert score == 30.0
+        assert score == 0.0
 
     def test_high_div_yield(self):
         """높은 배당수익률 → 최대 30점."""
         score = compute_etf_score(div_yield=0.10, vol=0, ret_3m=0)
-        # 0.10 * 100 * 5 = 50 → capped at 30
-        assert score == 60.0  # 30(div) + 30(vol=0)
+        # 0.10 * 100 * 5 = 50 → capped at 30, vol=0 → 0점
+        assert score == 30.0  # 30(div) + 0(vol=0)
 
     def test_div_yield_partial(self):
         """적당한 배당수익률."""
         score = compute_etf_score(div_yield=0.03, vol=0, ret_3m=0)
-        # 0.03 * 100 * 5 = 15
-        assert score == 45.0  # 15(div) + 30(vol=0)
+        # 0.03 * 100 * 5 = 15, vol=0 → 0점
+        assert score == 15.0  # 15(div) + 0(vol=0)
 
     def test_negative_div_yield(self):
         """음수 배당수익률은 0점."""
         score = compute_etf_score(div_yield=-0.05, vol=0, ret_3m=0)
-        # max(-25, 0) = 0
-        assert score == 30.0  # 0(div) + 30(vol=0)
+        # max(-25, 0) = 0, vol=0 → 0점
+        assert score == 0.0  # 0(div) + 0(vol=0)
 
     def test_high_volatility(self):
         """높은 변동성 → 저변동성 점수 감소."""
@@ -97,65 +97,66 @@ class TestComputeEtfScore:
     def test_positive_return(self):
         """양수 3개월 수익률 → 최대 20점."""
         score = compute_etf_score(0, 0, ret_3m=5.0)
-        # min(max(5*2, 0), 20) = min(10, 20) = 10
-        assert score == 40.0  # 30(vol=0) + 10(ret)
+        # min(max(5*2, 0), 20) = min(10, 20) = 10, vol=0 → 0점
+        assert score == 10.0  # 0(vol=0) + 10(ret)
 
     def test_capped_return(self):
         """수익률 점수 20점 상한."""
         score = compute_etf_score(0, 0, ret_3m=15.0)
-        # min(30, 20) = 20
-        assert score == 50.0  # 30(vol=0) + 20(ret)
+        # min(30, 20) = 20, vol=0 → 0점
+        assert score == 20.0  # 0(vol=0) + 20(ret)
 
     def test_negative_return(self):
         """음수 수익률은 0점."""
         score = compute_etf_score(0, 0, ret_3m=-10.0)
         # max(-20, 0) = 0
-        assert score == 30.0  # 30(vol=0) + 0(ret)
+        assert score == 0.0  # 0(vol=0) + 0(ret)
 
     def test_low_beta_bonus(self):
         """beta < 1.0 → +10점."""
         score = compute_etf_score(0, 0, 0, beta=0.8)
-        assert score == 40.0  # 30(vol=0) + 10(beta)
+        assert score == 10.0  # 0(vol=0) + 10(beta)
 
     def test_high_beta_penalty(self):
         """beta > 1.3 → -10점."""
         score = compute_etf_score(0, 0, 0, beta=1.5)
-        assert score == 20.0  # 30(vol=0) - 10(beta)
+        assert score == -10.0  # 0(vol=0) - 10(beta)
 
     def test_neutral_beta(self):
         """1.0 <= beta <= 1.3 → 0점."""
         score = compute_etf_score(0, 0, 0, beta=1.1)
-        assert score == 30.0
+        assert score == 0.0
 
     def test_beta_none(self):
         """beta=None → 보너스/페널티 없음."""
         score = compute_etf_score(0, 0, 0, beta=None)
-        assert score == 30.0
+        assert score == 0.0
 
     def test_beta_nan(self):
         """beta=NaN → 무시."""
         score = compute_etf_score(0, 0, 0, beta=float("nan"))
-        assert score == 30.0
+        assert score == 0.0
 
     def test_beta_inf(self):
         """beta=Inf → 무시."""
         score = compute_etf_score(0, 0, 0, beta=float("inf"))
-        assert score == 30.0
+        assert score == 0.0
 
     def test_nan_inputs_safe(self):
-        """NaN 입력 → _safe로 0 변환."""
+        """NaN 입력 → _safe로 0 변환, vol=0은 데이터 미지."""
         score = compute_etf_score(float("nan"), float("nan"), float("nan"))
-        assert score == 30.0  # all zero after _safe
+        assert score == 0.0  # all zero after _safe, vol=0→0점
 
     def test_none_inputs_safe(self):
         """None 입력 → _safe로 0 변환."""
         score = compute_etf_score(None, None, None)
-        assert score == 30.0
+        assert score == 0.0
 
     def test_max_score(self):
-        """최대 가능 점수: 30+30+20+10 = 90."""
-        score = compute_etf_score(div_yield=0.10, vol=0, ret_3m=15, beta=0.5)
-        assert score == 90.0
+        """최대 가능 점수: 30+30+20+10 = 90 (실제 변동성 사용)."""
+        score = compute_etf_score(div_yield=0.10, vol=0.001, ret_3m=15, beta=0.5)
+        # div=30, vol=max(0,30-0.1)=29.9, ret=20, beta=10 → 89.9
+        assert score == pytest.approx(89.9, abs=0.1)
 
     def test_combined_realistic(self):
         """현실적 ETF 수치: SCHD 유사."""

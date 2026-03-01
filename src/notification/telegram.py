@@ -555,7 +555,7 @@ def send_screening_alert(market: str = "US") -> bool:
             _esc_name = html_mod.escape(sa["name"])
             _esc_tk = html_mod.escape(sa.get("ticker", ""))
             _reasons = " / ".join(html_mod.escape(r) for r in (sa.get("reasons") or []))
-            _icon = "🔴" if sa["urgency"] >= 4 else "🟡" if sa["urgency"] >= 2 else "⚪"
+            _icon = "🔴" if sa["urgency"] >= 5 else "🟡" if sa["urgency"] >= 3 else "⚪"
             lines.append(
                 f"{_icon} {_esc_name}({_esc_tk}) — "
                 f"<b>{html_mod.escape(sa['label'])}</b> ({(float(sa['pnl_pct']) if pd.notna(sa.get('pnl_pct')) else 0):+.1f}%)"

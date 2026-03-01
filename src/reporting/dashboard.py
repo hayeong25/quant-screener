@@ -912,9 +912,9 @@ if _accuracy_path.exists():
     _required_acc_cols = {"source", "horizon_days", "was_positive", "return_pct"}
     if not _acc_df.empty and _required_acc_cols.issubset(_acc_df.columns):
         _acc_top30 = _acc_df[_acc_df["source"] == "top30"]
-        # 강력 매수: 텔레그램 알림 대상 = composite_score >= 65 (상승 가능성 매우 높음)
+        # 강력 매수: 텔레그램 알림 대상 = composite_score >= 60 (상승 가능성 높음 이상)
         _acc_strong = (
-            _acc_top30[_acc_top30["composite_score"] >= 65]
+            _acc_top30[_acc_top30["composite_score"] >= 60]
             if "composite_score" in _acc_top30.columns
             else pd.DataFrame()
         )

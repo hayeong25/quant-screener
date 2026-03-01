@@ -1,7 +1,10 @@
 """시장 레짐 감지 모듈 테스트."""
 
+import math
+
 import numpy as np
 import pandas as pd
+import pytest
 
 from src.scoring.regime import detect_regime, REGIME_ADJUSTMENTS
 
@@ -195,8 +198,8 @@ class TestETFScoring:
         """극단값 입력 시 점수 범위 확인."""
         from src.scoring.etf_scoring import compute_etf_score
         # 모든 최대
-        max_score = compute_etf_score(div_yield=0.10, vol=0.0, ret_3m=20.0, beta=0.5)
-        assert max_score == 90.0  # 30+30+20+10
+        max_score = compute_etf_score(div_yield=0.10, vol=0.001, ret_3m=20.0, beta=0.5)
+        assert max_score == pytest.approx(89.9, abs=0.1)  # 30+29.9+20+10
         # 모든 최소
         min_score = compute_etf_score(div_yield=0.0, vol=0.5, ret_3m=-10.0, beta=1.5)
         assert min_score == -10.0  # 0+(-20)+0+(-10)
@@ -212,7 +215,7 @@ class TestETFScoring:
         score = compute_etf_score(div_yield=float("nan"), vol=float("nan"),
                                   ret_3m=float("nan"), beta=float("nan"))
         assert not math.isnan(score)
-        assert score == 30.0  # div=0→0, vol=0→30, ret=0→0, beta=NaN→skip
+        assert score == 0.0  # div=0→0, vol=0→0(미지), ret=0→0, beta=NaN→skip
         # 일부 NaN
         score2 = compute_etf_score(div_yield=0.04, vol=float("nan"),
                                    ret_3m=5.0, beta=0.8)

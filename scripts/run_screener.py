@@ -784,7 +784,10 @@ def apply_universe_filter(
         valid_vol = avg_dollar_vol.reindex(factor_df.index).fillna(0) >= min_adv
         removed = (~valid_vol).sum()
         factor_df = factor_df[valid_vol]
-        logger.info("  최소 거래대금 $%dM 필터: %d종목 제거", min_adv // 1_000_000, removed)
+        if market == "KR":
+            logger.info("  최소 거래대금 ₩%d억 필터: %d종목 제거", int(min_adv // 1_0000_0000), removed)
+        else:
+            logger.info("  최소 거래대금 $%dM 필터: %d종목 제거", min_adv // 1_000_000, removed)
 
     # 종목 유형 제외 (ADR, SPAC, ETF, BDC)
     exclude_types = cfg.get("exclude_types", [])
