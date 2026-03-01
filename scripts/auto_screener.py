@@ -968,7 +968,9 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         bad = _all_nan[_all_nan].index.tolist()
         logger.warning("가격 데이터 전체 NaN 종목 %d개 제거: %s", len(bad), bad[:10])
         close = close.drop(columns=bad)
-        volume = volume.drop(columns=bad)
+        # volume은 Close와 다른 컬럼 구조일 수 있으므로 교집합만 제거 (KeyError 방어)
+        _vol_bad = [c for c in bad if c in volume.columns]
+        volume = volume.drop(columns=_vol_bad)
         tickers = [t for t in tickers if t not in bad]
 
     if close.empty:

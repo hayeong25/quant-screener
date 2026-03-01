@@ -84,7 +84,7 @@ def load_data(market: str = "US") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFr
         screening = pd.read_csv(output / f"screening_{tag}.csv", index_col=0, encoding="utf-8-sig")
         factors = pd.read_csv(output / f"factors_{tag}.csv", index_col=0, encoding="utf-8-sig")
         portfolio = pd.read_csv(output / f"portfolio_{tag}.csv", index_col=0, encoding="utf-8-sig")
-    except (FileNotFoundError, pd.errors.ParserError) as e:
+    except (FileNotFoundError, pd.errors.ParserError, pd.errors.EmptyDataError) as e:
         st.error(f"스크리닝 결과 로드 실패: {e}. 파이프라인을 다시 실행하세요.")
         st.stop()
 
@@ -578,7 +578,9 @@ for ticker in top30_tickers:
         _factor_scores = {}
         for _fk in ("score_quality", "score_value", "score_momentum", "score_growth", "score_risk"):
             if ticker in screening.index and _fk in screening.columns:
-                _factor_scores[_fk] = float(screening.loc[ticker, _fk])
+                _fv = screening.loc[ticker, _fk]
+                if pd.notna(_fv):  # NaN 전파 방지 (telegram.py와 동일 패턴)
+                    _factor_scores[_fk] = float(_fv)
         buy_style, buy_style_reason = classify_buy_style(ts, _factor_scores)
 
     row_dict = {

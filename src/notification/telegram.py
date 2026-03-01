@@ -426,7 +426,11 @@ def send_screening_alert(market: str = "US") -> bool:
         logger.warning("%s 스크리닝 결과 없음", market)
         return False
 
-    screening = pd.read_csv(csvs[-1], index_col=0, encoding="utf-8-sig")
+    try:
+        screening = pd.read_csv(csvs[-1], index_col=0, encoding="utf-8-sig")
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, OSError) as e:
+        logger.error("스크리닝 CSV 파싱 실패: %s", e)
+        return False
 
     # 기업명 매핑
     if market == "KR":
@@ -434,9 +438,12 @@ def send_screening_alert(market: str = "US") -> bool:
         factor_csvs = sorted(output_dir.glob(f"factors_{market}_*.csv"))
         kr_names = {}
         if factor_csvs:
-            factors = pd.read_csv(factor_csvs[-1], index_col=0, encoding="utf-8-sig")
-            if "company_name" in factors.columns:
-                kr_names = factors["company_name"].to_dict()
+            try:
+                factors = pd.read_csv(factor_csvs[-1], index_col=0, encoding="utf-8-sig")
+                if "company_name" in factors.columns:
+                    kr_names = factors["company_name"].to_dict()
+            except (pd.errors.EmptyDataError, pd.errors.ParserError, OSError) as e:
+                logger.warning("팩터 CSV 파싱 실패 (기업명 없음): %s", e)
     else:
         # US: korean_names.yaml 사용
         names_path = PROJECT_ROOT / "config" / "korean_names.yaml"
@@ -444,6 +451,11 @@ def send_screening_alert(market: str = "US") -> bool:
         if names_path.exists():
             with open(names_path, encoding="utf-8") as f:
                 kr_names = yaml.safe_load(f) or {}
+
+    # composite_score 컬럼 없으면 알림 불가
+    if "composite_score" not in screening.columns:
+        logger.error("스크리닝 CSV에 composite_score 컬럼 없음 — 알림 건너뜀")
+        return False
 
     # 전체 분석 결과에서 상승 가능성 '높음' 이상 (composite_score >= 60) 필터
     high_upside = screening[screening["composite_score"] >= 60]
