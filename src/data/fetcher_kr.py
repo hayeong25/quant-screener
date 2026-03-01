@@ -66,6 +66,7 @@ def fetch_korean_universe(
         logger.warning("KRX-DESC 섹터 수집 실패 (무시): %s", e)
 
     # KOSPI 시가총액 상위
+    _pre_kospi = len(tickers)
     try:
         kospi = _fetch_listing_with_retry(fdr, "KOSPI")
         if not kospi.empty and "Marcap" in kospi.columns:
@@ -77,11 +78,13 @@ def fetch_korean_universe(
                 name_map[tk] = row["Name"]
                 if code in krx_sector:
                     sector_map[tk] = krx_sector[code]
-        logger.info("  KOSPI: %d종목", len(kospi) if not kospi.empty else 0)
+        _kospi_added = len(tickers) - _pre_kospi
+        logger.info("  KOSPI: %d종목 추가", _kospi_added)
     except Exception as e:
         logger.warning("KOSPI 수집 실패: %s", e)
 
     # KOSDAQ 시가총액 상위
+    _pre_kosdaq = len(tickers)
     try:
         kosdaq = _fetch_listing_with_retry(fdr, "KOSDAQ")
         if not kosdaq.empty and "Marcap" in kosdaq.columns:
@@ -93,7 +96,8 @@ def fetch_korean_universe(
                 name_map[tk] = row["Name"]
                 if code in krx_sector:
                     sector_map[tk] = krx_sector[code]
-        logger.info("  KOSDAQ: %d종목", len(kosdaq) if not kosdaq.empty else 0)
+        _kosdaq_added = len(tickers) - _pre_kosdaq
+        logger.info("  KOSDAQ: %d종목 추가", _kosdaq_added)
     except Exception as e:
         logger.warning("KOSDAQ 수집 실패: %s", e)
 

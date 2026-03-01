@@ -307,11 +307,12 @@ def merge_dart_fundamentals(fundamentals: pd.DataFrame, dart_df: pd.DataFrame) -
         # F-Score용 전년도 데이터
         if pd.notna(d.get("total_assets")) and pd.notna(d.get("total_assets_prev")):
             if d["total_assets"] > 0 and d.get("total_assets_prev", 0) > 0:
-                at = revenue / d["total_assets"] if pd.notna(revenue) and revenue else 0
+                # revenue가 없으면 NaN 유지 (0 기록 시 F-Score 왜곡)
+                if pd.notna(revenue) and revenue:
+                    fundamentals.loc[tk, "fs_asset_turnover"] = revenue / d["total_assets"]
                 _rev_prev = d.get("revenue_prev")
-                at_prev = _rev_prev / d["total_assets_prev"] if pd.notna(_rev_prev) and _rev_prev else 0
-                fundamentals.loc[tk, "fs_asset_turnover"] = at
-                fundamentals.loc[tk, "fs_asset_turnover_prev"] = at_prev
+                if pd.notna(_rev_prev) and _rev_prev:
+                    fundamentals.loc[tk, "fs_asset_turnover_prev"] = _rev_prev / d["total_assets_prev"]
 
         shares = fundamentals.loc[tk, "sharesOutstanding"] if "sharesOutstanding" in fundamentals.columns else None
         if pd.notna(shares):

@@ -40,6 +40,7 @@ class FactorRegistry:
         self.categories: list[CategoryDef] = []
 
         for cat_name, cat_cfg in raw.get("categories", {}).items():
+            cat_cfg = cat_cfg or {}  # YAML에서 값 없는 키 → None 방어
             factors = [
                 FactorDef(
                     name=f["name"],
