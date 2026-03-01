@@ -49,6 +49,7 @@ class FactorRegistry:
                     direction=f["direction"],
                 )
                 for f in cat_cfg.get("factors", [])
+                if f is not None and "name" in f
             ]
             self.categories.append(
                 CategoryDef(name=cat_name, weight=cat_cfg.get("weight", 0.2), factors=factors)

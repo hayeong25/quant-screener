@@ -1204,6 +1204,7 @@ def _run_hourly_loop(
     was_open = False
     run_count = 0
     fail_count = 0
+    _cal_errors = 0  # 연속 캘린더 오류 횟수
     _max_wait = 8 * 3600  # 최대 8시간 대기 (안전 가드)
     _wait_start = time.time()
 
@@ -1211,8 +1212,13 @@ def _run_hourly_loop(
         now_utc = datetime.now(timezone.utc)
         try:
             _is_open = cal.is_open_on_minute(now_utc)
+            _cal_errors = 0  # 성공 시 리셋
         except Exception as _cal_err:
-            logger.warning("캘린더 체크 오류 — 장 열린 것으로 간주: %s", _cal_err)
+            _cal_errors += 1
+            logger.warning("캘린더 체크 오류 (#%d) — 장 열린 것으로 간주: %s", _cal_errors, _cal_err)
+            if _cal_errors >= 10:
+                logger.error("캘린더 연속 오류 %d회 — 스케줄러 종료", _cal_errors)
+                break
             _is_open = True
         if _is_open:
             was_open = True
