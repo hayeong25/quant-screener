@@ -144,7 +144,10 @@ class PortfolioConstructor:
             if _total > 1e-10:
                 result["weight"] = result["weight"] / _total
             else:
-                result["weight"] = 1.0 / len(result)
+                if len(result) > 0:
+                    result["weight"] = 1.0 / len(result)
+                else:
+                    break
             if result["weight"].max() <= max_position + 1e-10:
                 break
             result["weight"] = result["weight"].clip(upper=max_position)

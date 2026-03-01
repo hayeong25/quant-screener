@@ -178,6 +178,8 @@ def detect_regime(
         signals["변동성"] = f"보통 ({vol_20d:.1f}%)"
 
     # ── 5) VIX (가중치: 1) ──
+    if vix_prices is not None:
+        vix_prices = vix_prices.dropna()
     if vix_prices is not None and len(vix_prices) >= 5:
         vix_current = float(vix_prices.iloc[-1])
         if vix_current > 30:
