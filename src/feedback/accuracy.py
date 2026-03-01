@@ -133,7 +133,7 @@ def evaluate_accuracy(
             else:
                 rec_dt = pd.Timestamp(rec_date_str)
         except Exception as e:
-            logger.debug("날짜 파싱 실패 (ticker=%s, date=%s): %s", ticker, rec_date_str, e)
+            logger.warning("날짜 파싱 실패 (ticker=%s, date=%s): %s", ticker, rec_date_str, e)
             continue
 
         if rec_dt.tz is not None:

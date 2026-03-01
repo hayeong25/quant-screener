@@ -68,7 +68,7 @@ def _load_benchmarks() -> tuple[dict[str, dict], dict[str, dict], dict]:
                             market.update(_mkt_data["market_default"])
             logger.debug("동적 벤치마크 적용")
         except Exception as e:
-            logger.debug("동적 벤치마크 파싱 실패, baseline 사용: %s", e)
+            logger.warning("동적 벤치마크 파싱 실패, baseline 사용: %s", e)
 
     return industry, sector, market
 

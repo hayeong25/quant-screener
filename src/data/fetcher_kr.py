@@ -169,7 +169,7 @@ def fetch_kr_investor_flow(tickers: list[str], days: int = 20) -> pd.DataFrame:
                 "inst_net_flow": round(inst_net, 1),
             })
         except Exception as e:
-            logger.debug("수급 데이터 수집 실패 (%s): %s", tk, e)
+            logger.warning("수급 데이터 수집 실패 (%s): %s", tk, e)
         # pykrx rate limit 방어: 50건마다 1초 대기
         if (i + 1) % 50 == 0:
             import time
