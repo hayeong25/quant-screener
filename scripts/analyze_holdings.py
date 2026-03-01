@@ -23,7 +23,7 @@ print(f"데이터: {_factor_files[0].name}, {_screening_files[0].name}")
 with open(ROOT / "config/my_holdings.yaml", encoding="utf-8") as f:
     holdings = (yaml.safe_load(f) or {}).get("holdings", [])
 
-fx = yf.download("KRW=X", period="5d", progress=False)["Close"]
+fx = yf.download("KRW=X", period="5d", progress=False, timeout=30)["Close"]
 fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else 1450
 
 tickers = [h["ticker"] for h in holdings]
@@ -31,7 +31,7 @@ if not tickers:
     print("보유 종목이 없습니다. my_holdings.yaml을 확인하세요.")
     sys.exit(0)
 print("5년 주가 다운로드 중...")
-prices_5y = yf.download(tickers, period="5y", auto_adjust=True, progress=False)["Close"]
+prices_5y = yf.download(tickers, period="5y", auto_adjust=True, progress=False, timeout=30)["Close"]
 if isinstance(prices_5y, pd.Series):
     prices_5y = prices_5y.to_frame(tickers[0])
 print()

@@ -153,7 +153,8 @@ class CompositeScorer:
         cat_scale[cat_scale == 0] = np.nan
         result["composite_score"] = composite / cat_scale
         result["rank"] = result["composite_score"].rank(ascending=False, na_option="bottom", method="first").astype(int)
-        result = result.sort_values("rank")
+        result["_tk"] = result.index
+        result = result.sort_values(["rank", "_tk"]).drop(columns=["_tk"])
 
         logger.info("스코어링 완료: %d 종목 (sector_neutral=%s)", len(result), sector_neutral)
         return result
