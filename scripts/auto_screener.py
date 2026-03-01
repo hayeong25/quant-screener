@@ -39,7 +39,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src.factors.registry import FactorRegistry
 from src.scoring.composite import CompositeScorer
 from src.portfolio.constructor import PortfolioConstructor
-from src.utils import atomic_json_write as _atomic_json_write
+from src.utils import atomic_json_write as _atomic_json_write, atomic_csv_write
 
 logger = logging.getLogger("auto_screener")
 
@@ -70,20 +70,8 @@ def _cleanup_old_outputs(output_dir: Path, keep_days: int = 30) -> None:
 
 
 def _atomic_csv_write(path: Path, df: pd.DataFrame, **kwargs) -> None:
-    """CSV를 임시 파일에 쓴 후 원자적으로 교체한다 (크래시 시 파일 손상 방지)."""
-    parent = path.parent
-    parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=parent, suffix=".tmp", prefix=path.stem + "_")
-    try:
-        os.close(fd)
-        df.to_csv(tmp_path, **kwargs)
-        os.replace(tmp_path, path)
-    except BaseException:
-        try:
-            os.unlink(tmp_path)
-        except OSError:
-            pass
-        raise
+    """CSV를 임시 파일에 쓴 후 원자적으로 교체한다 (src/utils.atomic_csv_write 위임)."""
+    atomic_csv_write(path, df, **kwargs)
 
 
 class _PipelineLock:
@@ -1082,6 +1070,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     output_dir.mkdir(exist_ok=True)
     today = pd.Timestamp.now().strftime("%Y%m%d")
     suffix = f"{market}_{today}"
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")  # 저장 시점 기준으로 갱신
 
     meta = {
         "last_updated": timestamp,
@@ -1164,7 +1153,7 @@ def _resolve_session_date(calendar_code: str) -> pd.Timestamp:
     """
     if calendar_code == "XNYS":
         return pd.Timestamp.now(tz="US/Eastern").normalize().tz_localize(None)
-    return pd.Timestamp.now().normalize()
+    return pd.Timestamp.now(tz="Asia/Seoul").normalize().tz_localize(None)
 
 
 def _run_hourly_loop(
@@ -1214,8 +1203,8 @@ def _run_hourly_loop(
         if _is_open:
             was_open = True
             run_count += 1
+            _start = time.time()
             try:
-                _start = time.time()
                 run_pipeline(config_dir, top_n=top_n, market=market)
                 _elapsed = time.time() - _start
                 logger.info("%s 장중 파이프라인 완료 (실행 #%d, %.1f초)", market, run_count, _elapsed)

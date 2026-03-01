@@ -159,7 +159,7 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
             elif ratio < 0.5:
                 score -= 1
 
-    margins = fund_info.get("profitMargins")
+    margins = fund_info.get("operatingMargins")
     if pd.notna(margins) and bench.get("margin", 0) > 0:
         if margins < 0:
             score -= 1
