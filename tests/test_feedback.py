@@ -428,3 +428,90 @@ class TestHistoryDeduplication:
         save_recommendations(**setup)
         result = pd.read_csv(path, encoding="utf-8-sig")
         assert len(result) > 0
+
+
+# ── R50: _safe_float 테스트 ──────────────────────────────────────────
+
+
+class TestSafeFloatIntegration:
+    """history.py 내부 _safe_float 통합 테스트 — save_recommendations를 통한 간접 검증."""
+
+    @pytest.fixture
+    def _base_setup(self, tmp_path):
+        """공통 테스트 환경."""
+        output_dir = tmp_path / "output"
+        (output_dir / "feedback").mkdir(parents=True)
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        (config_dir / "my_holdings.yaml").write_text("holdings: []\n", encoding="utf-8")
+        dates = pd.bdate_range("2025-01-01", periods=60)
+        spy = pd.Series(np.linspace(450, 470, 60), index=dates)
+        trend = pd.DataFrame(
+            {"r_squared": [0.8, 0.7], "trend_return": [0.05, 0.03],
+             "smoothness": [5.0, 4.0], "pos_months": [8, 6],
+             "above_ma200": [True, True], "golden_cross": [False, False]},
+            index=["AAPL", "MSFT"],
+        )
+        return {
+            "output_dir": output_dir,
+            "dates": dates,
+            "spy": spy,
+            "trend": trend,
+            "sector_outlook": {"Technology": 1.05},
+            "date": "20250301",
+        }
+
+    def test_nan_factor_scores_do_not_crash(self, _base_setup):
+        """NaN 팩터 점수가 포함된 screening에서 크래시 없이 저장."""
+        s = _base_setup
+        screening = pd.DataFrame({
+            "composite_score": [float("nan"), 75.0],
+            "score_quality": [float("nan"), 80.0],
+            "score_value": [float("nan"), 60.0],
+            "score_momentum": [float("nan"), 70.0],
+            "score_growth": [float("nan"), 55.0],
+            "score_risk": [float("nan"), 90.0],
+        }, index=["AAPL", "MSFT"])
+        factors = screening.copy()
+        prices = pd.DataFrame({
+            "AAPL": np.linspace(100, 110, 60),
+            "MSFT": np.linspace(90, 105, 60),
+        }, index=s["dates"])
+
+        save_recommendations(
+            screening=screening, factors=factors, trend=s["trend"],
+            sector_outlook=s["sector_outlook"], prices=prices,
+            spy=s["spy"], output_dir=s["output_dir"], date=s["date"],
+        )
+        path = s["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        assert path.exists()
+        result = pd.read_csv(path, encoding="utf-8-sig")
+        aapl_row = result[result["ticker"] == "AAPL"]
+        assert len(aapl_row) == 1
+        assert aapl_row.iloc[0]["composite_score"] == 0.0
+
+    def test_none_like_values_handled(self, _base_setup):
+        """pd.NA 등 비숫자 값이 안전하게 처리됨."""
+        s = _base_setup
+        screening = pd.DataFrame({
+            "composite_score": [pd.NA, 70.0],
+            "score_quality": [pd.NA, 75.0],
+            "score_value": [pd.NA, 65.0],
+            "score_momentum": [pd.NA, 60.0],
+            "score_growth": [pd.NA, 50.0],
+            "score_risk": [pd.NA, 85.0],
+        }, index=["AAPL", "MSFT"])
+        factors = screening.copy()
+        prices = pd.DataFrame({
+            "AAPL": np.linspace(50, 55, 60),
+            "MSFT": np.linspace(80, 90, 60),
+        }, index=s["dates"])
+
+        save_recommendations(
+            screening=screening, factors=factors, trend=s["trend"],
+            sector_outlook=s["sector_outlook"], prices=prices,
+            spy=s["spy"], output_dir=s["output_dir"], date=s["date"],
+        )
+        path = s["output_dir"] / "feedback" / "recommendation_history_US.csv"
+        result = pd.read_csv(path, encoding="utf-8-sig")
+        assert len(result) >= 1

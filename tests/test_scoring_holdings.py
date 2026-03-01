@@ -173,3 +173,57 @@ class TestAssessHolding:
         buy_rec, _, qty = assess_holding(ts, pnl_pct=5.0, fund_info=fund)
         # 좋은 펀더멘탈 + 양의 수익 → 매수 추천
         assert "매수" in buy_rec or "괜찮" in buy_rec or "적극" in buy_rec
+
+
+# ── R50: _load_benchmarks 테스트 ─────────────────────────────────────
+
+
+class TestLoadBenchmarks:
+    """벤치마크 로드 함수 단위 테스트."""
+
+    def test_default_bench_keys(self):
+        """기본 벤치마크에 필수 키가 존재."""
+        from src.scoring.holdings import MARKET_BENCH
+        for key in ("pe", "roe", "margin", "de", "rev_g", "earn_g"):
+            assert key in MARKET_BENCH, f"MARKET_BENCH에 '{key}' 누락"
+
+    def test_default_bench_values_positive(self):
+        """기본 벤치마크 값이 양수."""
+        from src.scoring.holdings import MARKET_BENCH
+        for key in ("pe", "roe", "margin"):
+            assert MARKET_BENCH[key] > 0, f"MARKET_BENCH['{key}'] <= 0"
+
+    def test_sector_bench_is_dict(self):
+        """섹터 벤치마크가 dict 타입."""
+        from src.scoring.holdings import SECTOR_BENCH
+        assert isinstance(SECTOR_BENCH, dict)
+
+    def test_industry_bench_is_dict(self):
+        """산업 벤치마크가 dict 타입."""
+        from src.scoring.holdings import INDUSTRY_BENCH
+        assert isinstance(INDUSTRY_BENCH, dict)
+
+    def test_load_with_missing_yaml(self, tmp_path, monkeypatch):
+        """YAML 파일 없을 때 기본값 반환."""
+        from src.scoring import holdings
+        monkeypatch.setattr(holdings, "_BENCHMARKS_PATH", tmp_path / "nonexistent.yaml")
+        monkeypatch.setattr(holdings, "_DYNAMIC_PATH", tmp_path / "nonexistent.json")
+        ind, sec, mkt = holdings._load_benchmarks()
+        assert ind == {}
+        assert sec == {}
+        assert mkt["pe"] == 22  # 기본값
+
+    def test_load_with_valid_yaml(self, tmp_path, monkeypatch):
+        """유효한 YAML에서 벤치마크 로드."""
+        from src.scoring import holdings
+        bench_yaml = tmp_path / "bench.yaml"
+        bench_yaml.write_text(
+            "market_default:\n  pe: 18\nsector:\n  Tech:\n    pe: 25\nindustry:\n  Biotech:\n    pe: 30\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setattr(holdings, "_BENCHMARKS_PATH", bench_yaml)
+        monkeypatch.setattr(holdings, "_DYNAMIC_PATH", tmp_path / "nonexistent.json")
+        ind, sec, mkt = holdings._load_benchmarks()
+        assert mkt["pe"] == 18
+        assert sec["Tech"]["pe"] == 25
+        assert ind["Biotech"]["pe"] == 30
