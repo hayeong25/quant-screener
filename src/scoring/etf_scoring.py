@@ -45,7 +45,9 @@ def compute_etf_score(
     score += min(max(ret_3m, 0) * 2, 20)
     if beta is not None and not (isinstance(beta, float) and (math.isnan(beta) or math.isinf(beta))):
         beta = float(beta)
-        if beta < 1.0:
+        if beta < 0:
+            score -= 20  # 인버스/숏 ETF 대폭 감점
+        elif beta < 1.0:
             score += 10
         elif beta > 1.3:
             score -= 10

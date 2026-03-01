@@ -1120,26 +1120,26 @@ if _bt_files:
 
     _bc1, _bc2, _bc3, _bc4 = st.columns(4)
     with _bc1:
-        _cagr = _bt.get("cagr", 0) * 100
+        _cagr = (_bt.get("cagr") or 0) * 100
         st.metric("CAGR", f"{_cagr:+.2f}%")
     with _bc2:
-        _alpha = _bt.get("alpha", 0) * 100
+        _alpha = (_bt.get("alpha") or 0) * 100
         st.metric("Alpha", f"{_alpha:+.2f}%")
     with _bc3:
-        st.metric("Sharpe", f"{_bt.get('sharpe_ratio', 0):.2f}")
+        st.metric("Sharpe", f"{_bt.get('sharpe_ratio') or 0:.2f}")
     with _bc4:
-        _mdd = _bt.get("max_drawdown", 0) * 100
+        _mdd = (_bt.get("max_drawdown") or 0) * 100
         st.metric("MDD", f"{_mdd:.2f}%")
 
     _bc5, _bc6, _bc7, _bc8 = st.columns(4)
     with _bc5:
-        st.metric("Sortino", f"{_bt.get('sortino_ratio', 0):.2f}")
+        st.metric("Sortino", f"{_bt.get('sortino_ratio') or 0:.2f}")
     with _bc6:
-        st.metric("IR", f"{_bt.get('information_ratio', 0):.2f}")
+        st.metric("IR", f"{_bt.get('information_ratio') or 0:.2f}")
     with _bc7:
-        st.metric("승률", f"{_bt.get('win_rate', 0)*100:.1f}%")
+        st.metric("승률", f"{(_bt.get('win_rate') or 0)*100:.1f}%")
     with _bc8:
-        st.metric("총 거래비용", f"{_bt.get('total_cost', 0)*100:.3f}%")
+        st.metric("총 거래비용", f"{(_bt.get('total_cost') or 0)*100:.3f}%")
 
     # 누적 수익률 차트 (시장별 필터링)
     _cum_files = sorted(_bt_metrics_path.glob(f"cumulative_{_market_code}_*.csv"), reverse=True)

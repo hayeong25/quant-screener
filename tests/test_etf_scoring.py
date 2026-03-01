@@ -247,3 +247,22 @@ class TestComputeEtfQty:
         """음수 타이밍은 수량 감소."""
         assert compute_etf_qty(50, -1) == "1주"  # 3-1=2
         assert compute_etf_qty(50, -3) == "-"    # 3-3=0
+
+
+# ── R48: 인버스 ETF 방어 ─────────────────────────────────────────
+
+
+class TestInverseETFPenalty:
+    """인버스/숏 ETF는 대폭 감점."""
+
+    def test_negative_beta_heavy_penalty(self):
+        """beta=-1.0 (인버스 ETF) → 대폭 감점."""
+        score = compute_etf_score(div_yield=0.02, vol=0.20, ret_3m=5.0, beta=-1.0)
+        normal = compute_etf_score(div_yield=0.02, vol=0.20, ret_3m=5.0, beta=0.8)
+        assert score < normal - 20  # 최소 20점 이상 차이
+
+    def test_negative_beta_score_lower_than_positive(self):
+        """인버스 ETF는 동일 조건 대비 대폭 감점."""
+        inv = compute_etf_score(div_yield=0.05, vol=0.15, ret_3m=10.0, beta=-0.5)
+        pos = compute_etf_score(div_yield=0.05, vol=0.15, ret_3m=10.0, beta=0.5)
+        assert inv < pos - 20  # 최소 30점 차이 (인버스 -20 vs 정상 +10)
