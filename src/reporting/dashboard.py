@@ -731,6 +731,9 @@ if my_holdings:
             logger.warning("보유종목 %s 처리 오류: %s", tk, _h_err)
 
     hold_df = pd.DataFrame(hold_rows)
+    if hold_df.empty:
+        st.info("보유 종목 가격 데이터를 불러오지 못했습니다.")
+        return
 
     # 추가 매수 추천 기준 정렬
     _buy_order = {
@@ -875,6 +878,8 @@ def _render_accuracy_cards(acc_data: pd.DataFrame, horizons: list[int]) -> bool:
         if hdata.empty:
             continue
         pos_rate = hdata["was_positive"].mean() * 100
+        if pd.isna(pos_rate):
+            continue
         avg_ret = hdata["return_pct"].mean()
         avg_up = hdata.loc[hdata["return_pct"] > 0, "return_pct"].mean() if (hdata["return_pct"] > 0).any() else 0
         avg_down = hdata.loc[hdata["return_pct"] <= 0, "return_pct"].mean() if (hdata["return_pct"] <= 0).any() else 0

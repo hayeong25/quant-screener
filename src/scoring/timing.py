@@ -19,7 +19,9 @@ def compute_rsi(ts: pd.Series, period: int = 14) -> float:
     _lv = float(loss.iloc[-1]) if pd.notna(loss.iloc[-1]) else 0.0
     if _gv == 0 and _lv == 0:
         return 50.0  # 완전 횡보 — 중립
-    rs = _gv / _lv if _lv != 0 else 100
+    if _lv == 0:
+        return 100.0  # 손실 없음 → RSI 정의상 100
+    rs = _gv / _lv
     return 100 - (100 / (1 + rs))
 
 

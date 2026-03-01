@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -369,8 +370,9 @@ def run_walkforward_backtest(
     logger.info("재무 데이터 수집 중 (point-in-time 제약: 현재 스냅샷 사용)...")
     fundamentals = fundamentals_fetcher(all_tickers)
 
-    # 팩터 YAML 로드
-    registry = FactorRegistry("config/factors.yaml")
+    # 팩터 YAML 로드 (config_path에서 디렉토리 추론)
+    _config_dir = Path(config_path).parent
+    registry = FactorRegistry(str(_config_dir / "factors.yaml"))
     scorer = CompositeScorer(registry)
 
     # 각 리밸런싱 시점에서 스코어링
