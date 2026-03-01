@@ -550,7 +550,8 @@ def comprehensive_scoring(
     # 한국 시장은 yfinance 재무 데이터 누락이 많으므로 임계값 완화
     # sector 컬럼은 메타데이터이므로 임계값 계산에서 제외
     _thresh_ratio = 0.35 if _mkt == "KR" else 0.5
-    scoring_input = scoring_input.dropna(thresh=int(len(scoring_input.columns) * _thresh_ratio))
+    _thresh = len(scoring_input.columns) * _thresh_ratio
+    scoring_input = scoring_input.dropna(thresh=int(_thresh) + (1 if _thresh % 1 else 0))
     # sector 컬럼은 dropna 후에 추가 (sector_neutral 정규화용)
     if "sector" in factors.columns:
         scoring_input["sector"] = factors["sector"].reindex(scoring_input.index)

@@ -962,8 +962,9 @@ def main() -> None:
 
     # NaN이 너무 많은 종목 제거 (팩터의 50% 이상 결측이면 제외)
     # sector 컬럼은 메타데이터이므로 임계값 계산에서 제외
-    min_factors = len(scoring_input.columns) * 0.5
-    scoring_input = scoring_input.dropna(thresh=int(min_factors))
+    _n_cols = len(scoring_input.columns)
+    min_factors = (_n_cols + 1) // 2  # ceil(n * 0.5)
+    scoring_input = scoring_input.dropna(thresh=min_factors)
 
     # sector 컬럼은 dropna 후에 추가 (sector_neutral 정규화용)
     if "sector" in factor_df.columns:
