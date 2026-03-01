@@ -288,11 +288,11 @@ def main():
 
     reader1 = pypdf.PdfReader(str(pdf1))
     reader1.decrypt(pdf_password)
-    pages1 = [p.extract_text() for p in reader1.pages]
+    pages1 = [p.extract_text() or "" for p in reader1.pages]
 
     reader2 = pypdf.PdfReader(str(pdf2))
     reader2.decrypt(pdf_password)
-    pages2 = [p.extract_text() for p in reader2.pages]
+    pages2 = [p.extract_text() or "" for p in reader2.pages]
 
     krw_trades = parse_krw_trades(pages1)
     print(f"PDF1 원화 거래: {len(krw_trades)}건")

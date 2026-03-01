@@ -150,7 +150,7 @@ for h in holdings:
         ss_res = np.sum((y_c - y_pred) ** 2)
         ss_tot = np.sum((y_c - np.mean(y_c)) ** 2)
         r2 = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0
-        trend_ret = (slope * 252 / y_c[0]) * 100
+        trend_ret = (slope * 252 / y_c[0]) * 100 if abs(y_c[0]) > 1e-10 else 0.0
         r2_label = "꾸준" if r2 > 0.7 else "보통" if r2 > 0.5 else "불안정"
         print(f"    R²: {r2:.2f} ({r2_label}) | 추세수익: {trend_ret:+.0f}%/년")
 
@@ -204,8 +204,8 @@ for h in holdings:
             signals -= 1; reasons_bear.append("추세 불안정")
 
     if tk in factors.index:
-        beta_val = factors.loc[tk, "beta"]
-        vol_val = factors.loc[tk, "volatility_annual"]
+        beta_val = factors.loc[tk, "beta"] if "beta" in factors.columns else np.nan
+        vol_val = factors.loc[tk, "volatility_annual"] if "volatility_annual" in factors.columns else np.nan
         if pd.notna(beta_val) and beta_val > 1.5:
             signals -= 1; reasons_bear.append(f"고베타({beta_val:.1f})")
         elif pd.notna(beta_val) and beta_val < 0.8:
