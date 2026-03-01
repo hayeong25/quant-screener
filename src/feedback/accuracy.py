@@ -99,16 +99,31 @@ def evaluate_accuracy(
         spy_valid = spy_valid.copy()
         spy_valid.index = spy_valid.index.tz_localize(None)
 
+    # 티커별 가격 캐시 (dropna + tz 정규화를 루프 밖에서 1회만)
+    _ticker_cache: dict[str, pd.Series] = {}
+
+    def _get_ticker_prices(ticker: str) -> pd.Series | None:
+        if ticker in _ticker_cache:
+            return _ticker_cache[ticker]
+        if ticker not in prices.columns:
+            _ticker_cache[ticker] = None  # type: ignore[assignment]
+            return None
+        tp = prices[ticker].dropna()
+        if tp.empty:
+            _ticker_cache[ticker] = None  # type: ignore[assignment]
+            return None
+        if tp.index.tz is not None:
+            tp = tp.copy()
+            tp.index = tp.index.tz_localize(None)
+        _ticker_cache[ticker] = tp
+        return tp
+
     for _, rec in history.iterrows():
         rec_date_str = str(rec["date"])
         ticker = rec["ticker"]
 
-        # 가격 데이터에서 추천일 가격 확인
-        if ticker not in prices.columns:
-            continue
-
-        ticker_prices = prices[ticker].dropna()
-        if ticker_prices.empty:
+        ticker_prices = _get_ticker_prices(ticker)
+        if ticker_prices is None:
             continue
 
         # 추천일 가격 — YYYYMMDD → datetime 변환
@@ -121,28 +136,24 @@ def evaluate_accuracy(
             logger.debug("날짜 파싱 실패 (ticker=%s, date=%s): %s", ticker, rec_date_str, e)
             continue
 
-        # 시간대 정규화 — 모든 인덱스를 tz-naive로 통일 (혼합 tz 비교 방어)
-        if ticker_prices.index.tz is not None:
-            ticker_prices = ticker_prices.copy()
-            ticker_prices.index = ticker_prices.index.tz_localize(None)
         if rec_dt.tz is not None:
             rec_dt = rec_dt.tz_localize(None)
 
-        # 추천일에 가장 가까운 거래일 찾기
-        valid_dates = ticker_prices.index[ticker_prices.index <= rec_dt]
-        if valid_dates.empty:
+        # 추천일에 가장 가까운 거래일 찾기 (searchsorted 사용)
+        idx_pos = ticker_prices.index.searchsorted(rec_dt, side="right")
+        if idx_pos == 0:
             continue
-        rec_trade_date = valid_dates[-1]
-        price_at_rec = float(ticker_prices.loc[rec_trade_date])
+        rec_trade_date = ticker_prices.index[idx_pos - 1]
+        price_at_rec = float(ticker_prices.iloc[idx_pos - 1])
 
         if price_at_rec <= 0:
             continue
 
-        # SPY 추천일 가격
-        spy_rec_dates = spy_valid.index[spy_valid.index <= rec_dt]
-        if spy_rec_dates.empty:
+        # SPY 추천일 가격 (searchsorted)
+        spy_idx = spy_valid.index.searchsorted(rec_dt, side="right")
+        if spy_idx == 0:
             continue
-        spy_at_rec = float(spy_valid.loc[spy_rec_dates[-1]])
+        spy_at_rec = float(spy_valid.iloc[spy_idx - 1])
         if spy_at_rec <= 0:
             continue
 
@@ -154,28 +165,27 @@ def evaluate_accuracy(
             # 평가일 계산
             eval_dt = rec_dt + pd.Timedelta(days=horizon)
 
-            # 평가일에 가장 가까운 거래일 찾기
-            eval_valid = ticker_prices.index[ticker_prices.index >= eval_dt]
-            if eval_valid.empty:
+            # 평가일에 가장 가까운 거래일 찾기 (searchsorted)
+            eval_idx = ticker_prices.index.searchsorted(eval_dt, side="left")
+            if eval_idx >= len(ticker_prices):
                 continue  # 아직 해당 horizon에 도달하지 않음
-            eval_trade_date = eval_valid[0]
+            eval_trade_date = ticker_prices.index[eval_idx]
             # 평가일이 목표일에서 너무 멀면 무시 (상장폐지/유동성 부족)
             if (eval_trade_date - eval_dt).days > max(horizon, 7):
                 continue
 
             price_at_eval = float(ticker_prices.loc[eval_trade_date])
 
-            # SPY 평가일 가격 — 종목과 동일한 거래일 기준 (기간 불일치 방지)
-            # 종목의 실제 평가 거래일(eval_trade_date)에 가장 가까운 벤치마크 거래일 사용
-            spy_eval_dates = spy_valid.index[spy_valid.index <= eval_trade_date]
-            if spy_eval_dates.empty:
+            # SPY 평가일 가격 — searchsorted (종목 평가 거래일 기준)
+            spy_eval_idx = spy_valid.index.searchsorted(eval_trade_date, side="right")
+            if spy_eval_idx == 0:
                 # fallback: eval_trade_date 이후 가장 가까운 거래일
-                spy_eval_dates = spy_valid.index[spy_valid.index >= eval_trade_date]
-                if spy_eval_dates.empty:
+                spy_eval_fwd = spy_valid.index.searchsorted(eval_trade_date, side="left")
+                if spy_eval_fwd >= len(spy_valid):
                     continue
-                spy_at_eval = float(spy_valid.loc[spy_eval_dates[0]])
+                spy_at_eval = float(spy_valid.iloc[spy_eval_fwd])
             else:
-                spy_at_eval = float(spy_valid.loc[spy_eval_dates[-1]])
+                spy_at_eval = float(spy_valid.iloc[spy_eval_idx - 1])
 
             return_pct = (price_at_eval - price_at_rec) / price_at_rec * 100
             # 거래 비용 차감 (매수+매도 왕복)

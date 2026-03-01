@@ -220,25 +220,31 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
             logger.warning("컬럼 %s 없음 — %s 최적화 건너뜀", col, market)
             return
 
-    def _evaluate_single(raw_params: np.ndarray, data: pd.DataFrame) -> float:
-        """단일 horizon 데이터에 대해 초과수익률을 계산한다."""
+    def _precompute_numpy(df: pd.DataFrame) -> dict:
+        """DataFrame을 numpy 배열로 사전 변환 (루프 내 .copy() 제거용)."""
+        scores = np.column_stack([df[col].values for col in score_cols])
+        excess = df["excess_return_pct"].values
+        dates = df["rec_date"].values
+        unique_dates = np.unique(dates)
+        date_indices = {d: np.where(dates == d)[0] for d in unique_dates}
+        return {"scores": scores, "excess": excess, "date_indices": date_indices}
+
+    def _evaluate_single(raw_params: np.ndarray, np_data: dict) -> float:
+        """사전 계산된 numpy 배열로 초과수익률 계산 — DataFrame.copy() 없음."""
         cat_w = _softmax(raw_params[:5])
-
-        reconstructed = np.zeros(len(data))
-        for i, col in enumerate(score_cols):
-            reconstructed += data[col].values * cat_w[i]
-
-        data = data.copy()
-        data["_recon"] = reconstructed
+        reconstructed = np_data["scores"] @ cat_w
 
         total_excess = 0.0
-        n_dates = 0
-        for _, grp in data.groupby("rec_date"):
-            top = grp.nlargest(min(TOP_N, len(grp)), "_recon")
-            _mean = top["excess_return_pct"].mean()
-            if pd.notna(_mean):
-                total_excess += float(_mean)
-            n_dates += 1
+        n_dates = len(np_data["date_indices"])
+        for idx in np_data["date_indices"].values():
+            recon_grp = reconstructed[idx]
+            excess_grp = np_data["excess"][idx]
+            top_n = min(TOP_N, len(idx))
+            top_idx = np.argpartition(recon_grp, -top_n)[-top_n:]
+            top_excess = excess_grp[top_idx]
+            valid = top_excess[~np.isnan(top_excess)]
+            if len(valid) > 0:
+                total_excess += float(valid.mean())
 
         return total_excess / max(n_dates, 1)
 
@@ -266,8 +272,11 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     for i, c in enumerate(CATEGORY_NAMES):
         x0[i] = np.log(max(baseline_cat.get(c, 0.2), 0.01))
 
+    # DataFrame → numpy 사전 변환 (minimize 루프 내 .copy() 제거)
+    np_train = {h: _precompute_numpy(df) for h, df in windowed_train.items()}
+
     # 최적화 실행
-    result = minimize(_evaluate_weights, x0, args=(windowed_train,), method="Nelder-Mead",
+    result = minimize(_evaluate_weights, x0, args=(np_train,), method="Nelder-Mead",
                       options={"maxiter": 500, "xatol": 1e-4, "fatol": 1e-4})
 
     if not result.success:
@@ -286,10 +295,10 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         logger.info("검증 데이터 부족 — 과적합 방지를 위해 기존 가중치 유지")
         _save_log(weights_path, baseline, new_cat_weights, 0.0, len(window_data), accepted=False)
         return
-    _val_data = windowed_validate
-    old_val_score = -_evaluate_weights(x0, _val_data)
+    np_val = {h: _precompute_numpy(df) for h, df in windowed_validate.items()}
+    old_val_score = -_evaluate_weights(x0, np_val)
     new_x = np.array([np.log(max(new_cat_weights[c], 0.01)) for c in CATEGORY_NAMES])
-    new_val_score = -_evaluate_weights(new_x, _val_data)
+    new_val_score = -_evaluate_weights(new_x, np_val)
 
     improvement = new_val_score - old_val_score
     logger.info("최적화 결과: baseline %.4f → optimized %.4f (개선 %.4f%%)",

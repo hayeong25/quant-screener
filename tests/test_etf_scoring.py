@@ -152,6 +152,30 @@ class TestComputeEtfScore:
         score = compute_etf_score(None, None, None)
         assert score == 0.0
 
+    def test_vol_below_threshold_yields_zero(self):
+        """vol=1e-7 (< 1e-6) → 변동성 점수 0."""
+        score = compute_etf_score(div_yield=0.0, vol=1e-7, ret_3m=0.0)
+        assert score == 0.0
+
+    def test_vol_at_threshold_exact_yields_zero(self):
+        """vol=1e-6 (경계, 엄격 부등호 >) → 0점."""
+        score = compute_etf_score(div_yield=0.0, vol=1e-6, ret_3m=0.0)
+        assert score == 0.0
+
+    def test_vol_above_threshold_positive(self):
+        """vol=1e-5 (> 1e-6) → 양수 점수."""
+        score = compute_etf_score(div_yield=0.0, vol=1e-5, ret_3m=0.0)
+        expected = max(0.0, 30.0 - 1e-5 * 100)
+        assert score == pytest.approx(expected, abs=1e-6)
+        assert score > 0.0
+
+    def test_vol_threshold_discontinuity(self):
+        """임계값 아래/위 점수 불연속 — 의도된 설계."""
+        score_below = compute_etf_score(div_yield=0.0, vol=1e-7, ret_3m=0.0)
+        score_above = compute_etf_score(div_yield=0.0, vol=1e-5, ret_3m=0.0)
+        assert score_below == 0.0
+        assert score_above > 20.0
+
     def test_max_score(self):
         """최대 가능 점수: 30+30+20+10 = 90 (실제 변동성 사용)."""
         score = compute_etf_score(div_yield=0.10, vol=0.001, ret_3m=15, beta=0.5)

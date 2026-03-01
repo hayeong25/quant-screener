@@ -171,6 +171,50 @@ class TestQualityFactors:
         )
         assert result.iloc[0] == 0
 
+    def test_f1_uses_roa_not_net_income(self):
+        """F1은 net_income > 0이 아닌 roa > 0으로 판단해야 한다 (R38 검증)."""
+        idx = pd.RangeIndex(1)
+        result = QualityFactors.piotroski_f_score(
+            net_income=pd.Series([100.0], index=idx),
+            roa=pd.Series([-0.01], index=idx),
+            roa_prev=pd.Series([0.0], index=idx),
+            operating_cf=pd.Series([0.0], index=idx),
+            long_term_debt=pd.Series([100.0], index=idx),
+            long_term_debt_prev=pd.Series([100.0], index=idx),
+            current_ratio=pd.Series([1.0], index=idx),
+            current_ratio_prev=pd.Series([1.0], index=idx),
+            shares_outstanding=pd.Series([1000.0], index=idx),
+            shares_outstanding_prev=pd.Series([1000.0], index=idx),
+            gross_margin=pd.Series([0.30], index=idx),
+            gross_margin_prev=pd.Series([0.30], index=idx),
+            asset_turnover=pd.Series([1.0], index=idx),
+            asset_turnover_prev=pd.Series([1.0], index=idx),
+        )
+        # F5=1(debt<=), F7=1(shares<=) → 총 2점, F1=0(roa<0)
+        assert result.iloc[0] == 2
+
+    def test_f1_positive_roa_regardless_of_net_income(self):
+        """roa > 0이면 net_income 음수여도 F1=1이어야 한다."""
+        idx = pd.RangeIndex(1)
+        result = QualityFactors.piotroski_f_score(
+            net_income=pd.Series([-50.0], index=idx),
+            roa=pd.Series([0.05], index=idx),
+            roa_prev=pd.Series([0.02], index=idx),
+            operating_cf=pd.Series([0.0], index=idx),
+            long_term_debt=pd.Series([100.0], index=idx),
+            long_term_debt_prev=pd.Series([100.0], index=idx),
+            current_ratio=pd.Series([1.0], index=idx),
+            current_ratio_prev=pd.Series([1.0], index=idx),
+            shares_outstanding=pd.Series([1000.0], index=idx),
+            shares_outstanding_prev=pd.Series([1000.0], index=idx),
+            gross_margin=pd.Series([0.30], index=idx),
+            gross_margin_prev=pd.Series([0.30], index=idx),
+            asset_turnover=pd.Series([1.0], index=idx),
+            asset_turnover_prev=pd.Series([1.0], index=idx),
+        )
+        # F1=1, F2=1, F4=1(0>-50), F5=1, F7=1 → 총 5점
+        assert result.iloc[0] == 5
+
 
 class TestRiskFactors:
     def test_max_drawdown_negative(self):

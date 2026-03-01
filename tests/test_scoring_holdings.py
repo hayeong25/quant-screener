@@ -125,6 +125,24 @@ class TestComputeHoldingScore:
         score = compute_holding_score(ts, pnl_pct=0, fund_info={})
         assert isinstance(score, int)
 
+    def test_operating_margins_key_used_not_profit_margins(self):
+        """R37: operatingMargins 키를 사용하고 profitMargins는 무시."""
+        ts = _make_ts(60, 100, 0.001)
+        fund_op = {"operatingMargins": 0.25, "industry": "", "sector": ""}
+        fund_pf = {"profitMargins": 0.25, "industry": "", "sector": ""}
+        score_op = compute_holding_score(ts, pnl_pct=0.0, fund_info=fund_op)
+        score_pf = compute_holding_score(ts, pnl_pct=0.0, fund_info=fund_pf)
+        assert score_op > score_pf
+
+    def test_operating_margins_negative_penalizes(self):
+        """operatingMargins < 0이면 점수 패널티."""
+        ts = _make_ts(60, 100, 0.001)
+        fund_neg = {"operatingMargins": -0.05, "industry": "", "sector": ""}
+        fund_none = {"industry": "", "sector": ""}
+        score_neg = compute_holding_score(ts, pnl_pct=0.0, fund_info=fund_neg)
+        score_none = compute_holding_score(ts, pnl_pct=0.0, fund_info=fund_none)
+        assert score_neg < score_none
+
 
 # ── assess_holding ──────────────────────────────────────────────────────
 
