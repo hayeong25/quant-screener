@@ -26,7 +26,6 @@ if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
 
-import tempfile
 
 import numpy as np
 import pandas as pd
@@ -99,12 +98,21 @@ class _PipelineLock:
                     except (ValueError, TypeError):
                         pass
                 # 프로세스가 아직 살아있는지 확인
+                # Windows에서 os.kill(pid, 0)은 CTRL_C_EVENT를 전송하므로 사용 금지
                 _process_alive = False
                 try:
-                    os.kill(pid, 0)
-                    _process_alive = True
-                except OSError:
-                    pass
+                    import ctypes
+                    _h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+                    if _h:
+                        ctypes.windll.kernel32.CloseHandle(_h)
+                        _process_alive = True
+                except (OSError, AttributeError):
+                    # non-Windows fallback
+                    try:
+                        os.kill(pid, 0)
+                        _process_alive = True
+                    except OSError:
+                        pass
 
                 if _process_alive and not _stale_by_age:
                     logger.warning("파이프라인 이미 실행 중 (PID %d) — 건너뜀", pid)
@@ -845,10 +853,10 @@ def _validate_and_save_results(
             logger.warning("포트폴리오 비중 합 %.4f != %.4f — 보정 필요", _wsum, _expected_sum)
 
     try:
-        _atomic_csv_write(output_dir / f"screening_{suffix}.csv", screening, encoding="utf-8-sig")
-        _atomic_csv_write(output_dir / f"portfolio_{suffix}.csv", portfolio, encoding="utf-8-sig")
-        _atomic_csv_write(output_dir / f"factors_{suffix}.csv", factor_df, encoding="utf-8-sig")
-        _atomic_csv_write(output_dir / f"trend_analysis_{suffix}.csv", trend, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"screening_{suffix}.csv", screening, index=True, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"portfolio_{suffix}.csv", portfolio, index=True, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"factors_{suffix}.csv", factor_df, index=True, encoding="utf-8-sig")
+        _atomic_csv_write(output_dir / f"trend_analysis_{suffix}.csv", trend, index=True, encoding="utf-8-sig")
     except OSError as e:
         logger.error("CSV 저장 실패: %s — 파이프라인 중단", e)
         raise
