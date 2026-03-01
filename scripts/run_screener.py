@@ -111,7 +111,6 @@ def fetch_universe() -> tuple[list[str], dict[str, str]]:
     for label, url, sym_col, nm_col in sources:
         try:
             df = _fetch_wiki_table(url, sym_col, nm_col)
-            before = len(all_stocks)
             all_stocks = pd.concat([all_stocks, df], ignore_index=True)
             logger.info("  %s: %d종목 수집", label, len(df))
         except Exception as e:
@@ -610,8 +609,9 @@ def calculate_factors(
     f_score += (fundamentals["netIncomeToCommon"].fillna(0) > 0).astype(int)
     f_score += (fundamentals["operatingCashflow"].fillna(0) > 0).astype(int)
     f_score += (fundamentals["returnOnAssets"].fillna(0) > 0).astype(int)
-    f_score += (fundamentals["operatingCashflow"].fillna(0) >
-                fundamentals["netIncomeToCommon"].fillna(0)).astype(int)
+    _ocf = fundamentals["operatingCashflow"]
+    _ni = fundamentals["netIncomeToCommon"]
+    f_score += (_ocf.notna() & _ni.notna() & (_ocf > _ni)).astype(int)
 
     # 재무건전성 3점
     # D/E 데이터 없으면 0점 (감점 아님), 있으면 < 100일 때 +1점
@@ -927,7 +927,11 @@ def main() -> None:
     close_prices, volume_data = fetch_prices(tickers, period="2y")
 
     # 벤치마크 (SPY)
-    spy = yf.download("SPY", period="2y", auto_adjust=True, progress=False, timeout=30)["Close"]
+    _spy_raw = yf.download("SPY", period="2y", auto_adjust=True, progress=False, timeout=30)
+    if _spy_raw.empty:
+        logger.error("SPY 벤치마크 데이터 수집 실패")
+        return
+    spy = _spy_raw["Close"]
     if isinstance(spy, pd.DataFrame):
         spy = spy.iloc[:, 0]
 

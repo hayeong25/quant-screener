@@ -104,6 +104,13 @@ class TestRSIEdgeCases:
         rsi = compute_rsi(ts)
         assert rsi == pytest.approx(50.0)
 
+    def test_rsi_100_when_avg_loss_zero(self):
+        """순수 상승 시리즈 → avg_loss=0 → RSI=100.0 (R41 수정 검증)."""
+        ts = pd.Series(range(1, 50), dtype=float)
+        rsi = compute_rsi(ts)
+        assert rsi == pytest.approx(100.0)
+        assert pd.notna(rsi)
+
 
 class TestMACDCrossover:
     """MACD 크로스오버 방향 검증."""
