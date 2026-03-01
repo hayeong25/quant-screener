@@ -133,7 +133,9 @@ class CompositeScorer:
 
                 # NaN인 종목은 0으로 더하되 유효 가중치에서 제외
                 has_value = normalized.notna()
-                cat_score += normalized.infer_objects().fillna(0) * factor.weight
+                _normed_clean = normalized.infer_objects()
+                _normed_clean = _normed_clean.fillna(0)
+                cat_score += _normed_clean * factor.weight
                 valid_weight += has_value.astype(float) * factor.weight
 
             # NaN 팩터 가중치 재분배: 유효 팩터의 가중치 합으로 나눠서 1.0 기준으로 스케일링
@@ -145,7 +147,8 @@ class CompositeScorer:
 
             # 카테고리 점수가 유효한 종목만 composite에 반영
             cat_valid = cat_score.notna()
-            composite = composite + cat_score.fillna(0) * category.weight
+            _cat_clean = cat_score.infer_objects().fillna(0)
+            composite = composite + _cat_clean * category.weight
             cat_weight_sum += cat_valid.astype(float) * category.weight
 
         # NaN 카테고리 가중치 재분배
