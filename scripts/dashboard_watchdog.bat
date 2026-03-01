@@ -7,6 +7,7 @@ set PYTHON=C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe
 set WORKDIR=C:\workspace\[Project] Quant Screener
 
 cd /d "%WORKDIR%"
+set PYTHONIOENCODING=utf-8
 
 if not exist output mkdir output
 
@@ -18,6 +19,12 @@ set FAILURES=0
 
 :loop
 %PYTHON% -m streamlit run src\reporting\dashboard.py --server.port 8501 --server.headless true
+set EC=%errorlevel%
+REM exitcode 0 = 정상 종료 (사용자 중지 등) → 카운터 리셋
+if %EC%==0 (
+    set DELAY=5
+    set FAILURES=0
+)
 set /a FAILURES+=1
 echo [%date% %time%] Dashboard stopped (failure #%FAILURES%). Restarting in %DELAY% seconds... >> output\dashboard_watchdog.log
 

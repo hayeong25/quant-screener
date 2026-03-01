@@ -7,6 +7,7 @@ set WORKDIR=C:\workspace\[Project] Quant Screener
 set PYTHON=C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe
 
 cd /d "%WORKDIR%"
+set PYTHONIOENCODING=utf-8
 
 if not exist output mkdir output
 
