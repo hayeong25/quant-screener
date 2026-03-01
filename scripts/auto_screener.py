@@ -1138,7 +1138,7 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
             logger.error("파이프라인 실행 중 오류: %s", e, exc_info=True)
             try:
                 from src.notification.telegram import send_error_alert
-                send_error_alert(market, str(e))
+                send_error_alert(market, f"{type(e).__name__}: {e}")
             except Exception as te:
                 logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
 
@@ -1225,7 +1225,7 @@ def _run_hourly_loop(
                              market, run_count, fail_count, e, exc_info=True)
                 try:
                     from src.notification.telegram import send_error_alert
-                    send_error_alert(market, str(e))
+                    send_error_alert(market, f"{type(e).__name__}: {e}")
                 except Exception as te:
                     logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
             _remaining = 3600 - (time.time() - _start)
