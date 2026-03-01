@@ -87,10 +87,8 @@ def save_recommendations(
         for _fk in ("score_risk", "score_quality", "score_value", "score_momentum", "score_growth"):
             _fs[_fk] = _safe_float(row.get(_fk, 0))
         _buy_style = "판단 불가"
-        if ticker in prices.columns:
-            _ts = prices[ticker].dropna()
-            if len(_ts) >= 20:
-                _buy_style, _ = classify_buy_style(_ts, _fs)
+        if ticker in prices.columns and len(ts) >= 20:
+            _buy_style, _ = classify_buy_style(ts, _fs)
 
         rows.append({
             "date": date,
@@ -147,10 +145,8 @@ def save_recommendations(
 
             # 투자 스타일 분류 (보유종목은 팩터 없이 기술적만)
             _buy_style_h = "판단 불가"
-            if ticker in prices.columns:
-                _ts_h = prices[ticker].dropna()
-                if len(_ts_h) >= 20:
-                    _buy_style_h, _ = classify_buy_style(_ts_h)
+            if ticker in prices.columns and len(ts) >= 20:
+                _buy_style_h, _ = classify_buy_style(ts)
 
             rows.append({
                 "date": date,
@@ -187,13 +183,13 @@ def save_recommendations(
                 existing = pd.read_csv(history_path, on_bad_lines="skip", encoding="utf-8-sig")
             except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
                 logger.warning("추천 이력 CSV 손상 — 새 파일로 저장: %s", e)
-                new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
+                atomic_csv_write(history_path, new_df)
                 logger.info("추천 이력 저장 (복구): %d건 (%s)", len(new_df), date)
                 return
             # 필수 컬럼 없으면 손상된 파일로 간주
             if not all(c in existing.columns for c in ("date", "ticker", "source")):
                 logger.warning("추천 이력 CSV 컬럼 손상 — 새 파일로 저장")
-                new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
+                atomic_csv_write(history_path, new_df)
                 logger.info("추천 이력 저장 (복구): %d건 (%s)", len(new_df), date)
                 return
             # 스키마 마이그레이션: 컬럼 누락 또는 순서 불일치 시 전체 재작성

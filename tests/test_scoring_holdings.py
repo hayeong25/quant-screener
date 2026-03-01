@@ -101,7 +101,7 @@ def _make_ts(length: int = 60, start: float = 100, trend: float = 0.001) -> pd.S
 class TestComputeHoldingScore:
     def test_basic_positive_score(self):
         ts = _make_ts(60, 100, 0.001)
-        fund = {"forwardPE": 10, "returnOnEquity": 0.2, "profitMargins": 0.15,
+        fund = {"forwardPE": 10, "returnOnEquity": 0.2, "operatingMargins": 0.15,
                 "debtToEquity": 30, "revenueGrowth": 0.2, "earningsGrowth": 0.2,
                 "industry": "", "sector": ""}
         score = compute_holding_score(ts, pnl_pct=5.0, fund_info=fund)
@@ -149,7 +149,7 @@ class TestAssessHolding:
 
     def test_strong_fundamentals_recommend_buy(self):
         ts = _make_ts(60, 100, 0.001)
-        fund = {"forwardPE": 8, "returnOnEquity": 0.25, "profitMargins": 0.2,
+        fund = {"forwardPE": 8, "returnOnEquity": 0.25, "operatingMargins": 0.2,
                 "debtToEquity": 20, "revenueGrowth": 0.3, "earningsGrowth": 0.3,
                 "industry": "", "sector": ""}
         buy_rec, _, qty = assess_holding(ts, pnl_pct=5.0, fund_info=fund)

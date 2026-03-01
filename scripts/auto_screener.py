@@ -1254,10 +1254,15 @@ def main():
     parser.add_argument("--kr-hourly", action="store_true", help="KRX 장중 1시간마다 전체 파이프라인 실행")
     parser.add_argument("--us-hourly", action="store_true", help="NYSE 장중 1시간마다 전체 파이프라인 실행")
     parser.add_argument("--interval", type=float, default=24.0, help="실행 간격 (시간, 기본 24)")
-    parser.add_argument("--top-n", type=int, default=30, help="TOP N 종목 수 (기본 30)")
+    parser.add_argument("--top-n", type=int, default=30, help="TOP N 종목 수 (기본 30, 최소 5)")
     parser.add_argument("--config-dir", default=str(PROJECT_ROOT / "config"))
-    parser.add_argument("--log-level", default="INFO")
+    parser.add_argument("--log-level", default="INFO",
+                        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"])
     args = parser.parse_args()
+    if args.top_n < 5:
+        parser.error(f"--top-n은 5 이상이어야 합니다 (입력값: {args.top_n})")
+    if args.interval <= 0:
+        parser.error(f"--interval은 양수여야 합니다 (입력값: {args.interval})")
 
     (PROJECT_ROOT / "output").mkdir(parents=True, exist_ok=True)
     from logging.handlers import RotatingFileHandler
