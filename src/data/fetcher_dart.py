@@ -53,12 +53,13 @@ class DartFetcher:
                 except (json.JSONDecodeError, OSError) as e:
                     logger.warning("캐시 파일 손상, 재다운로드: %s", e)
 
-        url = f"{DART_BASE}/corpCode.xml?crtfc_key={self.api_key}"
+        _params = urllib.parse.urlencode({"crtfc_key": self.api_key})
+        url = f"{DART_BASE}/corpCode.xml?{_params}"
         try:
             with urllib.request.urlopen(url, timeout=30) as resp:
                 data = resp.read()
         except Exception as e:
-            logger.error("DART corpCode 다운로드 실패: %s", e)
+            logger.error("DART corpCode 다운로드 실패: %s", type(e).__name__)
             return {}
 
         mapping: dict[str, str] = {}
