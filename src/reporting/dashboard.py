@@ -736,118 +736,117 @@ if my_holdings:
     hold_df = pd.DataFrame(hold_rows)
     if hold_df.empty:
         st.info("보유 종목 가격 데이터를 불러오지 못했습니다.")
-        return
+    else:
+        # 추가 매수 추천 기준 정렬
+        _buy_order = {
+            "적극 추가 매수": 0,
+            "추가 매수 괜찮음": 1,
+            "중립": 2,
+            "추가 매수 보류": 3,
+            "추가 매수 비추": 4,
+            "판단 불가": 5,
+        }
+        _qty_order = {"5주": 0, "3주": 1, "2주": 2, "1주": 3, "-": 4}
+        hold_df["_s1"] = hold_df["추가 매수 추천"].map(_buy_order).fillna(9)
+        hold_df["_s2"] = hold_df["추천 수량"].map(_qty_order).fillna(9)
+        hold_df = hold_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
 
-    # 추가 매수 추천 기준 정렬
-    _buy_order = {
-        "적극 추가 매수": 0,
-        "추가 매수 괜찮음": 1,
-        "중립": 2,
-        "추가 매수 보류": 3,
-        "추가 매수 비추": 4,
-        "판단 불가": 5,
-    }
-    _qty_order = {"5주": 0, "3주": 1, "2주": 2, "1주": 3, "-": 4}
-    hold_df["_s1"] = hold_df["추가 매수 추천"].map(_buy_order).fillna(9)
-    hold_df["_s2"] = hold_df["추천 수량"].map(_qty_order).fillna(9)
-    hold_df = hold_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
+        # 요약 메트릭
+        total_pnl = total_value - total_cost
+        total_pnl_pct = (total_pnl / total_cost * 100) if total_cost > 0 else 0
 
-    # 요약 메트릭
-    total_pnl = total_value - total_cost
-    total_pnl_pct = (total_pnl / total_cost * 100) if total_cost > 0 else 0
+        col_h1, col_h2, col_h3, col_h4 = st.columns(4)
+        with col_h1:
+            st.metric("총 투자원금", f"₩{total_cost:,}")
+        with col_h2:
+            st.metric("현재 평가금액", f"₩{total_value:,}")
+        with col_h3:
+            st.metric("총 수익/손실", f"₩{total_pnl:,}", f"{total_pnl_pct:+.1f}%")
+        with col_h4:
+            st.metric("보유 종목 수", f"{len(my_holdings)}종목")
 
-    col_h1, col_h2, col_h3, col_h4 = st.columns(4)
-    with col_h1:
-        st.metric("총 투자원금", f"₩{total_cost:,}")
-    with col_h2:
-        st.metric("현재 평가금액", f"₩{total_value:,}")
-    with col_h3:
-        st.metric("총 수익/손실", f"₩{total_pnl:,}", f"{total_pnl_pct:+.1f}%")
-    with col_h4:
-        st.metric("보유 종목 수", f"{len(my_holdings)}종목")
+        st.dataframe(hold_df, use_container_width=True, height=500, hide_index=True)
 
-    st.dataframe(hold_df, use_container_width=True, height=500, hide_index=True)
+        # ── 포트폴리오 리스크 모니터링 ──
+        with st.expander("포트폴리오 리스크 분석", expanded=False):
+            try:
+                # 섹터 집중도 분석
+                _sector_values = {}
+                for _h in my_holdings:
+                    _tk = _h.get("ticker", "")
+                    if not _tk:
+                        continue
+                    _finfo = fund_data.get(_tk, {})
+                    _sec = _finfo.get("sector", "Unknown")
+                    if not _sec or pd.isna(_sec):
+                        _sec = "Unknown"
+                    _val = 0
+                    if not hold_prices.empty and _tk in hold_prices.columns:
+                        _ts_tmp = hold_prices[_tk].dropna()
+                        if len(_ts_tmp) > 0:
+                            _val = float(hold_latest.get(_tk, _ts_tmp.iloc[-1])) * hold_fx * _h.get("shares", 0)
+                    _sector_values[_sec] = _sector_values.get(_sec, 0) + _val
 
-    # ── 포트폴리오 리스크 모니터링 ──
-    with st.expander("포트폴리오 리스크 분석", expanded=False):
-        try:
-            # 섹터 집중도 분석
-            _sector_values = {}
-            for _h in my_holdings:
-                _tk = _h.get("ticker", "")
-                if not _tk:
-                    continue
-                _finfo = fund_data.get(_tk, {})
-                _sec = _finfo.get("sector", "Unknown")
-                if not _sec or pd.isna(_sec):
-                    _sec = "Unknown"
-                _val = 0
-                if not hold_prices.empty and _tk in hold_prices.columns:
-                    _ts_tmp = hold_prices[_tk].dropna()
-                    if len(_ts_tmp) > 0:
-                        _val = float(hold_latest.get(_tk, _ts_tmp.iloc[-1])) * hold_fx * _h.get("shares", 0)
-                _sector_values[_sec] = _sector_values.get(_sec, 0) + _val
+                if total_value > 0 and _sector_values:
+                    _sec_pct = {k: v / total_value * 100 for k, v in _sector_values.items() if v > 0}
+                    _sec_sorted = sorted(_sec_pct.items(), key=lambda x: -x[1])
 
-            if total_value > 0 and _sector_values:
-                _sec_pct = {k: v / total_value * 100 for k, v in _sector_values.items() if v > 0}
-                _sec_sorted = sorted(_sec_pct.items(), key=lambda x: -x[1])
+                    if not _sec_sorted:
+                        st.caption("섹터 정보를 불러올 수 없습니다.")
+                    else:
+                        _risk_cols = st.columns(3)
+                        # 최대 섹터 비중
+                        _max_sec_name, _max_sec_pct = _sec_sorted[0]
+                        _sec_warn = _max_sec_pct > 25
+                        _risk_cols[0].metric(
+                            "최대 섹터 비중",
+                            f"{_max_sec_pct:.1f}%",
+                            f"{_max_sec_name}",
+                            delta_color="inverse" if _sec_warn else "off",
+                        )
+                        if _sec_warn:
+                            _risk_cols[0].caption("25% 초과 — 분산 필요")
 
-                if not _sec_sorted:
-                    st.caption("섹터 정보를 불러올 수 없습니다.")
-                else:
-                    _risk_cols = st.columns(3)
-                    # 최대 섹터 비중
-                    _max_sec_name, _max_sec_pct = _sec_sorted[0]
-                    _sec_warn = _max_sec_pct > 25
-                    _risk_cols[0].metric(
-                        "최대 섹터 비중",
-                        f"{_max_sec_pct:.1f}%",
-                        f"{_max_sec_name}",
-                        delta_color="inverse" if _sec_warn else "off",
-                    )
-                    if _sec_warn:
-                        _risk_cols[0].caption("25% 초과 — 분산 필요")
+                        # 섹터 수
+                        _risk_cols[1].metric("섹터 분산", f"{len(_sec_pct)}개 섹터")
 
-                    # 섹터 수
-                    _risk_cols[1].metric("섹터 분산", f"{len(_sec_pct)}개 섹터")
+                        # 종목 당 최대 비중
+                        _pos_values = []
+                        for _h in my_holdings:
+                            _tk = _h.get("ticker", "")
+                            if not _tk:
+                                continue
+                            _p = hold_latest.get(_tk)
+                            if _p is None and not hold_prices.empty and _tk in hold_prices.columns:
+                                _ts_fb = hold_prices[_tk].dropna()
+                                _p = float(_ts_fb.iloc[-1]) if len(_ts_fb) > 0 else None
+                            if _p is not None and _p > 0:
+                                _pos_values.append(float(_p) * hold_fx * _h.get("shares", 0))
+                        _max_pos = max((_pv / total_value * 100 for _pv in _pos_values), default=0)
+                        _pos_warn = _max_pos > 15
+                        _risk_cols[2].metric(
+                            "최대 종목 비중",
+                            f"{_max_pos:.1f}%",
+                            delta_color="inverse" if _pos_warn else "off",
+                        )
 
-                    # 종목 당 최대 비중
-                    _pos_values = []
-                    for _h in my_holdings:
-                        _tk = _h.get("ticker", "")
-                        if not _tk:
-                            continue
-                        _p = hold_latest.get(_tk)
-                        if _p is None and not hold_prices.empty and _tk in hold_prices.columns:
-                            _ts_fb = hold_prices[_tk].dropna()
-                            _p = float(_ts_fb.iloc[-1]) if len(_ts_fb) > 0 else None
-                        if _p is not None and _p > 0:
-                            _pos_values.append(float(_p) * hold_fx * _h.get("shares", 0))
-                    _max_pos = max((_pv / total_value * 100 for _pv in _pos_values), default=0)
-                    _pos_warn = _max_pos > 15
-                    _risk_cols[2].metric(
-                        "최대 종목 비중",
-                        f"{_max_pos:.1f}%",
-                        delta_color="inverse" if _pos_warn else "off",
-                    )
-
-                    # 섹터 비중 바 차트
-                    import altair as alt
-                    _sec_chart_data = pd.DataFrame(
-                        [{"섹터": k, "비중(%)": v} for k, v in _sec_sorted]
-                    )
-                    _chart = alt.Chart(_sec_chart_data).mark_bar().encode(
-                        x=alt.X("비중(%):Q"),
-                        y=alt.Y("섹터:N", sort="-x"),
-                        color=alt.condition(
-                            alt.datum["비중(%)"] > 25,
-                            alt.value("#f44336"),
-                            alt.value("#4caf50"),
-                        ),
-                    ).properties(height=max(len(_sec_sorted) * 30, 100))
-                    st.altair_chart(_chart, use_container_width=True)
-        except Exception as _risk_err:
-            st.caption(f"리스크 분석 오류: {_risk_err}")
+                        # 섹터 비중 바 차트
+                        import altair as alt
+                        _sec_chart_data = pd.DataFrame(
+                            [{"섹터": k, "비중(%)": v} for k, v in _sec_sorted]
+                        )
+                        _chart = alt.Chart(_sec_chart_data).mark_bar().encode(
+                            x=alt.X("비중(%):Q"),
+                            y=alt.Y("섹터:N", sort="-x"),
+                            color=alt.condition(
+                                alt.datum["비중(%)"] > 25,
+                                alt.value("#f44336"),
+                                alt.value("#4caf50"),
+                            ),
+                        ).properties(height=max(len(_sec_sorted) * 30, 100))
+                        st.altair_chart(_chart, use_container_width=True)
+            except Exception as _risk_err:
+                st.caption(f"리스크 분석 오류: {_risk_err}")
 
 st.markdown("---")
 
