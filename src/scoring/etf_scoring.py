@@ -94,7 +94,7 @@ def compute_kr_etf_div_beta(
                 if price_now > 0:
                     div_yield_map[tk] = total_div / float(price_now)
             beta_val = (tk_obj.info or {}).get("beta")
-            if beta_val and beta_val > 0:
+            if beta_val is not None and pd.notna(beta_val):
                 beta_map[tk] = float(beta_val)
         except Exception as e:
             logger.debug("KR ETF %s 배당/베타 조회 실패: %s", tk, e)
