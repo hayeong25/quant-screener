@@ -1095,6 +1095,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             "regime": regime_info.regime,
             "confidence": round(regime_info.confidence, 3),
             "signals": regime_info.signals,
+            "adjustments": regime_info.adjustments,
         }
 
     if not _validate_and_save_results(screening, portfolio, factor_df, trend,
