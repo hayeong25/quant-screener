@@ -882,9 +882,16 @@ def _render_accuracy_cards(acc_data: pd.DataFrame, horizons: list[int]) -> bool:
         pos_rate = hdata["was_positive"].mean() * 100
         if pd.isna(pos_rate):
             continue
-        avg_ret = hdata["return_pct"].mean()
-        avg_up = hdata.loc[hdata["return_pct"] > 0, "return_pct"].mean() if (hdata["return_pct"] > 0).any() else 0
-        avg_down = hdata.loc[hdata["return_pct"] <= 0, "return_pct"].mean() if (hdata["return_pct"] <= 0).any() else 0
+        avg_ret_raw = hdata["return_pct"].mean()
+        if pd.isna(avg_ret_raw):
+            continue
+        avg_ret = float(avg_ret_raw)
+        _up_mask = hdata["return_pct"] > 0
+        _down_mask = hdata["return_pct"] <= 0
+        avg_up_raw = hdata.loc[_up_mask, "return_pct"].mean() if _up_mask.any() else 0.0
+        avg_down_raw = hdata.loc[_down_mask, "return_pct"].mean() if _down_mask.any() else 0.0
+        avg_up = float(avg_up_raw) if pd.notna(avg_up_raw) else 0.0
+        avg_down = float(avg_down_raw) if pd.notna(avg_down_raw) else 0.0
         cards.append((h, pos_rate, avg_ret, avg_up, avg_down, len(hdata)))
     if not cards:
         return False

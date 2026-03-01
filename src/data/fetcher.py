@@ -74,4 +74,8 @@ class DataFetcher:
         with urllib.request.urlopen(req, timeout=30) as resp:
             html = resp.read().decode("utf-8")
         table = pd.read_html(io.StringIO(html))
-        return table[0]["Symbol"].str.replace(".", "-", regex=False).tolist()
+        # Wikipedia 페이지 구조 변경에 대비: "Symbol" 컬럼이 있는 테이블을 순회하여 찾음
+        for tbl in table:
+            if "Symbol" in tbl.columns:
+                return tbl["Symbol"].str.replace(".", "-", regex=False).tolist()
+        raise ValueError("S&P 500 구성 종목 테이블에서 'Symbol' 컬럼을 찾을 수 없습니다.")
