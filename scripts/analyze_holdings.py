@@ -111,14 +111,25 @@ for h in holdings:
     print("  [ 5년 주가 ]")
     print(f"    5Y 최저: ${close.min():.2f} ({close.idxmin().strftime('%Y-%m-%d')})")
     print(f"    5Y 최고: ${close.max():.2f} ({close.idxmax().strftime('%Y-%m-%d')})")
-    print(f"    5Y 수익률: {(current / close.iloc[0] - 1) * 100:+.0f}%")
+    _first = float(close.iloc[0])
+    if _first > 0 and pd.notna(_first):
+        print(f"    5Y 수익률: {(current / _first - 1) * 100:+.0f}%")
+    else:
+        print("    5Y 수익률: N/A")
 
     yearly = close.resample("YE").last()
     yr_parts = []
     for i in range(1, len(yearly)):
         yr = yearly.index[i].year
-        ret = (yearly.iloc[i] / yearly.iloc[i - 1] - 1) * 100
-        yr_parts.append(f"{yr}:{ret:+.0f}%")
+        _prev = float(yearly.iloc[i - 1])
+        if _prev > 0 and pd.notna(_prev):
+            ret = (yearly.iloc[i] / _prev - 1) * 100
+        else:
+            ret = float("nan")
+        if pd.notna(ret):
+            yr_parts.append(f"{yr}:{ret:+.0f}%")
+        else:
+            yr_parts.append(f"{yr}:N/A")
     print(f"    연도별: {' | '.join(yr_parts)}")
 
     # 기술적 분석

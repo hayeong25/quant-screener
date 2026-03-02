@@ -936,6 +936,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     if market == "KR":
         sector_outlook = analyze_kr_market_sentiment()
         if not sector_outlook:
+            sector_outlook = {}
             logger.info("한국 시장 — 섹터 가중치 기본값(1.0) 사용")
     else:
         sector_outlook = analyze_market_sentiment()
