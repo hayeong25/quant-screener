@@ -273,16 +273,20 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
 
 def assess_holding(
     ts: pd.Series, pnl_pct: float, fund_info: dict,
+    stop_loss_pct: float = -10.0,
 ) -> tuple[str, str, str]:
     """보유 종목 평가 — 추가 매수 추천 + 손절 판단 + 추천 수량.
+
+    Args:
+        stop_loss_pct: 손절 기준 (%, 음수). settings.yaml sell_signals.stop_loss_pct와 연동.
 
     Returns:
         (추가 매수 추천, 손절 판단, 추천 수량)
     """
     score = compute_holding_score(ts, pnl_pct, fund_info)
 
-    # 손절 기준 도달 시 추가 매수 veto (sell_signals -5% 기준과 일관성 유지)
-    if pnl_pct <= -5.0:
+    # 손절 기준 도달 시 추가 매수 veto (settings.yaml 기준과 일관성 유지)
+    if pnl_pct <= stop_loss_pct:
         if score >= 1:
             return "추가 매수 보류", "손절 검토", "-"
         elif score >= -3:

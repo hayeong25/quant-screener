@@ -20,12 +20,13 @@ logger = logging.getLogger(__name__)
 class SellSignal:
     """매도 시그널 결과."""
 
-    action: str           # "보유", "일부 매도", "전량 매도"
+    action: str           # "보유", "일부 매도", "전량 매도", "보유 (반등 대기)"
     urgency: int          # 0(안전) ~ 7+(즉시 매도)
     reasons: list[str]    # 매도 사유 리스트
     stop_loss_price: float | None = None
     trailing_stop_price: float | None = None
     pnl_pct: float = 0.0  # 현재 손익률 (%)
+    rebound_date: str = ""  # 예상 반등일 (빈 문자열이면 해당 없음)
 
     @property
     def summary(self) -> str:
@@ -207,13 +208,71 @@ def compute_sell_signals(
             reasons.append(f"장기 보유 ({hold_days}일), 수익 미미 ({pnl_pct:+.1f}%)")
             urgency += 1
 
-    # ── 판정 ── (시그널 추가로 범위 확대)
+    # ── 반등 가능성 평가 ──
+    # 골든크로스 + MA200 위 = 장기 상승 구조 건재 → 단기 하락은 반등 가능
+    _has_golden_cross = False
+    _above_ma200 = False
+    _rebound_date = ""
+    _rebound_likely = False
+
+    if len(ts) >= 200:
+        _ma50_s = ts.rolling(50).mean()
+        _ma200_s = ts.rolling(200).mean()
+        _ma50_v = float(_ma50_s.iloc[-1]) if pd.notna(_ma50_s.iloc[-1]) else 0
+        _ma200_v = float(_ma200_s.iloc[-1]) if pd.notna(_ma200_s.iloc[-1]) else 0
+        _has_golden_cross = _ma50_v > _ma200_v
+        _above_ma200 = current > _ma200_v
+    elif len(ts) >= 50:
+        _ma50_v = float(ts.rolling(50).mean().iloc[-1])
+        _above_ma200 = True  # MA200 데이터 부족 → 보수적으로 양호 가정
+
+    # RSI 30 미만 = 과매도 → 반등 임박
+    _rsi_val = rsi if len(ts) >= 20 else 50  # rsi는 기술적 시그널 블록에서 계산됨
+    _oversold = _rsi_val < 35
+
+    # 반등 조건: (골든크로스 또는 MA200 위) + 손절 기준 미도달
+    if (_has_golden_cross or _above_ma200) and pnl_pct > cfg["stop_loss_pct"]:
+        _rebound_likely = True
+
+        # 예상 반등일 추정 (고점 대비 하락폭 기반)
+        _dd_pct = abs((current / high_since_buy - 1) * 100) if high_since_buy > 0 else 0
+        if _oversold:
+            _est_days = 7   # 과매도 → 1주 내 기술적 반등
+        elif _dd_pct < 5:
+            _est_days = 10  # 소폭 하락 → 2주 내
+        elif _dd_pct < 10:
+            _est_days = 20  # 중간 하락 → 3주 내
+        elif _dd_pct < 20:
+            _est_days = 30  # 큰 하락 → 4주 내 (역사적 평균)
+        else:
+            _est_days = 45  # 급락 → 6주 내
+
+        from datetime import datetime as _dt, timedelta as _td
+        _rebound_date = (_dt.now() + _td(days=_est_days)).strftime("%m/%d")
+
+    # ── 판정 ── (반등 가능성 반영)
+    # 익절 시그널(수익 실현)은 반등 대기로 전환하지 않음 — 수익 확정이 목표
+    _is_profit_sell = pnl_pct >= cfg["partial_profit_pct"]
+
     if urgency >= 5:
-        action = "전량 매도"
+        if _rebound_likely and not _is_profit_sell and pnl_pct > cfg["stop_loss_pct"]:
+            # 매도 시그널 강하지만 반등 구조 건재 + 손절 미도달 + 손실 구간
+            action = "보유 (반등 대기)"
+            urgency = max(urgency - 2, 2)  # 긴급도 완화
+            reasons.append(f"반등 예상 ~{_rebound_date}")
+        else:
+            action = "전량 매도"
     elif urgency >= 3:
-        action = "일부 매도"
+        if _rebound_likely and not _is_profit_sell:
+            action = "보유 (반등 대기)"
+            urgency = max(urgency - 1, 1)
+            reasons.append(f"반등 예상 ~{_rebound_date}")
+        else:
+            action = "일부 매도"
     elif urgency >= 1:
         action = "주의 관찰"
+        if _rebound_likely and _rebound_date and not _is_profit_sell:
+            reasons.append(f"반등 예상 ~{_rebound_date}")
     else:
         action = "보유"
 
@@ -224,6 +283,7 @@ def compute_sell_signals(
         stop_loss_price=stop_loss_price,
         trailing_stop_price=trailing_stop_price,
         pnl_pct=round(pnl_pct, 2),
+        rebound_date=_rebound_date,
     )
 
 

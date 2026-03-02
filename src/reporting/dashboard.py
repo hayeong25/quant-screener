@@ -913,9 +913,20 @@ if my_holdings:
     hold_prices, hold_fx, hold_latest = load_prices_and_fx(tuple(holding_tickers), market=_market_code)
     fund_data = load_holding_fundamentals(tuple(holding_tickers))
 
+    # 매도 설정 로드 (손절 기준 연동)
+    _hold_sell_cfg = {}
+    try:
+        _hsc_path = ROOT / "config" / "settings.yaml"
+        if _hsc_path.exists():
+            with open(_hsc_path, encoding="utf-8") as _hscf:
+                _hold_sell_cfg = (yaml.safe_load(_hscf) or {}).get("sell_signals", {})
+    except Exception:
+        pass
+    _hold_stop_loss = _hold_sell_cfg.get("stop_loss_pct", -10.0)
+
     # 보유 종목 평가 — 공유 모듈 사용
     def _holding_assess(ts, pnl_pct, fund_info):
-        return assess_holding(ts, pnl_pct, fund_info)
+        return assess_holding(ts, pnl_pct, fund_info, stop_loss_pct=_hold_stop_loss)
 
     # 매수일 주가 로드 (증권사식 손익 계산용)
     buy_prices = _load_buy_prices(tuple(holding_tickers), my_holdings)
@@ -1344,18 +1355,22 @@ if my_holdings:
                         "매도 판단": "-",
                         "긴급도": "분석 불가",
                         "수익률": "-",
+                        "예상 반등": "-",
                         "사유": "가격 데이터 부족",
                     })
                     continue
                 _cur_price = hold_latest.get(_tk, float(_sell_ts.iloc[-1]))
-                # KR 시장: cost_krw는 총 투자금, 주당 단가 계산
-                _shares = h.get("shares", 1)
-                _cost_per = h.get("cost_krw", 0) / _shares if _shares > 0 else 0
-                # KR: 원화 단가, US: 달러 단가 — 가격과 동일 단위로 변환
-                if _market_code == "KR":
-                    _cost_per_unit = _cost_per
+                # 매수가: buy_usd 우선, 없으면 cost_krw/shares/fx 역산
+                _buy_usd = h.get("buy_usd")
+                if _buy_usd is not None:
+                    _cost_per_unit = float(_buy_usd)
                 else:
-                    _cost_per_unit = _cost_per / _sell_fx if _sell_fx > 1 else _cost_per
+                    _shares = h.get("shares", 1)
+                    _cost_per = h.get("cost_krw", 0) / _shares if _shares > 0 else 0
+                    if _market_code == "KR":
+                        _cost_per_unit = _cost_per
+                    else:
+                        _cost_per_unit = _cost_per / _sell_fx if _sell_fx > 1 else _cost_per
                 # 보유 일수 계산 (buy_date 있으면 사용)
                 _hold_days = 0
                 if h.get("buy_date"):
@@ -1372,6 +1387,7 @@ if my_holdings:
                     "매도 판단": _sig.action,
                     "긴급도": sell_urgency_label(_sig.urgency),
                     "수익률": f"{_pnl:+.1f}%",
+                    "예상 반등": _sig.rebound_date if _sig.rebound_date else "-",
                     "사유": " / ".join(_sig.reasons[:3]),
                 })
             except Exception as _sell_err:
@@ -1381,6 +1397,7 @@ if my_holdings:
                     "매도 판단": "-",
                     "긴급도": "분석 불가",
                     "수익률": "-",
+                    "예상 반등": "-",
                     "사유": f"데이터 로드 오류",
                 })
                 logger.warning("매도 시그널 분석 실패 (%s): %s", _tk, _sell_err)
