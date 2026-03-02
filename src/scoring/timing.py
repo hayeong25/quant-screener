@@ -323,3 +323,74 @@ def classify_buy_style(
     reason_str = ", ".join(reasons[:3])
 
     return style, reason_str
+
+
+def estimate_sell_date(
+    style: str,
+    ts: pd.Series,
+    factor_scores: dict | None = None,
+) -> str:
+    """단타/스윙 종목의 예상 매도일을 추정한다.
+
+    기술적 지표(RSI, 변동성, 모멘텀)와 스타일에 따라
+    보유 기간을 추정하고 예상 매도 날짜를 반환한다.
+
+    Args:
+        style: "단타" | "스윙(1~4주)" | "장기보유"
+        ts: 가격 시계열
+        factor_scores: 팩터 점수 딕셔너리
+
+    Returns:
+        예상 매도일 문자열 (MM/DD) 또는 빈 문자열
+    """
+    if style == "장기보유" or len(ts) < 10:
+        return ""
+
+    from datetime import datetime, timedelta
+
+    current = float(ts.iloc[-1])
+    rsi = compute_rsi(ts)
+    daily_ret = ts.pct_change(fill_method=None).dropna()
+    vol_annual = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0.3
+
+    if style == "단타":
+        # 기본 3~5 거래일
+        if rsi <= 30:
+            # RSI 과매도 반등: 빠른 회복 기대
+            hold_days = 3
+        elif vol_annual > 0.40:
+            # 고변동성: 빠른 진입/탈출
+            hold_days = 2
+        elif rsi <= 40:
+            hold_days = 4
+        else:
+            hold_days = 5
+    else:
+        # 스윙(1~4주): 기본 10~20 거래일
+        fs = factor_scores or {}
+        m = fs.get("score_momentum", 50)
+        fundamental_strength = (
+            fs.get("score_quality", 50)
+            + fs.get("score_value", 50)
+            + fs.get("score_growth", 50)
+        ) / 3
+
+        if rsi <= 35:
+            # 과매도 반등: 1~2주
+            hold_days = 7
+        elif m >= 65:
+            # 강한 모멘텀: 3~4주 (추세 탈 수 있음)
+            hold_days = 20
+        elif vol_annual > 0.35:
+            # 변동성 높으면 짧게
+            hold_days = 10
+        elif fundamental_strength >= 55:
+            # 펀더멘탈 괜찮으면 좀 더 보유
+            hold_days = 15
+        else:
+            hold_days = 12
+
+    # 거래일 → 달력일 변환 (×7/5)
+    calendar_days = int(hold_days * 7 / 5)
+    sell_date = datetime.now() + timedelta(days=calendar_days)
+    return sell_date.strftime("%m/%d")

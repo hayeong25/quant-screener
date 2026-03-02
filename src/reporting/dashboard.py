@@ -25,7 +25,7 @@ _TIMING_SORT_ORDER = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.scoring.timing import compute_timing_score, compute_target_price, classify_buy_style
+from src.scoring.timing import compute_timing_score, compute_target_price, classify_buy_style, estimate_sell_date
 from src.scoring.holdings import (
     upside_label as _upside_label_fn,
     recommend_qty as _recommend_qty_fn,
@@ -824,10 +824,22 @@ for ticker in top30_tickers:
                     _factor_scores[_fk] = float(_fv)
         buy_style, buy_style_reason = classify_buy_style(ts, _factor_scores)
 
+    # 단타/스윙 예상 매도일
+    _sell_by = ""
+    if buy_style in ("단타", "스윙(1~4주)"):
+        try:
+            _sell_by = estimate_sell_date(buy_style, ts, _factor_scores)
+        except Exception:
+            _sell_by = ""
+
+    _style_display = buy_style if buy_style and buy_style != "판단 불가" else "-"
+    if _sell_by and _style_display != "-":
+        _style_display = f"{_style_display} (~{_sell_by})"
+
     row_dict = {
         "기업명": name_kr,
         "상승 가능성": upside,
-        "투자 스타일": buy_style if buy_style and buy_style != "판단 불가" else "-",
+        "투자 스타일": _style_display,
         "매수 타이밍": buy_timing,
         "추천 수량": rec_qty,
         "매수 목표가(원)": f"₩{target_krw:,}" if target_krw else "-",
