@@ -130,7 +130,7 @@ def compute_sell_signals(
         # 볼린저 상단 돌파 후 되돌림
         bb_upper, bb_mid, _ = compute_bollinger(ts)
         if bb_upper > 0:
-            prev_price = float(ts.iloc[-2]) if len(ts) >= 2 else current
+            prev_price = float(ts.iloc[-2]) if len(ts) >= 2 and pd.notna(ts.iloc[-2]) else current
             if prev_price >= bb_upper and current < bb_upper:
                 reasons.append("볼린저 상단 이탈")
                 urgency += 1
@@ -141,7 +141,7 @@ def compute_sell_signals(
         if pd.notna(ma20) and len(ts) >= 25:
             prev_ma20 = float(_ma20_series.iloc[-5])
             if pd.notna(prev_ma20):
-                was_above = float(ts.iloc[-5]) > prev_ma20
+                was_above = (pd.notna(ts.iloc[-5]) and float(ts.iloc[-5]) > prev_ma20)
                 now_below = current < ma20
                 if was_above and now_below:
                     reasons.append("MA20 하향 이탈")
