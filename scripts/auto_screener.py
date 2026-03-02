@@ -504,7 +504,7 @@ def comprehensive_scoring(
             if cat_w:
                 for cat in registry.categories:
                     if cat.name in cat_w:
-                        cat.weight = cat_w[cat.name]
+                        cat.weight = float(cat_w[cat.name])
                 logger.info("최적화 가중치 적용: %s", cat_w)
             blend = current.get("scoring_blend", {})
             if blend:
