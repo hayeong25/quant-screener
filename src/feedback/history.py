@@ -77,7 +77,7 @@ def save_recommendations(
         if ticker in prices.columns:
             ts = prices[ticker].dropna()
             if len(ts) > 0:
-                price_local = float(ts.iloc[-1])
+                price_local = _safe_float(ts.iloc[-1], 0.0)
                 timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts)
 
         qty = recommend_qty(comp, t_score)
@@ -138,7 +138,7 @@ def save_recommendations(
             if ticker in prices.columns:
                 ts = prices[ticker].dropna()
                 if len(ts) > 0:
-                    price_local = float(ts.iloc[-1])
+                    price_local = _safe_float(ts.iloc[-1], 0.0)
                     timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts)
 
             qty = recommend_qty(comp, t_score)
