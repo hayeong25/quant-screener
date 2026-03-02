@@ -1200,17 +1200,15 @@ if my_holdings:
                     })
                     continue
                 _cur_price = hold_latest.get(_tk, float(_sell_ts.iloc[-1]))
-                # 매수가: buy_usd 우선, 없으면 cost_krw/shares/fx 역산
-                _buy_usd = h.get("buy_usd")
-                if _buy_usd is not None:
-                    _cost_per_unit = float(_buy_usd)
+                # 매수가: cost_krw / (shares × 환율) → 원화 수익률 기준 통일
+                # compute_sell_signals 내부 pnl_pct = (현재USD / cost_per_unit - 1)
+                # 이 값이 원화 수익률과 동일하도록 cost_per_unit 설정
+                _shares = h.get("shares", 1)
+                _cost_krw = h.get("cost_krw", 0)
+                if _market_code == "KR":
+                    _cost_per_unit = _cost_krw / _shares if _shares > 0 else 0
                 else:
-                    _shares = h.get("shares", 1)
-                    _cost_per = h.get("cost_krw", 0) / _shares if _shares > 0 else 0
-                    if _market_code == "KR":
-                        _cost_per_unit = _cost_per
-                    else:
-                        _cost_per_unit = _cost_per / _sell_fx if _sell_fx > 1 else _cost_per
+                    _cost_per_unit = _cost_krw / (_shares * _sell_fx) if (_shares > 0 and _sell_fx > 0) else 0
                 # 보유 일수 계산 (buy_date 있으면 사용)
                 _hold_days = 0
                 if h.get("buy_date"):
@@ -1221,11 +1219,7 @@ if my_holdings:
                         logger.debug("보유일 계산 실패 (%s): %s", h.get("ticker"), e)
                 _sig = compute_sell_signals(_sell_ts, _cost_per_unit, hold_days=_hold_days, config=_sell_cfg)
                 _kr_name = get_korean_name(_tk, h.get("name", _tk))
-                # 수익률: 보유 종목 테이블과 동일한 원화 기준
-                _shares = h.get("shares", 1)
-                _cost_krw = h.get("cost_krw", 0)
-                _cur_val_krw = _cur_price * _sell_fx * _shares if _market_code != "KR" else _cur_price * _shares
-                _pnl = ((_cur_val_krw - _cost_krw) / _cost_krw * 100) if _cost_krw > 0 else 0
+                _pnl = _sig.pnl_pct
                 _sell_rows.append({
                     "종목": _kr_name,
                     "매도 판단": _sig.action,
