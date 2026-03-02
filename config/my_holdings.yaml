@@ -13,9 +13,9 @@ holdings:
 
   - ticker: "MRK"
     name: "머크"
-    shares: 1.232828
-    cost_krw: 202759
-    buy_date: "2026-02-06"    # 2026.02.05 전량 매도 후 재매수
+    shares: 0.402648
+    cost_krw: 67370
+    buy_date: "2026-02-06"
 
   - ticker: "MLI"
     name: "뮬러 인더스트리스"
@@ -25,20 +25,19 @@ holdings:
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.156535
-    cost_krw: 525680
+    shares: 1.2015
+    cost_krw: 545469
     buy_date: "2025-12-01"
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 1.13412
-    cost_krw: 515646
-    # buy_date 미확인 — 거래내역서 PDF에 없음
+    shares: 1.201295
+    cost_krw: 545468
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.582477
-    cost_krw: 3104155
+    shares: 8.633474
+    cost_krw: 3123944
     buy_date: "2025-12-01"
 
   - ticker: "INCY"
@@ -91,8 +90,8 @@ holdings:
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 0.905036
-    cost_krw: 813187
+    shares: 0.939107
+    cost_krw: 843008
     buy_date: "2025-12-01"
 
   - ticker: "QYLD"
@@ -105,7 +104,6 @@ holdings:
     name: "RTX"
     shares: 1.0
     cost_krw: 285429
-    # buy_date 미확인 — 거래내역서 PDF에 없음
 
 # 한국 보유 종목
 # ticker: yfinance 기준 (.KS/.KQ 접미사 포함)
