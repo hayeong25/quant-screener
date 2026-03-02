@@ -839,7 +839,10 @@ def _validate_and_save_results(
     # 결과 품질 검증
     if "composite_score" in screening.columns:
         _score_std = screening["composite_score"].std()
-        if pd.notna(_score_std) and _score_std < 1e-6:
+        if pd.isna(_score_std):
+            logger.error("composite_score 전체 NaN — 스코어링 실패. 저장 건너뜀.")
+            return False
+        if _score_std < 1e-6:
             logger.error("모든 종목 동일 점수 (std=%.2e) — degenerate scoring 감지. 저장 건너뜀.", _score_std)
             return False
     if "weight" in portfolio.columns:
