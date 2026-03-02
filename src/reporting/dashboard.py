@@ -1023,47 +1023,16 @@ if my_holdings:
         # 요약 메트릭
         total_pnl = total_value - total_cost
         total_pnl_pct = (total_pnl / total_cost * 100) if total_cost > 0 else 0
-        # 증권사식 손익 퍼센트 (총 투자원금 대비)
-        _stock_pnl_pct = (total_stock_pnl / total_cost * 100) if total_cost > 0 else 0
-
-        _fx_cfg = _load_fx_config()
-        _fx_label = {"naver": "매매기준율", "prev_close": "전일종가", "spot": "스팟", "manual": "수동"}.get(
-            _fx_cfg.get("fx_source", "naver"), "매매기준율"
-        )
 
         col_h1, col_h2, col_h3, col_h4 = st.columns(4)
         with col_h1:
             st.metric("총 투자원금", f"₩{total_cost:,}")
         with col_h2:
-            st.metric("현재 평가금액", f"₩{total_value:,}")
+            st.metric("총 현재가", f"₩{total_value:,}")
         with col_h3:
-            st.metric(
-                "주가 손익 (증권사)",
-                f"₩{int(total_stock_pnl):,}",
-                f"{_stock_pnl_pct:+.1f}%",
-            )
+            st.metric("현재 수익률", f"{total_pnl_pct:+.1f}%", f"₩{total_pnl:,}")
         with col_h4:
-            st.metric(
-                "환차익 포함 손익",
-                f"₩{total_pnl:,}",
-                f"{total_pnl_pct:+.1f}%",
-            )
-        # 부가 정보
-        col_s1, col_s2, col_s3, col_s4 = st.columns(4)
-        with col_s1:
             st.metric("보유 종목 수", f"{len(my_holdings)}종목")
-        with col_s2:
-            if _market_code != "KR":
-                _fx_diff = int(total_pnl - total_stock_pnl)
-                st.metric("환차 손익", f"₩{_fx_diff:,}")
-        with col_s3:
-            if _market_code != "KR":
-                st.metric("적용 환율", f"₩{hold_fx:,.1f}", _fx_label)
-        with col_s4:
-            if _market_code != "KR":
-                _ps = _load_fx_config().get("price_source", "yfinance")
-                _ps_label = {"yfinance": "Yahoo Finance", "naver": "네이버 증권", "naver_yf": "네이버+YF"}.get(_ps, _ps)
-                st.metric("시세 소스", _ps_label)
 
         st.dataframe(hold_df, width="stretch", height=500, hide_index=True)
 
