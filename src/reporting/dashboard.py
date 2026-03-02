@@ -175,29 +175,73 @@ def _fetch_naver_fx() -> float | None:
 
 @st.cache_data(ttl=3600)  # 매수가는 변하지 않으므로 1시간 캐시
 def _load_buy_prices(tickers: tuple[str, ...], holdings: list[dict]) -> dict[str, float]:
-    """매수일 종가를 yfinance에서 가져온다 (증권사식 손익 계산용).
+    """종목별 USD 평균매수단가를 결정한다.
+
+    우선순위:
+      1. buy_usd (YAML에 직접 입력한 증권사 평균매수가)
+      2. cost_krw / (shares × 매수일_환율) (매수일 환율 역산)
+      3. yfinance 매수일 종가 (폴백)
 
     Returns:
-        {ticker: 매수일 종가(USD)} dict. 매수일 데이터가 없으면 해당 키 미포함.
+        {ticker: USD 평균매수단가} dict.
     """
     import yfinance as yf
     from datetime import datetime, timedelta
 
     result: dict[str, float] = {}
-    for h in holdings:
-        tk = h.get("ticker", "")
-        buy_date = h.get("buy_date")
-        if not tk or not buy_date:
+
+    # 매수일 환율 일괄 조회
+    _buy_dates = {h.get("buy_date") for h in holdings if h.get("buy_date")}
+    _buy_fx: dict[str, float] = {}
+    for bd in _buy_dates:
+        if not bd:
             continue
         try:
-            bd = datetime.strptime(buy_date, "%Y-%m-%d")
-            ed = bd + timedelta(days=7)
-            hist = yf.download(
-                tk, start=buy_date, end=ed.strftime("%Y-%m-%d"),
-                progress=False, timeout=10,
-            )["Close"]
-            if len(hist) > 0:
-                result[tk] = float(hist.values.flat[0])
+            d = datetime.strptime(bd, "%Y-%m-%d")
+            s = (d - timedelta(days=5)).strftime("%Y-%m-%d")
+            e = (d + timedelta(days=5)).strftime("%Y-%m-%d")
+            fxh = yf.download("KRW=X", start=s, end=e, progress=False, timeout=10)["Close"]
+            if len(fxh) > 0:
+                # 매수일 이전 가장 가까운 환율
+                for i in range(len(fxh) - 1, -1, -1):
+                    if fxh.index[i].strftime("%Y-%m-%d") <= bd:
+                        _buy_fx[bd] = float(fxh.values.flat[i])
+                        break
+                if bd not in _buy_fx:
+                    _buy_fx[bd] = float(fxh.values.flat[0])
+        except Exception:
+            pass
+
+    for h in holdings:
+        tk = h.get("ticker", "")
+        if not tk:
+            continue
+
+        # 1순위: buy_usd (증권사 평균매수가 직접 입력)
+        buy_usd = h.get("buy_usd")
+        if buy_usd is not None:
+            result[tk] = float(buy_usd)
+            continue
+
+        # 2순위: cost_krw / (shares × 매수일 환율) — 역산
+        buy_date = h.get("buy_date")
+        shares = h.get("shares", 0)
+        cost = h.get("cost_krw", 0)
+        if buy_date and buy_date in _buy_fx and shares > 0 and cost > 0:
+            result[tk] = cost / (shares * _buy_fx[buy_date])
+            continue
+
+        # 3순위: yfinance 매수일 종가 (폴백)
+        if buy_date:
+            try:
+                bd = datetime.strptime(buy_date, "%Y-%m-%d")
+                ed = bd + timedelta(days=7)
+                hist = yf.download(
+                    tk, start=buy_date, end=ed.strftime("%Y-%m-%d"),
+                    progress=False, timeout=10,
+                )["Close"]
+                if len(hist) > 0:
+                    result[tk] = float(hist.values.flat[0])
         except Exception:
             pass
     return result
