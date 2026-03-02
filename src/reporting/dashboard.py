@@ -709,8 +709,8 @@ if my_holdings:
                     pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
                     try:
                         add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
-                    except Exception:
-                        logger.debug("보유종목 평가 실패: %s", tk)
+                    except Exception as e:
+                        logger.warning("보유종목 %s 평가 실패: %s", tk, type(e).__name__)
 
             total_value += current_val
             if current_val > 0 and cost > 0:

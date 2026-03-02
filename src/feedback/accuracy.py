@@ -136,6 +136,9 @@ def evaluate_accuracy(
             logger.warning("날짜 파싱 실패 (ticker=%s, date=%s): %s", ticker, rec_date_str, e)
             continue
 
+        if pd.isna(rec_dt):
+            logger.warning("날짜 NaT (ticker=%s, date=%s) — 건너뜀", ticker, rec_date_str)
+            continue
         if rec_dt.tz is not None:
             rec_dt = rec_dt.tz_localize(None)
 
