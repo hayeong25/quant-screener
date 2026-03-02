@@ -20,8 +20,9 @@ class GrowthFactors:
         Returns:
             성장률 (%)
         """
-        # 음수 기반값은 의미 있는 성장률 산출 불가 (손실→흑자 등)
-        return ((current / previous.where(previous > 0, float("nan"))) - 1) * 100
+        # 음수/극소 기반값은 의미 있는 성장률 산출 불가 (손실→흑자, 데이터 오류)
+        safe_prev = previous.where(previous > 1e-10, float("nan"))
+        return ((current / safe_prev) - 1) * 100
 
     @staticmethod
     def cagr(start_value: pd.Series, end_value: pd.Series, years: int) -> pd.Series:
@@ -37,6 +38,6 @@ class GrowthFactors:
         # 시작값이 양수인 경우만 의미 있는 CAGR 계산 가능
         safe_start = start_value.where(start_value > 0, float("nan"))
         ratio = end_value / safe_start
-        # 종료값도 음수이면 CAGR 무의미
-        ratio = ratio.where(ratio > 0, float("nan"))
+        # 종료값 음수 또는 극단적 비율(>1e6: 100만배)은 데이터 오류 → NaN
+        ratio = ratio.where((ratio > 0) & (ratio <= 1e6), float("nan"))
         return (np.power(ratio, 1 / years) - 1) * 100
