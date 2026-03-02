@@ -42,6 +42,22 @@ from src.utils import atomic_json_write as _atomic_json_write, atomic_csv_write
 
 logger = logging.getLogger("auto_screener")
 
+# ── universe.yaml 캐시 (파이프라인 내 중복 I/O 방지) ──
+_universe_cfg_cache: dict[str, dict] = {}
+
+
+def _load_universe_cfg(path: str | Path) -> dict:
+    """universe.yaml을 캐시하여 반환한다 (파이프라인 1회 실행 중 여러 번 참조)."""
+    key = str(path)
+    if key not in _universe_cfg_cache:
+        try:
+            with open(key, encoding="utf-8") as f:
+                _universe_cfg_cache[key] = yaml.safe_load(f) or {}
+        except Exception as e:
+            logger.debug("universe.yaml 로드 실패 (기본값 사용): %s", e)
+            _universe_cfg_cache[key] = {}
+    return _universe_cfg_cache[key]
+
 
 def _cleanup_old_outputs(output_dir: Path, keep_days: int = 30) -> None:
     """오래된 출력 파일을 정리한다 (기본 30일 이전 파일 삭제)."""
@@ -170,14 +186,8 @@ def analyze_market_sentiment() -> dict[str, float]:
     logger.info("섹터 ETF 모멘텀 분석 중...")
     etf_tickers = list(sector_etfs.values())
 
-    # config에서 센티멘트 가중치 로드
-    _uni_path = PROJECT_ROOT / "config" / "universe.yaml"
-    _sent_cfg = {}
-    try:
-        with open(_uni_path, encoding="utf-8") as _f:
-            _sent_cfg = (yaml.safe_load(_f) or {}).get("sector_sentiment", {})
-    except Exception as _cfg_err:
-        logger.debug("섹터 센티멘트 설정 로드 실패 (기본값 사용): %s", _cfg_err)
+    # config에서 센티멘트 가중치 로드 (캐시)
+    _sent_cfg = _load_universe_cfg(PROJECT_ROOT / "config" / "universe.yaml").get("sector_sentiment", {})
     _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
     _r1w = _sent_cfg.get("ret_1m_weight", 0.30)
     _maw = _sent_cfg.get("above_ma_weight", 0.05)
@@ -329,14 +339,8 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
 
     logger.info("KR 섹터 ETF 모멘텀 분석 중... (%d섹터)", len(etf_tickers))
 
-    # 센티멘트 가중치 로드
-    _uni_path = PROJECT_ROOT / "config" / "universe.yaml"
-    _sent_cfg = {}
-    try:
-        with open(_uni_path, encoding="utf-8") as _f:
-            _sent_cfg = (yaml.safe_load(_f) or {}).get("sector_sentiment", {})
-    except Exception as _cfg_err:
-        logger.debug("섹터 센티멘트 설정 로드 실패 (기본값 사용): %s", _cfg_err)
+    # 센티멘트 가중치 로드 (캐시)
+    _sent_cfg = _load_universe_cfg(PROJECT_ROOT / "config" / "universe.yaml").get("sector_sentiment", {})
     _r3w = _sent_cfg.get("ret_3m_weight", 0.40)
     _r1w = _sent_cfg.get("ret_1m_weight", 0.30)
     _maw = _sent_cfg.get("above_ma_weight", 0.05)
@@ -488,18 +492,11 @@ def comprehensive_scoring(
 
     # 자가개선 시스템: 최적화된 가중치가 있으면 override
     adj_path = Path(config_dir).parent / "output" / "feedback" / f"weight_adjustments_{_mkt}.json"
-    # config에서 스코어링 파라미터 로드
+    # config에서 스코어링 파라미터 로드 (캐시)
     _uni_cfg_path = Path(config_dir).parent / "config" / "universe.yaml" if not (Path(config_dir) / "universe.yaml").exists() else Path(config_dir) / "universe.yaml"
-    _uni_all = {}
-    _scoring_cfg = {}
-    _trend_bonus_cfg = {}
-    try:
-        with open(_uni_cfg_path, encoding="utf-8") as _f:
-            _uni_all = yaml.safe_load(_f) or {}
-        _scoring_cfg = _uni_all.get("scoring", {})
-        _trend_bonus_cfg = _uni_all.get("trend_bonuses", {})
-    except Exception as _cfg_err:
-        logger.debug("스코어링 설정 로드 실패 (기본값 사용): %s", _cfg_err)
+    _uni_all = _load_universe_cfg(_uni_cfg_path)
+    _scoring_cfg = _uni_all.get("scoring", {})
+    _trend_bonus_cfg = _uni_all.get("trend_bonuses", {})
     factor_w = _scoring_cfg.get("factor_weight", 0.40)
     trend_w = _scoring_cfg.get("trend_weight", 0.40)
     _uptrend_ratio = _scoring_cfg.get("uptrend_ratio", 0.80)
@@ -702,6 +699,7 @@ def comprehensive_scoring(
 # =========================================================================
 def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
     """전체 파이프라인을 1회 실행한다."""
+    _universe_cfg_cache.clear()  # 매 실행마다 config 변경 반영
     output_dir = Path(config_dir).parent / "output"
     lock = _PipelineLock(output_dir, market)
     if not lock.acquire():
