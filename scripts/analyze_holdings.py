@@ -24,14 +24,44 @@ with open(ROOT / "config/my_holdings.yaml", encoding="utf-8") as f:
     _yaml_data = yaml.safe_load(f) or {}
     holdings = _yaml_data.get("holdings", [])
 
+def _fetch_naver_fx():
+    """네이버 금융 매매기준율 스크래핑."""
+    import ssl, urllib.request, re
+    try:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        req = urllib.request.Request(
+            "https://finance.naver.com/marketindex/",
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        resp = urllib.request.urlopen(req, timeout=8, context=ctx)
+        html = resp.read().decode("euc-kr", errors="replace")
+        values = re.findall(r'<span class="value">([0-9,]+\.[0-9]+)</span>', html)
+        if values:
+            return float(values[0].replace(",", ""))
+    except Exception:
+        pass
+    return None
+
 fx = yf.download("KRW=X", period="5d", progress=False, timeout=30)["Close"]
-_fx_source = _yaml_data.get("fx_source", "prev_close")
+_fx_source = _yaml_data.get("fx_source", "naver")
 _fx_manual = _yaml_data.get("fx_manual")
 if _fx_source == "manual" and _fx_manual is not None:
     fx_rate = float(_fx_manual)
+elif _fx_source == "naver":
+    _naver = _fetch_naver_fx()
+    if _naver is not None:
+        fx_rate = _naver
+    elif len(fx) >= 2:
+        fx_rate = float(fx.values.flat[-2])
+        _fx_source = "prev_close(폴백)"
+    else:
+        fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else 1450
+        _fx_source = "spot(폴백)"
 elif _fx_source == "spot":
     fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else 1450
-else:  # prev_close (기본값) — 증권사 매매기준율 근사
+else:  # prev_close
     fx_rate = float(fx.values.flat[-2]) if len(fx) >= 2 else (float(fx.values.flat[-1]) if len(fx) > 0 else 1450)
 print(f"환율: {fx_rate:.2f}원/$ ({_fx_source})")
 

@@ -147,6 +147,62 @@ def _load_fx_config() -> dict:
     return {}
 
 
+def _fetch_naver_fx() -> float | None:
+    """네이버 금융에서 USD/KRW 매매기준율을 스크래핑한다.
+
+    Returns:
+        매매기준율 (float) 또는 실패 시 None.
+    """
+    import ssl
+    import urllib.request
+    import re
+
+    try:
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+        url = "https://finance.naver.com/marketindex/"
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        resp = urllib.request.urlopen(req, timeout=8, context=ctx)
+        html = resp.read().decode("euc-kr", errors="replace")
+        values = re.findall(r'<span class="value">([0-9,]+\.[0-9]+)</span>', html)
+        if values:
+            return float(values[0].replace(",", ""))  # 첫 번째 = USD/KRW
+    except Exception as e:
+        logger.debug("네이버 매매기준율 조회 실패: %s", e)
+    return None
+
+
+@st.cache_data(ttl=3600)  # 매수가는 변하지 않으므로 1시간 캐시
+def _load_buy_prices(tickers: tuple[str, ...], holdings: list[dict]) -> dict[str, float]:
+    """매수일 종가를 yfinance에서 가져온다 (증권사식 손익 계산용).
+
+    Returns:
+        {ticker: 매수일 종가(USD)} dict. 매수일 데이터가 없으면 해당 키 미포함.
+    """
+    import yfinance as yf
+    from datetime import datetime, timedelta
+
+    result: dict[str, float] = {}
+    for h in holdings:
+        tk = h.get("ticker", "")
+        buy_date = h.get("buy_date")
+        if not tk or not buy_date:
+            continue
+        try:
+            bd = datetime.strptime(buy_date, "%Y-%m-%d")
+            ed = bd + timedelta(days=7)
+            hist = yf.download(
+                tk, start=buy_date, end=ed.strftime("%Y-%m-%d"),
+                progress=False, timeout=10,
+            )["Close"]
+            if len(hist) > 0:
+                result[tk] = float(hist.values.flat[0])
+        except Exception:
+            pass
+    return result
+
+
 @st.cache_data(ttl=60)  # 1분마다 가격 갱신
 def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd.DataFrame, float, dict]:
     """종목들의 최근 3개월 가격과 환율, 최신 시세를 가져온다.
@@ -163,28 +219,46 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
         fx_rate = 1.0
     else:
         fx_rate = 1450.0  # USD/KRW 기본값
-        try:
-            fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
-            if len(fx_data) > 0:
-                # my_holdings.yaml의 fx_source 설정에 따라 환율 결정
-                _fx_cfg = _load_fx_config()
-                _fx_src = _fx_cfg.get("fx_source", "prev_close")
-                if _fx_src == "manual":
-                    _manual = _fx_cfg.get("fx_manual")
-                    if _manual is not None:
-                        fx_rate = float(_manual)
-                    else:
-                        fx_rate = float(fx_data.values.flat[-1])
-                        logger.warning("fx_source=manual이지만 fx_manual 미설정, spot 환율 사용: %.2f", fx_rate)
-                elif _fx_src == "spot":
-                    fx_rate = float(fx_data.values.flat[-1])
-                else:  # prev_close (기본값) — 증권사 매매기준율 근사
+        _fx_cfg = _load_fx_config()
+        _fx_src = _fx_cfg.get("fx_source", "naver")
+        if _fx_src == "manual":
+            _manual = _fx_cfg.get("fx_manual")
+            if _manual is not None:
+                fx_rate = float(_manual)
+            else:
+                logger.warning("fx_source=manual이지만 fx_manual 미설정, naver 폴백")
+                _fx_src = "naver"  # fallback
+        if _fx_src == "naver":
+            # 1순위: 네이버 금융 매매기준율 (증권사 동일 소스)
+            _naver = _fetch_naver_fx()
+            if _naver is not None:
+                fx_rate = _naver
+            else:
+                # 2순위: yfinance 전일종가 (매매기준율 근사)
+                try:
+                    fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
                     if len(fx_data) >= 2:
                         fx_rate = float(fx_data.values.flat[-2])
-                    else:
+                    elif len(fx_data) > 0:
                         fx_rate = float(fx_data.values.flat[-1])
-        except Exception as e:
-            logger.warning("환율(KRW=X) 조회 실패, 기본값 1450 사용: %s", e)
+                except Exception as e:
+                    logger.warning("환율 조회 모두 실패, 기본값 1450 사용: %s", e)
+        elif _fx_src == "spot":
+            try:
+                fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
+                if len(fx_data) > 0:
+                    fx_rate = float(fx_data.values.flat[-1])
+            except Exception as e:
+                logger.warning("환율(KRW=X) 조회 실패, 기본값 1450 사용: %s", e)
+        elif _fx_src == "prev_close":
+            try:
+                fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
+                if len(fx_data) >= 2:
+                    fx_rate = float(fx_data.values.flat[-2])
+                elif len(fx_data) > 0:
+                    fx_rate = float(fx_data.values.flat[-1])
+            except Exception as e:
+                logger.warning("환율(KRW=X) 조회 실패, 기본값 1450 사용: %s", e)
 
     # 주가 데이터 (3개월) — timeout 설정
     prices = pd.DataFrame()
@@ -198,23 +272,46 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
     except Exception as e:
         logger.warning("3개월 주가 다운로드 실패: %s", e)
 
-    # 최신 시세: 1일 1분봉으로 장중/최근 종가 반영
+    # 최신 시세: 프리마켓/애프터아워 > 장중 1분봉 > 3개월 종가
     latest_prices: dict[str, float] = {}
+
+    # 1단계: yf.Ticker().info에서 프리마켓/애프터아워 가격 시도
     try:
-        intraday = yf.download(
-            list(tickers), period="1d", interval="1m",
-            auto_adjust=True, progress=False, timeout=15, threads=True,
-        )["Close"]
-        if isinstance(intraday, pd.Series):
-            intraday = intraday.to_frame(list(tickers)[0])
-        if not intraday.empty:
-            for tk in tickers:
-                if tk in intraday.columns:
-                    ts = intraday[tk].dropna()
-                    if len(ts) > 0:
-                        latest_prices[tk] = float(ts.iloc[-1])
+        for tk in tickers:
+            t = yf.Ticker(tk)
+            info = t.info or {}
+            # 우선순위: preMarketPrice > postMarketPrice > regularMarketPrice
+            pre = info.get("preMarketPrice")
+            post = info.get("postMarketPrice")
+            regular = info.get("regularMarketPrice")
+            if pre is not None:
+                latest_prices[tk] = float(pre)
+            elif post is not None:
+                latest_prices[tk] = float(post)
+            elif regular is not None:
+                latest_prices[tk] = float(regular)
     except Exception as e:
-        logger.debug("장중 시세 조회 실패 (비장중 시간대일 수 있음): %s", e)
+        logger.debug("Ticker.info 시세 조회 실패: %s", e)
+
+    # 2단계: 누락된 종목은 1분봉으로 보충
+    _missing = [tk for tk in tickers if tk not in latest_prices]
+    if _missing:
+        try:
+            intraday = yf.download(
+                _missing if len(_missing) > 1 else _missing,
+                period="1d", interval="1m",
+                auto_adjust=True, progress=False, timeout=15, threads=True,
+            )["Close"]
+            if isinstance(intraday, pd.Series):
+                intraday = intraday.to_frame(_missing[0])
+            if not intraday.empty:
+                for tk in _missing:
+                    if tk in intraday.columns:
+                        ts = intraday[tk].dropna()
+                        if len(ts) > 0:
+                            latest_prices[tk] = float(ts.iloc[-1])
+        except Exception as e:
+            logger.debug("장중 시세 조회 실패 (비장중 시간대일 수 있음): %s", e)
 
     return prices, fx_rate, latest_prices
 
@@ -705,9 +802,13 @@ if my_holdings:
     def _holding_assess(ts, pnl_pct, fund_info):
         return assess_holding(ts, pnl_pct, fund_info)
 
+    # 매수일 주가 로드 (증권사식 손익 계산용)
+    buy_prices = _load_buy_prices(tuple(holding_tickers), my_holdings)
+
     hold_rows = []
     total_cost = 0
     total_value = 0
+    total_stock_pnl = 0  # 증권사식: 주가 손익 합계
 
     for h in my_holdings:
         tk = h.get("ticker", "")
@@ -724,6 +825,7 @@ if my_holdings:
             stop_loss = "판단 불가"
             add_buy = "판단 불가"
             rec_qty = "-"
+            _h_latest = 0.0
 
             if not hold_prices.empty and tk in hold_prices.columns:
                 ts = hold_prices[tk].dropna()
@@ -742,6 +844,16 @@ if my_holdings:
                         logger.warning("보유종목 %s 평가 실패: %s", tk, type(e).__name__)
 
             total_value += current_val
+
+            # 증권사식 주가 손익: (현재가 - 매수가) × 수량 × 현재환율
+            _buy_p = buy_prices.get(tk)
+            if _buy_p is not None and _h_latest > 0:
+                _stock_pnl = (_h_latest - _buy_p) * shares * hold_fx
+                total_stock_pnl += _stock_pnl
+            else:
+                # 매수가 없으면 우리 방식으로 대체
+                total_stock_pnl += current_val - cost
+
             if current_val > 0 and cost > 0:
                 pnl = current_val - cost
                 pnl_pct = pnl / cost * 100
@@ -785,22 +897,40 @@ if my_holdings:
         # 요약 메트릭
         total_pnl = total_value - total_cost
         total_pnl_pct = (total_pnl / total_cost * 100) if total_cost > 0 else 0
+        # 증권사식 손익 퍼센트 (총 투자원금 대비)
+        _stock_pnl_pct = (total_stock_pnl / total_cost * 100) if total_cost > 0 else 0
 
         _fx_cfg = _load_fx_config()
-        _fx_label = {"prev_close": "전일종가", "spot": "스팟", "manual": "수동"}.get(
-            _fx_cfg.get("fx_source", "prev_close"), "전일종가"
+        _fx_label = {"naver": "매매기준율", "prev_close": "전일종가", "spot": "스팟", "manual": "수동"}.get(
+            _fx_cfg.get("fx_source", "naver"), "매매기준율"
         )
 
-        col_h1, col_h2, col_h3, col_h4, col_h5 = st.columns(5)
+        col_h1, col_h2, col_h3, col_h4 = st.columns(4)
         with col_h1:
             st.metric("총 투자원금", f"₩{total_cost:,}")
         with col_h2:
             st.metric("현재 평가금액", f"₩{total_value:,}")
         with col_h3:
-            st.metric("총 수익/손실", f"₩{total_pnl:,}", f"{total_pnl_pct:+.1f}%")
+            st.metric(
+                "주가 손익 (증권사)",
+                f"₩{int(total_stock_pnl):,}",
+                f"{_stock_pnl_pct:+.1f}%",
+            )
         with col_h4:
+            st.metric(
+                "환차익 포함 손익",
+                f"₩{total_pnl:,}",
+                f"{total_pnl_pct:+.1f}%",
+            )
+        # 부가 정보
+        col_s1, col_s2, col_s3 = st.columns(3)
+        with col_s1:
             st.metric("보유 종목 수", f"{len(my_holdings)}종목")
-        with col_h5:
+        with col_s2:
+            if _market_code != "KR":
+                _fx_diff = int(total_pnl - total_stock_pnl)
+                st.metric("환차 손익", f"₩{_fx_diff:,}")
+        with col_s3:
             if _market_code != "KR":
                 st.metric("적용 환율", f"₩{hold_fx:,.1f}", _fx_label)
 

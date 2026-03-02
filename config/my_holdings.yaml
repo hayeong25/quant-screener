@@ -5,12 +5,13 @@
 # buy_date: (선택) 매수일 (YYYY-MM-DD) — 거래내역서 PDF 기반 실제 첫 매수일
 
 # 환율 설정 (선택)
-# fx_source: "prev_close" | "spot" | "manual"
-#   - prev_close: 전거래일 KRW=X 종가 (증권사 매매기준율 근사, 기본값)
+# fx_source: "naver" | "prev_close" | "spot" | "manual"
+#   - naver: 네이버 금융 매매기준율 (증권사와 동일 소스, 기본값)
+#   - prev_close: 전거래일 KRW=X 종가 (naver 실패 시 폴백)
 #   - spot: 당일 KRW=X 최신값 (국제 스팟 환율)
 #   - manual: fx_manual 값 사용
 # fx_manual: 수동 환율 (fx_source가 manual일 때만 사용)
-fx_source: "prev_close"
+fx_source: "naver"
 # fx_manual: 1420.0
 
 holdings:
