@@ -221,6 +221,8 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
     etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_cfg.get("etfs", []) if "ticker" in e}
 
     tickers = list(etf_list.keys())
+    if not tickers:
+        return []
     try:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False, timeout=30)["Close"]
         if isinstance(prices, pd.Series):
@@ -264,6 +266,8 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
 
     etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_cfg.get("etfs", []) if "ticker" in e}
     tickers = list(etf_list.keys())
+    if not tickers:
+        return []
 
     try:
         prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False, timeout=30)["Close"]
@@ -309,6 +313,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             sell_cfg = (yaml.safe_load(f) or {}).get("sell_signals")
 
     tickers = [h.get("ticker", "") for h in holdings if h.get("ticker")]
+    if not tickers:
+        return [], [], []
     try:
         prices = yf.download(tickers, period="1y", auto_adjust=True, progress=False, timeout=30)["Close"]
         if isinstance(prices, pd.Series):

@@ -778,3 +778,29 @@ class TestScoreEtfTimings:
         assert result[0][1] == "B"
         assert result[1][1] == "C"
         assert result[2][1] == "A"
+
+
+# ── 빈 티커 리스트 가드 테스트 ─────────────────────────────────────────
+
+class TestEmptyTickersGuard:
+    """ETF/보유종목 빈 리스트 시 IndexError 방지 테스트."""
+
+    def test_fetch_etf_timings_empty_config(self, tmp_path):
+        """ETF config가 빈 리스트이면 빈 결과 반환 (IndexError 없음)."""
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        (config_dir / "us_dividend_etfs.yaml").write_text("etfs: []", encoding="utf-8")
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            result = _fetch_etf_timings()
+        assert result == []
+
+    def test_fetch_holdings_empty_holdings(self, tmp_path):
+        """보유종목이 비어있으면 빈 결과 반환 (IndexError 없음)."""
+        _setup_holdings_yaml(tmp_path, "holdings: []")
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+        assert agg == []
+        assert stop == []
+        assert sell_alerts == []
