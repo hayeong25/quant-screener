@@ -65,10 +65,51 @@ else:  # prev_close
     fx_rate = float(fx.values.flat[-2]) if len(fx) >= 2 else (float(fx.values.flat[-1]) if len(fx) > 0 else 1450)
 print(f"환율: {fx_rate:.2f}원/$ ({_fx_source})")
 
+def _fetch_naver_stock_prices(tickers_list):
+    """네이버 증권 해외주식 API에서 최신 시세를 조회한다."""
+    import ssl, urllib.request, json as _json
+    result = {}
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36",
+        "Referer": "https://m.stock.naver.com/",
+    }
+    for tk in tickers_list:
+        for suffix in ("", ".O", ".A"):
+            code = tk + suffix
+            url = f"https://api.stock.naver.com/stock/{code}/basic"
+            try:
+                req = urllib.request.Request(url, headers=headers)
+                resp = urllib.request.urlopen(req, timeout=5, context=ctx)
+                data = _json.loads(resp.read().decode("utf-8"))
+                price_str = data.get("closePrice")
+                if price_str is not None:
+                    price = float(str(price_str).replace(",", ""))
+                    if price > 0:
+                        result[tk] = price
+                        break
+            except Exception:
+                continue
+    return result
+
 tickers = [h["ticker"] for h in holdings]
 if not tickers:
     print("보유 종목이 없습니다. my_holdings.yaml을 확인하세요.")
     sys.exit(0)
+
+# 시세 소스 설정
+_price_source = _yaml_data.get("price_source", "yfinance")
+_naver_prices = {}
+if _price_source in ("naver", "naver_yf"):
+    print(f"네이버 증권 시세 조회 중... (소스: {_price_source})")
+    _naver_prices = _fetch_naver_stock_prices(tickers)
+    if _naver_prices:
+        print(f"  네이버 시세: {len(_naver_prices)}/{len(tickers)}종목 완료")
+    else:
+        print("  네이버 시세 조회 실패, yfinance 폴백")
+
 print("5년 주가 다운로드 중...")
 prices_5y = yf.download(tickers, period="5y", auto_adjust=True, progress=False, timeout=30)["Close"]
 if isinstance(prices_5y, pd.Series):
@@ -134,7 +175,10 @@ for h in holdings:
         print()
         continue
 
-    current = close.iloc[-1]
+    # 현재가: 네이버 시세 > yfinance 종가
+    _nv = _naver_prices.get(tk)
+    current = _nv if _nv is not None else close.iloc[-1]
+    _price_tag = "네이버" if _nv is not None else "yfinance"
     current_krw = current * fx_rate
     current_val = current * fx_rate * shares
     pnl = current_val - cost
@@ -142,7 +186,7 @@ for h in holdings:
 
     print()
     print("  [ 투자 손익 ]")
-    print(f"    현재가: ${current:.2f} (₩{int(current_krw):,})")
+    print(f"    현재가: ${current:.2f} (₩{int(current_krw):,}) [{_price_tag}]")
     print(f"    평가금액: ₩{int(current_val):,}")
     print(f"    손익: ₩{int(pnl):,} ({pnl_pct:+.1f}%)")
 
@@ -313,6 +357,11 @@ total_val = 0
 _missing_tickers = []
 for h in holdings:
     tk = h["ticker"]
+    _nv = _naver_prices.get(tk)
+    if _nv is not None:
+        total_cost += h["cost_krw"]
+        total_val += _nv * fx_rate * h["shares"]
+        continue
     if tk in prices_5y.columns:
         c = prices_5y[tk].dropna()
         if len(c) > 0:

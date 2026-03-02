@@ -135,13 +135,13 @@ def get_my_holdings(market: str = "US") -> list[dict]:
 
 
 def _load_fx_config() -> dict:
-    """my_holdings.yaml에서 환율 설정(fx_source, fx_manual)을 로드한다."""
+    """my_holdings.yaml에서 환율/시세 설정을 로드한다."""
     path = ROOT / "config" / "my_holdings.yaml"
     if path.exists():
         try:
             with open(path, encoding="utf-8") as f:
                 data = yaml.safe_load(f) or {}
-            return {k: data[k] for k in ("fx_source", "fx_manual") if k in data}
+            return {k: data[k] for k in ("fx_source", "fx_manual", "price_source") if k in data}
         except Exception:
             pass
     return {}
@@ -171,6 +171,64 @@ def _fetch_naver_fx() -> float | None:
     except Exception as e:
         logger.debug("네이버 매매기준율 조회 실패: %s", e)
     return None
+
+
+def _naver_reuters_code(ticker: str) -> str:
+    """yfinance 티커를 네이버 증권 reutersCode로 변환한다.
+
+    NASDAQ 종목은 .O, NYSE는 접미사 없음, AMEX는 .A.
+    자동 탐색: 접미사 없이 먼저 시도, 실패 시 .O → .A 순서.
+    """
+    return ticker  # 기본값; _fetch_naver_stock_prices에서 자동 탐색
+
+
+@st.cache_data(ttl=60)
+def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
+    """네이버 증권 해외주식 API에서 최신 시세를 조회한다.
+
+    토스증권과 동일한 데이터 벤더(연합인포맥스)를 사용하므로
+    한국 증권사 가격과 가장 근접한 시세를 제공한다.
+
+    Returns:
+        {ticker: 최신가(USD)} dict.
+    """
+    import ssl
+    import urllib.request
+    import json as _json
+
+    result: dict[str, float] = {}
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36",
+        "Referer": "https://m.stock.naver.com/",
+    }
+
+    for tk in tickers:
+        # reutersCode 자동 탐색: 접미사 없음(NYSE) → .O(NASDAQ) → .A(AMEX)
+        for suffix in ("", ".O", ".A"):
+            code = tk + suffix
+            url = f"https://api.stock.naver.com/stock/{code}/basic"
+            try:
+                req = urllib.request.Request(url, headers=headers)
+                resp = urllib.request.urlopen(req, timeout=5, context=ctx)
+                data = _json.loads(resp.read().decode("utf-8"))
+                price_str = data.get("closePrice")
+                if price_str is not None:
+                    # 네이버 API는 천단위 콤마 포함 문자열 반환 가능
+                    price = float(str(price_str).replace(",", ""))
+                    if price > 0:
+                        result[tk] = price
+                        break
+            except Exception:
+                continue
+
+    if result:
+        logger.info("네이버 시세 조회 완료: %d/%d종목", len(result), len(tickers))
+    else:
+        logger.warning("네이버 시세 조회 실패: 0/%d종목", len(tickers))
+    return result
 
 
 @st.cache_data(ttl=3600)  # 매수가는 변하지 않으므로 1시간 캐시
@@ -316,46 +374,59 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
     except Exception as e:
         logger.warning("3개월 주가 다운로드 실패: %s", e)
 
-    # 최신 시세: 프리마켓/애프터아워 > 장중 1분봉 > 3개월 종가
+    # 시세 데이터 소스 설정
+    _price_src = _load_fx_config().get("price_source", "yfinance") if market == "US" else "yfinance"
+
+    # 최신 시세
     latest_prices: dict[str, float] = {}
 
-    # 1단계: yf.Ticker().info에서 프리마켓/애프터아워 가격 시도
-    try:
-        for tk in tickers:
-            t = yf.Ticker(tk)
-            info = t.info or {}
-            # 우선순위: preMarketPrice > postMarketPrice > regularMarketPrice
-            pre = info.get("preMarketPrice")
-            post = info.get("postMarketPrice")
-            regular = info.get("regularMarketPrice")
-            if pre is not None:
-                latest_prices[tk] = float(pre)
-            elif post is not None:
-                latest_prices[tk] = float(post)
-            elif regular is not None:
-                latest_prices[tk] = float(regular)
-    except Exception as e:
-        logger.debug("Ticker.info 시세 조회 실패: %s", e)
+    if _price_src in ("naver", "naver_yf") and market == "US":
+        # 네이버 증권 API (한국 증권사와 동일 데이터 벤더)
+        latest_prices = _fetch_naver_stock_prices(tickers)
 
-    # 2단계: 누락된 종목은 1분봉으로 보충
-    _missing = [tk for tk in tickers if tk not in latest_prices]
-    if _missing:
+    if _price_src == "naver" and not latest_prices:
+        # naver 전용 모드에서 실패 시 yfinance 폴백
+        _price_src = "yfinance"
+
+    # yfinance 또는 네이버 미조회 종목 보충
+    _yf_missing = [tk for tk in tickers if tk not in latest_prices]
+    if _price_src in ("yfinance", "naver_yf") and _yf_missing:
+        # yf.Ticker().info에서 프리마켓/애프터아워 가격 시도
         try:
-            intraday = yf.download(
-                _missing if len(_missing) > 1 else _missing,
-                period="1d", interval="1m",
-                auto_adjust=True, progress=False, timeout=15, threads=True,
-            )["Close"]
-            if isinstance(intraday, pd.Series):
-                intraday = intraday.to_frame(_missing[0])
-            if not intraday.empty:
-                for tk in _missing:
-                    if tk in intraday.columns:
-                        ts = intraday[tk].dropna()
-                        if len(ts) > 0:
-                            latest_prices[tk] = float(ts.iloc[-1])
+            for tk in _yf_missing:
+                t = yf.Ticker(tk)
+                info = t.info or {}
+                pre = info.get("preMarketPrice")
+                post = info.get("postMarketPrice")
+                regular = info.get("regularMarketPrice")
+                if pre is not None:
+                    latest_prices[tk] = float(pre)
+                elif post is not None:
+                    latest_prices[tk] = float(post)
+                elif regular is not None:
+                    latest_prices[tk] = float(regular)
         except Exception as e:
-            logger.debug("장중 시세 조회 실패 (비장중 시간대일 수 있음): %s", e)
+            logger.debug("Ticker.info 시세 조회 실패: %s", e)
+
+        # 여전히 누락된 종목은 1분봉으로 보충
+        _still_missing = [tk for tk in tickers if tk not in latest_prices]
+        if _still_missing:
+            try:
+                intraday = yf.download(
+                    _still_missing if len(_still_missing) > 1 else _still_missing,
+                    period="1d", interval="1m",
+                    auto_adjust=True, progress=False, timeout=15, threads=True,
+                )["Close"]
+                if isinstance(intraday, pd.Series):
+                    intraday = intraday.to_frame(_still_missing[0])
+                if not intraday.empty:
+                    for tk in _still_missing:
+                        if tk in intraday.columns:
+                            ts = intraday[tk].dropna()
+                            if len(ts) > 0:
+                                latest_prices[tk] = float(ts.iloc[-1])
+            except Exception as e:
+                logger.debug("장중 시세 조회 실패 (비장중 시간대일 수 있음): %s", e)
 
     return prices, fx_rate, latest_prices
 
@@ -967,7 +1038,7 @@ if my_holdings:
                 f"{total_pnl_pct:+.1f}%",
             )
         # 부가 정보
-        col_s1, col_s2, col_s3 = st.columns(3)
+        col_s1, col_s2, col_s3, col_s4 = st.columns(4)
         with col_s1:
             st.metric("보유 종목 수", f"{len(my_holdings)}종목")
         with col_s2:
@@ -977,6 +1048,11 @@ if my_holdings:
         with col_s3:
             if _market_code != "KR":
                 st.metric("적용 환율", f"₩{hold_fx:,.1f}", _fx_label)
+        with col_s4:
+            if _market_code != "KR":
+                _ps = _load_fx_config().get("price_source", "yfinance")
+                _ps_label = {"yfinance": "Yahoo Finance", "naver": "네이버 증권", "naver_yf": "네이버+YF"}.get(_ps, _ps)
+                st.metric("시세 소스", _ps_label)
 
         st.dataframe(hold_df, width="stretch", height=500, hide_index=True)
 

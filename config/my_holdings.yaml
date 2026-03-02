@@ -16,6 +16,13 @@
 fx_source: "naver"
 # fx_manual: 1420.0
 
+# 시세 데이터 소스 (선택)
+# price_source: "yfinance" | "naver" | "naver_yf"
+#   - yfinance: Yahoo Finance 데이터 (기본값, 글로벌 표준)
+#   - naver: 네이버 증권 해외주식 API (한국 증권사와 동일 데이터 벤더)
+#   - naver_yf: 네이버 최신가 + yfinance 과거 데이터 (추천: 증권사 근접 + 차트 지원)
+price_source: "naver_yf"
+
 holdings:
   - ticker: "MCY"
     name: "머큐리 제너럴"
