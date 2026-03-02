@@ -188,15 +188,6 @@ class PortfolioConstructor:
                 if _total > 1e-10:
                     result["weight"] = result["weight"] / _total
 
-        # 최종 섹터 hard-cap 보장 (Phase 2 미수렴 시 잔여 위반 보정)
-        if sector_map is not None:
-            _sec = sector_map.reindex(result.index)
-            _sw = result.groupby(_sec)["weight"].transform("sum")
-            _over = _sw > max_sector_weight + 1e-10
-            if _over.any():
-                _scale = (max_sector_weight / _sw).clip(upper=1.0)
-                result.loc[_over, "weight"] *= _scale[_over]
-
         # 최종 정규화 보장
         _total = result["weight"].sum()
         if abs(_total - 1.0) > 1e-10 and _total > 1e-10:
