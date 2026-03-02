@@ -300,8 +300,8 @@ def _load_buy_prices(tickers: tuple[str, ...], holdings: list[dict]) -> dict[str
                 )["Close"]
                 if len(hist) > 0:
                     result[tk] = float(hist.values.flat[0])
-        except Exception:
-            pass
+            except Exception:
+                pass
     return result
 
 
