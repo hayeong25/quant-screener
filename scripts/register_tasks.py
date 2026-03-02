@@ -43,6 +43,13 @@ TASKS = [
         "sc": "daily",
         "st": "22:30",
     },
+    {
+        "name": "QuantScreener_Dashboard",
+        "desc": "대시보드 watchdog (로그온 시 자동 시작)",
+        "tr": r'wscript.exe "C:\workspace\[Project] Quant Screener\scripts\start_dashboard.vbs"',
+        "sc": "onlogon",
+        "st": None,
+    },
 ]
 
 
