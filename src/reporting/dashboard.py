@@ -134,6 +134,19 @@ def get_my_holdings(market: str = "US") -> list[dict]:
     return load_my_holdings(_file_mtime=mtime, market=market)
 
 
+def _load_fx_config() -> dict:
+    """my_holdings.yaml에서 환율 설정(fx_source, fx_manual)을 로드한다."""
+    path = ROOT / "config" / "my_holdings.yaml"
+    if path.exists():
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            return {k: data[k] for k in ("fx_source", "fx_manual") if k in data}
+        except Exception:
+            pass
+    return {}
+
+
 @st.cache_data(ttl=60)  # 1분마다 가격 갱신
 def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd.DataFrame, float, dict]:
     """종목들의 최근 3개월 가격과 환율, 최신 시세를 가져온다.
@@ -153,7 +166,23 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
         try:
             fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
             if len(fx_data) > 0:
-                fx_rate = float(fx_data.values.flat[-1])
+                # my_holdings.yaml의 fx_source 설정에 따라 환율 결정
+                _fx_cfg = _load_fx_config()
+                _fx_src = _fx_cfg.get("fx_source", "prev_close")
+                if _fx_src == "manual":
+                    _manual = _fx_cfg.get("fx_manual")
+                    if _manual is not None:
+                        fx_rate = float(_manual)
+                    else:
+                        fx_rate = float(fx_data.values.flat[-1])
+                        logger.warning("fx_source=manual이지만 fx_manual 미설정, spot 환율 사용: %.2f", fx_rate)
+                elif _fx_src == "spot":
+                    fx_rate = float(fx_data.values.flat[-1])
+                else:  # prev_close (기본값) — 증권사 매매기준율 근사
+                    if len(fx_data) >= 2:
+                        fx_rate = float(fx_data.values.flat[-2])
+                    else:
+                        fx_rate = float(fx_data.values.flat[-1])
         except Exception as e:
             logger.warning("환율(KRW=X) 조회 실패, 기본값 1450 사용: %s", e)
 
@@ -757,7 +786,12 @@ if my_holdings:
         total_pnl = total_value - total_cost
         total_pnl_pct = (total_pnl / total_cost * 100) if total_cost > 0 else 0
 
-        col_h1, col_h2, col_h3, col_h4 = st.columns(4)
+        _fx_cfg = _load_fx_config()
+        _fx_label = {"prev_close": "전일종가", "spot": "스팟", "manual": "수동"}.get(
+            _fx_cfg.get("fx_source", "prev_close"), "전일종가"
+        )
+
+        col_h1, col_h2, col_h3, col_h4, col_h5 = st.columns(5)
         with col_h1:
             st.metric("총 투자원금", f"₩{total_cost:,}")
         with col_h2:
@@ -766,6 +800,9 @@ if my_holdings:
             st.metric("총 수익/손실", f"₩{total_pnl:,}", f"{total_pnl_pct:+.1f}%")
         with col_h4:
             st.metric("보유 종목 수", f"{len(my_holdings)}종목")
+        with col_h5:
+            if _market_code != "KR":
+                st.metric("적용 환율", f"₩{hold_fx:,.1f}", _fx_label)
 
         st.dataframe(hold_df, width="stretch", height=500, hide_index=True)
 

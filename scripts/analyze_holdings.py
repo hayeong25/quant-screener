@@ -21,10 +21,19 @@ screening = pd.read_csv(_screening_files[0], index_col=0, encoding="utf-8-sig")
 print(f"데이터: {_factor_files[0].name}, {_screening_files[0].name}")
 
 with open(ROOT / "config/my_holdings.yaml", encoding="utf-8") as f:
-    holdings = (yaml.safe_load(f) or {}).get("holdings", [])
+    _yaml_data = yaml.safe_load(f) or {}
+    holdings = _yaml_data.get("holdings", [])
 
 fx = yf.download("KRW=X", period="5d", progress=False, timeout=30)["Close"]
-fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else 1450
+_fx_source = _yaml_data.get("fx_source", "prev_close")
+_fx_manual = _yaml_data.get("fx_manual")
+if _fx_source == "manual" and _fx_manual is not None:
+    fx_rate = float(_fx_manual)
+elif _fx_source == "spot":
+    fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else 1450
+else:  # prev_close (기본값) — 증권사 매매기준율 근사
+    fx_rate = float(fx.values.flat[-2]) if len(fx) >= 2 else (float(fx.values.flat[-1]) if len(fx) > 0 else 1450)
+print(f"환율: {fx_rate:.2f}원/$ ({_fx_source})")
 
 tickers = [h["ticker"] for h in holdings]
 if not tickers:
