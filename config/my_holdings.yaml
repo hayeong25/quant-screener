@@ -22,102 +22,119 @@ holdings:
     shares: 3.0
     cost_krw: 382305
     buy_date: "2026-02-19"
+    buy_usd: 88.04
 
   - ticker: "MRK"
     name: "머크"
     shares: 0.402648
     cost_krw: 67370
     buy_date: "2026-02-06"
+    buy_usd: 88.04
 
   - ticker: "MLI"
     name: "뮬러 인더스트리스"
     shares: 5.0
     cost_krw: 856503
     buy_date: "2026-02-19"
+    buy_usd: 118.47
 
   - ticker: "GOOGL"
     name: "알파벳 A"
     shares: 1.2015
     cost_krw: 545469
     buy_date: "2025-12-01"
+    buy_usd: 313.62
 
   - ticker: "GOOG"
     name: "알파벳 C"
     shares: 1.201295
     cost_krw: 545468
     buy_date: "2025-12-01"
+    buy_usd: 313.67
 
   - ticker: "AAPL"
     name: "애플"
     shares: 8.633474
     cost_krw: 3123944
     buy_date: "2025-12-01"
+    buy_usd: 251.74
 
   - ticker: "INCY"
     name: "인사이트"
     shares: 2.0
     cost_krw: 290338
     buy_date: "2026-02-19"
+    buy_usd: 100.39
 
   - ticker: "LLY"
     name: "일라이 릴리"
     shares: 1.0
     cost_krw: 1620363
     buy_date: "2025-12-01"
+    buy_usd: 1099.67
 
   - ticker: "GD"
     name: "제너럴 다이내믹스"
     shares: 2.0
     cost_krw: 999380
     buy_date: "2026-02-19"
+    buy_usd: 346.19
 
   - ticker: "COLL"
     name: "콜레지움 파마슈티컬"
     shares: 1.0
     cost_krw: 66093
     buy_date: "2026-02-19"
+    buy_usd: 45.79
 
   - ticker: "FHI"
     name: "페더레이티드 헤르메스"
     shares: 1.0
     cost_krw: 80469
     buy_date: "2026-02-19"
+    buy_usd: 55.75
 
   - ticker: "AMD"
     name: "AMD"
     shares: 3.286536
     cost_krw: 1040064
     buy_date: "2025-12-01"
+    buy_usd: 217.47
 
   - ticker: "JEPQ"
     name: "JP모건 나스닥 프리미엄 인컴 ETF"
     shares: 1.0
     cost_krw: 82923
     buy_date: "2026-02-19"
+    buy_usd: 57.45
 
   - ticker: "LHX"
     name: "L3 해리스"
     shares: 1.0
     cost_krw: 498694
     buy_date: "2026-02-19"
+    buy_usd: 345.50
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
     shares: 0.939107
     cost_krw: 843008
     buy_date: "2025-12-01"
+    buy_usd: 616.55
 
   - ticker: "QYLD"
     name: "글로벌엑스 나스닥100 커버드콜 ETF"
     shares: 3.0
     cost_krw: 75908
     buy_date: "2026-02-19"
+    buy_usd: 17.53
 
   - ticker: "RTX"
     name: "RTX"
     shares: 1.0
     cost_krw: 285429
     buy_date: "2026-02-19"
+    buy_usd: 197.94
 
 # 한국 보유 종목
 # ticker: yfinance 기준 (.KS/.KQ 접미사 포함)
