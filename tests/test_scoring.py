@@ -787,6 +787,56 @@ class TestComputeTargetPrice:
         assert result is None
 
 
+class TestSellTargetPrices:
+    """compute_sell_target_prices 테스트."""
+
+    def test_basic_sell_targets(self):
+        from src.scoring.timing import compute_sell_target_prices
+        ts = pd.Series([100.0] * 30)
+        result = compute_sell_target_prices(ts, fx=1.0)
+        assert result["익절가"] == 120  # 100 * 1.20
+        assert result["손절가"] == 95   # 100 * 0.95
+        assert result["트레일링스톱가"] == 95  # high=100 * 0.95
+
+    def test_sell_targets_with_fx(self):
+        from src.scoring.timing import compute_sell_target_prices
+        ts = pd.Series([100.0] * 30)
+        result = compute_sell_target_prices(ts, fx=1400.0)
+        assert result["익절가"] == 168000  # 100 * 1.20 * 1400
+        assert result["손절가"] == 133000  # 100 * 0.95 * 1400
+
+    def test_sell_targets_with_high(self):
+        """3개월 고점 기반 트레일링스톱가."""
+        from src.scoring.timing import compute_sell_target_prices
+        prices = list(range(80, 121)) + list(range(119, 99, -1))
+        ts = pd.Series(prices)
+        result = compute_sell_target_prices(ts, fx=1.0)
+        # high=120, trailing stop = 120 * 0.95 = 114
+        assert result["트레일링스톱가"] == 114
+        # current=100, 익절 = 100 * 1.20 = 120
+        assert result["익절가"] == 120
+
+    def test_sell_targets_short_series(self):
+        from src.scoring.timing import compute_sell_target_prices
+        ts = pd.Series([100.0])
+        result = compute_sell_target_prices(ts)
+        assert result["익절가"] is None
+        assert result["손절가"] is None
+
+    def test_sell_targets_nan_price(self):
+        from src.scoring.timing import compute_sell_target_prices
+        ts = pd.Series([float("nan")] * 10)
+        result = compute_sell_target_prices(ts)
+        assert result["익절가"] is None
+
+    def test_sell_targets_custom_config(self):
+        from src.scoring.timing import compute_sell_target_prices
+        ts = pd.Series([200.0] * 30)
+        result = compute_sell_target_prices(ts, fx=1.0, profit_target_pct=10.0, stop_loss_pct=-3.0)
+        assert result["익절가"] == 220  # 200 * 1.10
+        assert result["손절가"] == 194  # 200 * 0.97
+
+
 class TestSellSignalsDeathCross:
     """데스크로스 (MA50 < MA200) 감지 테스트."""
 

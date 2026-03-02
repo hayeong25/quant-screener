@@ -25,7 +25,7 @@ _TIMING_SORT_ORDER = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.scoring.timing import compute_timing_score, compute_target_price, classify_buy_style, estimate_sell_date
+from src.scoring.timing import compute_timing_score, compute_target_price, compute_sell_target_prices, classify_buy_style, estimate_sell_date
 from src.scoring.holdings import (
     upside_label as _upside_label_fn,
     recommend_qty as _recommend_qty_fn,
@@ -533,6 +533,7 @@ def load_dividend_etfs() -> pd.DataFrame:
         # 매수 타이밍 (공유 모듈)
         timing, timing_score, _rsi, _ma20_dist = compute_timing_score(ts)
         target_price = compute_target_price(ts, timing_score, fx_rate)
+        _etf_sell = compute_sell_target_prices(ts, fx_rate)
 
         # 종합 점수 (공유 모듈)
         score = compute_etf_score(div_yield, vol, ret_3m, beta)
@@ -552,6 +553,8 @@ def load_dividend_etfs() -> pd.DataFrame:
             "매수 타이밍": timing,
             "추천 수량": rec_qty,
             "매수 목표가(원)": f"₩{target_price:,}" if target_price else "-",
+            "익절가(원)": f"₩{_etf_sell['익절가']:,}" if _etf_sell["익절가"] else "-",
+            "손절가(원)": f"₩{_etf_sell['손절가']:,}" if _etf_sell["손절가"] else "-",
             "현재가(원)": f"₩{current_krw:,}",
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
@@ -643,6 +646,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         # 매수 타이밍 (공유 모듈)
         timing, timing_score, _rsi, _ma20_dist = compute_timing_score(ts)
         target_price = compute_target_price(ts, timing_score, 1.0)
+        _kr_etf_sell = compute_sell_target_prices(ts, 1.0)
 
         # 종합 점수 (공유 모듈 — 이진 베타 통일)
         score = compute_etf_score(div_yield, vol, ret_3m, beta)
@@ -661,6 +665,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             "매수 타이밍": timing,
             "추천 수량": rec_qty,
             "매수 목표가(원)": f"₩{target_price:,}" if target_price else "-",
+            "익절가(원)": f"₩{_kr_etf_sell['익절가']:,}" if _kr_etf_sell["익절가"] else "-",
+            "손절가(원)": f"₩{_kr_etf_sell['손절가']:,}" if _kr_etf_sell["손절가"] else "-",
             "현재가(원)": f"₩{current_krw:,}",
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
@@ -795,6 +801,7 @@ for ticker in top30_tickers:
     current_krw = avg_1w = avg_1m = avg_3m = None
     buy_timing = "판단 불가"
     target_krw = None
+    _sell_targets: dict[str, int | None] = {"익절가": None, "손절가": None, "트레일링스톱가": None}
     rec_qty = "-"
     buy_style = ""
     buy_style_reason = ""
@@ -812,6 +819,7 @@ for ticker in top30_tickers:
             avg_3m = int(round(ts.iloc[-63:].mean() * fx_rate))
         buy_timing, _t_score, _, _ = compute_timing_score(ts)
         target_krw = compute_target_price(ts, _t_score, fx_rate)
+        _sell_targets = compute_sell_target_prices(ts, fx_rate)
         _comp_score = screening.loc[ticker, "composite_score"] if ticker in screening.index else 0
         rec_qty = _recommend_qty_fn(_comp_score, _t_score)
 
@@ -843,6 +851,8 @@ for ticker in top30_tickers:
         "매수 타이밍": buy_timing,
         "추천 수량": rec_qty,
         "매수 목표가(원)": f"₩{target_krw:,}" if target_krw else "-",
+        "익절가(원)": f"₩{_sell_targets['익절가']:,}" if _sell_targets["익절가"] else "-",
+        "손절가(원)": f"₩{_sell_targets['손절가']:,}" if _sell_targets["손절가"] else "-",
         "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
         "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
         "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
@@ -889,6 +899,7 @@ else:
 <b>투자 스타일</b> — <b>단타</b>: 고변동성·기술적 반등, 단기 수익 후 정리 | <b>스윙(1~4주)</b>: 중기 모멘텀 | <b>장기보유</b>: 펀더멘탈 우수, 장기 성장 기대.<br>
 <b>매수 타이밍</b> — 단기 기술적 진입 시점 (RSI·이동평균·최근 추세 기반). '대기'는 단기 과열이니 며칠~몇 주 눌림목을 기다리라는 의미.
 <br><b>매수 목표가(원)</b> — 타이밍이 '중립/대기'인 경우, 20일 이동평균선 기반 추천 매수가 (중립: 20MA, 조금 대기: 20MA×0.98, 대기 권장: 20MA×0.95).
+<br><b>익절가(원)</b> — 현재가 기준 목표 수익률(+20%) 도달 시 매도 가격. <b>손절가(원)</b> — 현재가 기준 손절 기준(-5%) 도달 시 즉시 매도 가격.
 <br>예) 상승 가능성 '높음' + 투자 스타일 '장기보유' + 매수 타이밍 '지금 매수' = <i>"펀더멘탈이 좋고 지금이 좋은 진입점, 장기 보유 추천"</i>
 </small>""",
             unsafe_allow_html=True,

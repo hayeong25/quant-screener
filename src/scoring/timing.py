@@ -192,6 +192,45 @@ def compute_target_price(
     return int(round(ma20 * 0.95 * fx))
 
 
+# ── 매도 목표가 ──────────────────────────────────────────────────────
+
+def compute_sell_target_prices(
+    ts: pd.Series,
+    fx: float = 1.0,
+    profit_target_pct: float = 20.0,
+    stop_loss_pct: float = -5.0,
+    trailing_stop_pct: float = 5.0,
+) -> dict[str, int | None]:
+    """현재가 기준 익절가·손절가·트레일링스톱가(원)를 계산한다.
+
+    매수 추천 종목에 대해 "지금 사면 어디서 팔아야 하는가"를 안내한다.
+
+    Returns:
+        {"익절가": int|None, "손절가": int|None, "트레일링스톱가": int|None}
+    """
+    result: dict[str, int | None] = {"익절가": None, "손절가": None, "트레일링스톱가": None}
+
+    if len(ts) < 2:
+        return result
+
+    current = float(ts.iloc[-1])
+    if pd.isna(current) or current <= 0:
+        return result
+
+    # 익절가: 현재가 × (1 + 목표수익률)
+    result["익절가"] = int(round(current * (1 + profit_target_pct / 100) * fx))
+
+    # 손절가: 현재가 × (1 + 손절률)  (stop_loss_pct는 음수)
+    result["손절가"] = int(round(current * (1 + stop_loss_pct / 100) * fx))
+
+    # 트레일링스톱가: 3개월 고점 × (1 - trailing_stop_pct/100)
+    high = float(ts.max())
+    if pd.notna(high) and high > 0:
+        result["트레일링스톱가"] = int(round(high * (1 - trailing_stop_pct / 100) * fx))
+
+    return result
+
+
 # ── 투자 스타일 분류 (단타 vs 장기보유) ────────────────────────────────
 
 def classify_buy_style(
