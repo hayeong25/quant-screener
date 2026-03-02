@@ -24,6 +24,11 @@ fx_source: "naver"
 price_source: "naver_yf"
 
 holdings:
+  - ticker: "MLM"
+    name: "마틴 마리에타 머티리얼스"
+    shares: 1.0
+    cost_krw: 947349
+
   - ticker: "MCY"
     name: "머큐리 제너럴"
     shares: 3.0
@@ -33,10 +38,14 @@ holdings:
 
   - ticker: "MRK"
     name: "머크"
-    shares: 0.402648
-    cost_krw: 67370
+    shares: 0.457701
+    cost_krw: 77013
     buy_date: "2026-02-06"
-    buy_usd: 88.04
+
+  - ticker: "MNST"
+    name: "몬스터 베버리지"
+    shares: 1.0
+    cost_krw: 117877
 
   - ticker: "MLI"
     name: "뮬러 인더스트리스"
@@ -47,24 +56,21 @@ holdings:
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.2015
-    cost_krw: 545469
+    shares: 1.223685
+    cost_krw: 555112
     buy_date: "2025-12-01"
-    buy_usd: 313.62
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 1.201295
-    cost_krw: 545468
+    shares: 1.223502
+    cost_krw: 555111
     buy_date: "2025-12-01"
-    buy_usd: 313.67
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.633474
-    cost_krw: 3123944
+    shares: 8.659193
+    cost_krw: 3133587
     buy_date: "2025-12-01"
-    buy_usd: 251.74
 
   - ticker: "INCY"
     name: "인사이트"
@@ -101,12 +107,15 @@ holdings:
     buy_date: "2026-02-19"
     buy_usd: 55.75
 
-  - ticker: "AMD"
-    name: "AMD"
-    shares: 3.286536
-    cost_krw: 1040064
-    buy_date: "2025-12-01"
-    buy_usd: 217.47
+  - ticker: "FEIM"
+    name: "프리퀀시 일렉트로닉스"
+    shares: 1.0
+    cost_krw: 78319
+
+  - ticker: "WILC"
+    name: "G 윌리 푸드"
+    shares: 1.0
+    cost_krw: 38019
 
   - ticker: "JEPQ"
     name: "JP모건 나스닥 프리미엄 인컴 ETF"
@@ -124,10 +133,9 @@ holdings:
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 0.939107
-    cost_krw: 843008
+    shares: 0.950235
+    cost_krw: 852580
     buy_date: "2025-12-01"
-    buy_usd: 616.55
 
   - ticker: "QYLD"
     name: "글로벌엑스 나스닥100 커버드콜 ETF"
@@ -142,6 +150,11 @@ holdings:
     cost_krw: 285429
     buy_date: "2026-02-19"
     buy_usd: 197.94
+
+  - ticker: "VOO"
+    name: "뱅가드 S&P 500 ETF"
+    shares: 1.0
+    cost_krw: 892349
 
 # 한국 보유 종목
 # ticker: yfinance 기준 (.KS/.KQ 접미사 포함)
