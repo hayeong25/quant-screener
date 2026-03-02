@@ -1221,7 +1221,11 @@ if my_holdings:
                         logger.debug("보유일 계산 실패 (%s): %s", h.get("ticker"), e)
                 _sig = compute_sell_signals(_sell_ts, _cost_per_unit, hold_days=_hold_days, config=_sell_cfg)
                 _kr_name = get_korean_name(_tk, h.get("name", _tk))
-                _pnl = (_cur_price / _cost_per_unit - 1) * 100 if _cost_per_unit > 0 else 0
+                # 수익률: 보유 종목 테이블과 동일한 원화 기준
+                _shares = h.get("shares", 1)
+                _cost_krw = h.get("cost_krw", 0)
+                _cur_val_krw = _cur_price * _sell_fx * _shares if _market_code != "KR" else _cur_price * _shares
+                _pnl = ((_cur_val_krw - _cost_krw) / _cost_krw * 100) if _cost_krw > 0 else 0
                 _sell_rows.append({
                     "종목": _kr_name,
                     "매도 판단": _sig.action,
