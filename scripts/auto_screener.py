@@ -38,7 +38,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src.factors.registry import FactorRegistry
 from src.scoring.composite import CompositeScorer
 from src.portfolio.constructor import PortfolioConstructor
-from src.utils import atomic_json_write as _atomic_json_write, atomic_csv_write
+from src.utils import atomic_json_write as _atomic_json_write, atomic_csv_write as _atomic_csv_write
 
 logger = logging.getLogger("auto_screener")
 
@@ -82,11 +82,6 @@ def _cleanup_old_outputs(output_dir: Path, keep_days: int = 30) -> None:
                 logger.warning("파일 삭제 실패 %s: %s", f.name, e)
     if removed > 0:
         logger.info("오래된 출력 파일 %d개 정리 (기준: %d일)", removed, keep_days)
-
-
-def _atomic_csv_write(path: Path, df: pd.DataFrame, **kwargs) -> None:
-    """CSV를 임시 파일에 쓴 후 원자적으로 교체한다 (src/utils.atomic_csv_write 위임)."""
-    atomic_csv_write(path, df, **kwargs)
 
 
 class _PipelineLock:
