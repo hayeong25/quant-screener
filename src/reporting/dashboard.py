@@ -1036,94 +1036,12 @@ if my_holdings:
 
         st.dataframe(hold_df, width="stretch", height=500, hide_index=True)
 
-        # ── 포트폴리오 리스크 모니터링 ──
-        with st.expander("포트폴리오 리스크 분석", expanded=False):
-            try:
-                # 섹터 집중도 분석
-                _sector_values = {}
-                for _h in my_holdings:
-                    _tk = _h.get("ticker", "")
-                    if not _tk:
-                        continue
-                    _finfo = fund_data.get(_tk, {})
-                    _sec = _finfo.get("sector", "Unknown")
-                    if not _sec or pd.isna(_sec):
-                        _sec = "Unknown"
-                    _val = 0
-                    if not hold_prices.empty and _tk in hold_prices.columns:
-                        _ts_tmp = hold_prices[_tk].dropna()
-                        if len(_ts_tmp) > 0:
-                            _val = float(hold_latest.get(_tk, _ts_tmp.iloc[-1])) * hold_fx * _h.get("shares", 0)
-                    _sector_values[_sec] = _sector_values.get(_sec, 0) + _val
-
-                if total_value > 0 and _sector_values:
-                    _sec_pct = {k: v / total_value * 100 for k, v in _sector_values.items() if v > 0}
-                    _sec_sorted = sorted(_sec_pct.items(), key=lambda x: -x[1])
-
-                    if not _sec_sorted:
-                        st.caption("섹터 정보를 불러올 수 없습니다.")
-                    else:
-                        _risk_cols = st.columns(3)
-                        # 최대 섹터 비중
-                        _max_sec_name, _max_sec_pct = _sec_sorted[0]
-                        _sec_warn = _max_sec_pct > 25
-                        _risk_cols[0].metric(
-                            "최대 섹터 비중",
-                            f"{_max_sec_pct:.1f}%",
-                            f"{_max_sec_name}",
-                            delta_color="inverse" if _sec_warn else "off",
-                        )
-                        if _sec_warn:
-                            _risk_cols[0].caption("25% 초과 — 분산 필요")
-
-                        # 섹터 수
-                        _risk_cols[1].metric("섹터 분산", f"{len(_sec_pct)}개 섹터")
-
-                        # 종목 당 최대 비중
-                        _pos_values = []
-                        for _h in my_holdings:
-                            _tk = _h.get("ticker", "")
-                            if not _tk:
-                                continue
-                            _p = hold_latest.get(_tk)
-                            if _p is None and not hold_prices.empty and _tk in hold_prices.columns:
-                                _ts_fb = hold_prices[_tk].dropna()
-                                _p = float(_ts_fb.iloc[-1]) if len(_ts_fb) > 0 else None
-                            if _p is not None and _p > 0:
-                                _pos_values.append(float(_p) * hold_fx * _h.get("shares", 0))
-                        _max_pos = max((_pv / total_value * 100 for _pv in _pos_values), default=0)
-                        _pos_warn = _max_pos > 15
-                        _risk_cols[2].metric(
-                            "최대 종목 비중",
-                            f"{_max_pos:.1f}%",
-                            delta_color="inverse" if _pos_warn else "off",
-                        )
-
-                        # 섹터 비중 바 차트
-                        import altair as alt
-                        _sec_chart_data = pd.DataFrame(
-                            [{"섹터": k, "비중(%)": v} for k, v in _sec_sorted]
-                        )
-                        _chart = alt.Chart(_sec_chart_data).mark_bar().encode(
-                            x=alt.X("비중(%):Q"),
-                            y=alt.Y("섹터:N", sort="-x"),
-                            color=alt.condition(
-                                alt.datum["비중(%)"] > 25,
-                                alt.value("#f44336"),
-                                alt.value("#4caf50"),
-                            ),
-                        ).properties(height=max(len(_sec_sorted) * 30, 100))
-                        st.altair_chart(_chart, width="stretch")
-            except Exception as _risk_err:
-                st.caption(f"리스크 분석 오류: {_risk_err}")
-
 st.markdown("---")
 
 # ── 적중률 ──
 st.subheader("적중률")
 
 _accuracy_path = ROOT / "output" / "feedback" / f"accuracy_report_{_market_code}.csv"
-_weights_path = ROOT / "output" / "feedback" / f"weight_adjustments_{_market_code}.json"
 _history_path = ROOT / "output" / "feedback" / f"recommendation_history_{_market_code}.csv"
 # 기존 파일(접미사 없는) fallback (US만)
 if _market_code == "US":
@@ -1131,10 +1049,6 @@ if _market_code == "US":
         _alt = ROOT / "output" / "feedback" / "accuracy_report.csv"
         if _alt.exists():
             _accuracy_path = _alt
-    if not _weights_path.exists():
-        _alt = ROOT / "output" / "feedback" / "weight_adjustments.json"
-        if _alt.exists():
-            _weights_path = _alt
     if not _history_path.exists():
         _alt = ROOT / "output" / "feedback" / "recommendation_history.csv"
         if _alt.exists():
@@ -1204,46 +1118,28 @@ if _accuracy_path.exists():
 
         _n_strong = len(_acc_strong["ticker"].unique()) if not _acc_strong.empty and "ticker" in _acc_strong.columns else 0
         _n_top30 = len(_acc_top30["ticker"].unique()) if not _acc_top30.empty and "ticker" in _acc_top30.columns else 0
-        _tab_strong, _tab_all = st.tabs(
-            [f"강력 매수 [{_n_strong}종목]",
-             f"전체 추천 (TOP 30) [{_n_top30}종목]"]
-        )
 
-        # 데이터 성숙도 경고
-        _all_rec_dates = sorted(_acc_top30["rec_date"].dropna().unique()) if "rec_date" in _acc_top30.columns else []
-        _n_days = len(_all_rec_dates)
-        if _n_days < 30:
-            st.warning(
-                f"데이터 {_n_days}일 축적 (최소 30일 이상 권장). "
-                "현재 적중률은 참고용이며, 데이터가 쌓일수록 신뢰도가 높아집니다."
-            )
-        st.caption("수익률은 거래 비용(수수료 + 세금 + 슬리피지 + 환전) 차감 후 순수익률입니다.")
+        # 강력 매수
+        st.markdown(f"#### 강력 매수 [{_n_strong}종목]")
+        if _acc_strong.empty:
+            st.info("강력 매수 적중률 데이터가 아직 없습니다.")
+        else:
+            _rec_dates = sorted(_acc_strong["rec_date"].dropna().unique()) if "rec_date" in _acc_strong.columns else []
+            if _rec_dates:
+                st.caption(f"평가 기간: {_rec_dates[0]} ~ {_rec_dates[-1]} ({len(_rec_dates)}일)")
+            if not _render_accuracy_cards(_acc_strong, [7, 14, 30]):
+                st.info("7일 이상 경과한 데이터가 축적되면 적중률이 표시됩니다.")
 
-        with _tab_strong:
-            if _acc_strong.empty:
-                st.info("강력 매수 적중률 데이터가 아직 없습니다.")
-            else:
-                _rec_dates = sorted(_acc_strong["rec_date"].dropna().unique()) if "rec_date" in _acc_strong.columns else []
-                if _rec_dates:
-                    st.caption(f"평가 기간: {_rec_dates[0]} ~ {_rec_dates[-1]} ({len(_rec_dates)}일)")
-                if not _render_accuracy_cards(_acc_strong, [7, 14, 30]):
-                    st.info("7일 이상 경과한 데이터가 축적되면 적중률이 표시됩니다.")
-                with st.expander("단기 참고 (1~5일)", expanded=False):
-                    if not _render_accuracy_cards(_acc_strong, [1, 3, 5]):
-                        st.info("단기 적중률 데이터 축적 중...")
-
-        with _tab_all:
-            if _acc_top30.empty:
-                st.info("적중률 데이터 축적 중...")
-            else:
-                _rec_dates_all = sorted(_acc_top30["rec_date"].dropna().unique()) if "rec_date" in _acc_top30.columns else []
-                if _rec_dates_all:
-                    st.caption(f"평가 기간: {_rec_dates_all[0]} ~ {_rec_dates_all[-1]} ({len(_rec_dates_all)}일)")
-                if not _render_accuracy_cards(_acc_top30, [7, 14, 30]):
-                    st.info("7일 이상 경과한 데이터가 축적되면 적중률이 표시됩니다.")
-                with st.expander("단기 참고 (1~5일)", expanded=False):
-                    if not _render_accuracy_cards(_acc_top30, [1, 3, 5]):
-                        st.info("단기 적중률 데이터 축적 중...")
+        # 전체 추천 (TOP 30)
+        st.markdown(f"#### 전체 추천 (TOP 30) [{_n_top30}종목]")
+        if _acc_top30.empty:
+            st.info("적중률 데이터 축적 중...")
+        else:
+            _rec_dates_all = sorted(_acc_top30["rec_date"].dropna().unique()) if "rec_date" in _acc_top30.columns else []
+            if _rec_dates_all:
+                st.caption(f"평가 기간: {_rec_dates_all[0]} ~ {_rec_dates_all[-1]} ({len(_rec_dates_all)}일)")
+            if not _render_accuracy_cards(_acc_top30, [7, 14, 30]):
+                st.info("7일 이상 경과한 데이터가 축적되면 적중률이 표시됩니다.")
     else:
         st.info("적중률 데이터 축적 중...")
 elif _history_path.exists():
@@ -1257,33 +1153,6 @@ elif _history_path.exists():
 else:
     st.info("다음 스크리너 실행부터 추천 이력이 기록됩니다.")
 
-# 가중치 조정 이력
-if _weights_path.exists():
-    try:
-        with open(_weights_path, encoding="utf-8") as _wf:
-            _w_data = json.load(_wf)
-    except (json.JSONDecodeError, OSError) as _we:
-        logger.warning("가중치 파일 손상: %s", _we)
-        _w_data = {}
-    _current = _w_data.get("current_weights", {})
-    _baseline = _w_data.get("baseline_weights", {})
-    if _current.get("category_weights"):
-        st.caption(f"현재 최적화 가중치 (적용일: {_current.get('effective_date', '-')})")
-        _w_rows = []
-        _cat_kr = {"risk": "리스크", "quality": "퀄리티", "value": "밸류",
-                    "momentum": "모멘텀", "growth": "성장"}
-        _base_cat = _baseline.get("category_weights", {})
-        for k, v in _current["category_weights"].items():
-            _w_rows.append({
-                "카테고리": _cat_kr.get(k, k),
-                "Baseline": f"{_base_cat.get(k, 0):.0%}",
-                "현재": f"{v:.0%}",
-                "변동": f"{(v - _base_cat.get(k, 0)) * 100:+.1f}%p",
-            })
-        st.dataframe(
-            pd.DataFrame(_w_rows).set_index("카테고리"),
-            width="stretch",
-        )
 
 # ── 매도 시그널 (보유 종목) ──
 if my_holdings:
