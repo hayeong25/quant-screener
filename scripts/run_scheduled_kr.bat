@@ -1,6 +1,6 @@
 @echo off
 REM Quant Screener - KR Scheduled Task Runner
-REM Windows Task Scheduler에서 08:00 (KRX 개장 전)에 실행
+REM Runs at 08:00 via Windows Task Scheduler (before KRX open)
 REM Usage: run_scheduled_kr.bat [--force]
 
 set WORKDIR=C:\workspace\[Project] Quant Screener
@@ -11,7 +11,7 @@ set PYTHONIOENCODING=utf-8
 
 if not exist output mkdir output
 
-REM Log rotation: 2MB 초과 시 이전 로그 삭제 후 새로 시작
+REM Log rotation: delete if over 2MB
 %PYTHON% -c "from pathlib import Path;[p.unlink() for p in [Path('output/scheduled_run_KR.log'),Path('output/scheduled_skip.log')] if p.exists() and p.stat().st_size>2*1024*1024]" 2>nul
 
 REM Skip if meta_KR.json was modified within last 2 hours
