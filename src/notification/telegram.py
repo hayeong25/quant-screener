@@ -351,7 +351,14 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             continue
 
         current = float(ts.iloc[-1])
-        cost_per_share = cost_krw / shares / fx if shares > 0 and fx > 0 and cost_krw > 0 else current
+        # 1순위: buy_usd (증권사 평균매수가), 2순위: cost_krw/shares/fx (원화→달러 환산)
+        buy_usd = h.get("buy_usd")
+        if buy_usd is not None:
+            cost_per_share = float(buy_usd)
+        elif shares > 0 and fx > 0 and cost_krw > 0:
+            cost_per_share = cost_krw / shares / fx
+        else:
+            cost_per_share = current
         if cost_per_share <= 0:
             pnl_pct = 0.0
         else:
