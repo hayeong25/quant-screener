@@ -14,13 +14,10 @@ if not exist output mkdir output
 REM Log rotation: delete if over 2MB
 %PYTHON% -c "from pathlib import Path;p=Path('output/dashboard_watchdog.log');p.unlink() if p.exists() and p.stat().st_size>2*1024*1024 else None" 2>nul
 
-REM Streamlit already running? → exit (Task Scheduler가 주기적으로 호출하므로 중복 방지)
-tasklist /fi "imagename eq streamlit.exe" 2>nul | find /i "streamlit" >nul && (
+REM Streamlit already running? → exit (중복 방지)
+%PYTHON% -c "import subprocess;r=subprocess.run(['tasklist','/v','/fo','csv'],capture_output=True,text=True,shell=True,encoding='cp949');exit(0 if 'streamlit' in r.stdout.lower() else 1)" 2>nul
+if %errorlevel%==0 (
     echo [%date% %time%] Streamlit already running. Exiting watchdog. >> output\dashboard_watchdog.log
-    exit /b 0
-)
-%PYTHON% -c "import psutil;[exit(0) for p in psutil.process_iter(['cmdline']) if p.info['cmdline'] and 'streamlit' in ' '.join(p.info['cmdline']) and 'dashboard' in ' '.join(p.info['cmdline'])]" 2>nul && (
-    echo [%date% %time%] Dashboard process detected. Exiting watchdog. >> output\dashboard_watchdog.log
     exit /b 0
 )
 
@@ -30,6 +27,9 @@ set FAILURES=0
 echo [%date% %time%] Watchdog started. >> output\dashboard_watchdog.log
 
 :loop
+REM __pycache__ 정리 — stale bytecode로 인한 크래시 방지
+%PYTHON% -c "import shutil;from pathlib import Path;[shutil.rmtree(p) for p in Path('src').rglob('__pycache__')]" 2>nul
+
 echo [%date% %time%] Starting dashboard... >> output\dashboard_watchdog.log
 %PYTHON% -m streamlit run src\reporting\dashboard.py --server.port 8501 --server.headless true
 set EC=%errorlevel%
