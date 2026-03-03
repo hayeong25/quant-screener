@@ -371,13 +371,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             logger.debug("보유종목 %s 펀더멘탈 조회 실패: %s", tk, e)
             fund_info = {}
 
-        s = _holding_score(ts, pnl_pct, fund_info)
-        if s >= 5:
-            aggressive_buy.append(f"{html_mod.escape(nm)}({html_mod.escape(tk)})")
-        elif s <= -3:
-            stop_loss_list.append(f"{html_mod.escape(nm)}({html_mod.escape(tk)})")
-
-        # 매도 시그널 분석
+        # 매도 시그널 분석 (매수 평가보다 먼저 — 매도가 매수에 우선)
         hold_days = 0
         buy_date = h.get("buy_date")
         if buy_date:
@@ -397,6 +391,18 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                 "pnl_pct": sig.pnl_pct,
                 "reasons": sig.reasons[:3],
             })
+
+        # 추가 매수 평가 (매도 시그널 urgency >= 3이면 매수 추천 억제)
+        s = _holding_score(ts, pnl_pct, fund_info)
+        _esc = f"{html_mod.escape(nm)}({html_mod.escape(tk)})"
+        if sig.urgency >= 3:
+            # 매도 시그널 활성 → 매수 추천 불가, 손절 검토로 전환
+            if s <= -3 or sig.urgency >= 5:
+                stop_loss_list.append(_esc)
+        elif s >= 5:
+            aggressive_buy.append(_esc)
+        elif s <= -3:
+            stop_loss_list.append(_esc)
 
     sell_alerts.sort(key=lambda x: -x["urgency"])
     return aggressive_buy, stop_loss_list, sell_alerts

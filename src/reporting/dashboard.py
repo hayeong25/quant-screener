@@ -32,6 +32,7 @@ from src.scoring.holdings import (
     assess_holding,
 )
 from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty, compute_kr_etf_div_beta
+from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
 
 
 @st.cache_data(ttl=3600)
@@ -991,6 +992,31 @@ if my_holdings:
                     pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
                     try:
                         add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
+                        # 매도 시그널과 일관성: urgency >= 3이면 매수 추천 억제
+                        if len(ts) >= 5 and _hold_sell_cfg is not None:
+                            _buy_usd_h = h.get("buy_usd")
+                            if _buy_usd_h is not None and _market_code != "KR":
+                                _cpu_h = float(_buy_usd_h)
+                            elif _market_code == "KR":
+                                _cpu_h = cost / shares if shares > 0 else 0
+                            else:
+                                _cpu_h = cost / (shares * hold_fx) if (shares > 0 and hold_fx > 0) else 0
+                            _hd = 0
+                            if h.get("buy_date"):
+                                try:
+                                    _hd = (pd.Timestamp.now() - pd.Timestamp(h["buy_date"])).days
+                                except Exception:
+                                    pass
+                            _sell_check = compute_sell_signals(ts, _cpu_h, hold_days=_hd, config=_hold_sell_cfg)
+                            if _sell_check.urgency >= 5:
+                                add_buy = "추가 매수 비추"
+                                stop_loss = "즉시 매도"
+                                rec_qty = "-"
+                            elif _sell_check.urgency >= 3:
+                                if add_buy in ("적극 추가 매수", "추가 매수 괜찮음"):
+                                    add_buy = "추가 매수 보류"
+                                    stop_loss = "매도 시그널 확인"
+                                    rec_qty = "-"
                     except Exception as e:
                         logger.warning("보유종목 %s 평가 실패: %s", tk, type(e).__name__)
 
@@ -1186,7 +1212,6 @@ if my_holdings:
     st.markdown("---")
     st.subheader("매도 시그널")
     try:
-        from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
         # settings.yaml에서 매도 시그널 설정 로드
         _sell_cfg = None
         try:
@@ -1230,7 +1255,11 @@ if my_holdings:
                 # 이 값이 원화 수익률과 동일하도록 cost_per_unit 설정
                 _shares = h.get("shares", 1)
                 _cost_krw = h.get("cost_krw", 0)
-                if _market_code == "KR":
+                # 1순위: buy_usd (증권사 평균매수가), 2순위: cost_krw 환산
+                _buy_usd = h.get("buy_usd")
+                if _buy_usd is not None and _market_code != "KR":
+                    _cost_per_unit = float(_buy_usd)
+                elif _market_code == "KR":
                     _cost_per_unit = _cost_krw / _shares if _shares > 0 else 0
                 else:
                     _cost_per_unit = _cost_krw / (_shares * _sell_fx) if (_shares > 0 and _sell_fx > 0) else 0
