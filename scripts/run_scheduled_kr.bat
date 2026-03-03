@@ -30,3 +30,6 @@ echo [%date% %time%] === KR START === >> "%LOG%" 2>&1
 %PYTHON% scripts\auto_screener.py --market KR --once >> "%LOG%" 2>&1
 set EC=%errorlevel%
 echo [%date% %time%] === KR END (exitcode=%EC%) === >> "%LOG%" 2>&1
+
+REM Dashboard health check: watchdog 미실행 시 자동 복구
+wscript.exe "%WORKDIR%\scripts\start_dashboard.vbs"

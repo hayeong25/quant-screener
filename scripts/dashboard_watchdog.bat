@@ -1,7 +1,7 @@
 @echo off
 REM Dashboard Watchdog - auto-restart Streamlit if it crashes
-REM Exponential backoff: 5s, 10s, 20s, ... max 300s
-REM Max consecutive failures: 20 (then exit)
+REM Exponential backoff: 5s → 10s → 20s → ... → 300s (5min)
+REM 20회 연속 실패 시 10분 대기 후 카운터 리셋하여 재시도 (영구 종료 없음)
 
 set PYTHON=C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe
 set WORKDIR=C:\workspace\[Project] Quant Screener
@@ -14,24 +14,41 @@ if not exist output mkdir output
 REM Log rotation: delete if over 2MB
 %PYTHON% -c "from pathlib import Path;p=Path('output/dashboard_watchdog.log');p.unlink() if p.exists() and p.stat().st_size>2*1024*1024 else None" 2>nul
 
+REM Streamlit already running? → exit (Task Scheduler가 주기적으로 호출하므로 중복 방지)
+tasklist /fi "imagename eq streamlit.exe" 2>nul | find /i "streamlit" >nul && (
+    echo [%date% %time%] Streamlit already running. Exiting watchdog. >> output\dashboard_watchdog.log
+    exit /b 0
+)
+%PYTHON% -c "import psutil;[exit(0) for p in psutil.process_iter(['cmdline']) if p.info['cmdline'] and 'streamlit' in ' '.join(p.info['cmdline']) and 'dashboard' in ' '.join(p.info['cmdline'])]" 2>nul && (
+    echo [%date% %time%] Dashboard process detected. Exiting watchdog. >> output\dashboard_watchdog.log
+    exit /b 0
+)
+
 set DELAY=5
 set FAILURES=0
 
+echo [%date% %time%] Watchdog started. >> output\dashboard_watchdog.log
+
 :loop
+echo [%date% %time%] Starting dashboard... >> output\dashboard_watchdog.log
 %PYTHON% -m streamlit run src\reporting\dashboard.py --server.port 8501 --server.headless true
 set EC=%errorlevel%
+
 REM exitcode 0 = normal stop -> reset counter
 if %EC%==0 (
     set DELAY=5
     set FAILURES=0
 )
 set /a FAILURES+=1
-echo [%date% %time%] Dashboard stopped (failure #%FAILURES%). Restarting in %DELAY% seconds... >> output\dashboard_watchdog.log
+echo [%date% %time%] Dashboard stopped (EC=%EC%, failure #%FAILURES%). Restarting in %DELAY%s... >> output\dashboard_watchdog.log
 
-REM Max consecutive failures reached - exit to avoid infinite loop
+REM 20회 연속 실패 → 10분 대기 후 리셋 (영구 종료 안 함)
 if %FAILURES% geq 20 (
-    echo [%date% %time%] Max restart attempts reached (20). Exiting watchdog. >> output\dashboard_watchdog.log
-    exit /b 1
+    echo [%date% %time%] 20 consecutive failures. Cooling down 10 min then reset... >> output\dashboard_watchdog.log
+    timeout /t 600 /nobreak >nul
+    set DELAY=5
+    set FAILURES=0
+    goto loop
 )
 
 timeout /t %DELAY% /nobreak >nul

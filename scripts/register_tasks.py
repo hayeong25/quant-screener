@@ -45,7 +45,7 @@ TASKS = [
     },
     {
         "name": "QuantScreener_Dashboard",
-        "desc": "대시보드 watchdog (로그온 시 자동 시작)",
+        "desc": "대시보드 watchdog (로그온 + 스케줄 태스크에서 헬스체크)",
         "tr": r'wscript.exe "C:\workspace\[Project] Quant Screener\scripts\start_dashboard.vbs"',
         "sc": "onlogon",
         "st": None,
@@ -62,8 +62,10 @@ def register():
             "/sc", task["sc"],
             "/f",
         ]
-        if task["st"]:
+        if task.get("st"):
             cmd.extend(["/st", task["st"]])
+        if task.get("mo"):
+            cmd.extend(["/mo", task["mo"]])
 
         print(f"등록 중: {task['name']} — {task['desc']}")
         result = subprocess.run(cmd, capture_output=True, text=True, shell=True)
