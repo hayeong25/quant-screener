@@ -197,18 +197,20 @@ def compute_target_price(
 def compute_sell_target_prices(
     ts: pd.Series,
     fx: float = 1.0,
-    profit_target_pct: float = 20.0,
-    stop_loss_pct: float = -5.0,
-    trailing_stop_pct: float = 5.0,
+    buy_style: str = "",
 ) -> dict[str, int | None]:
-    """현재가 기준 익절가·손절가·트레일링스톱가(원)를 계산한다.
+    """투자 스타일별 익절가·손절가(원)를 계산한다.
 
-    매수 추천 종목에 대해 "지금 사면 어디서 팔아야 하는가"를 안내한다.
+    스타일별 기준:
+      - 단타(2~5일):   익절 +3~5%, 손절 -2~3%  (일간 변동성 기반)
+      - 스윙(1~4주):   익절 +7~12%, 손절 -4~5%
+      - 장기보유:      익절 +20%, 손절 -8%
+      - 미분류:        익절 +10%, 손절 -5%
 
     Returns:
-        {"익절가": int|None, "손절가": int|None, "트레일링스톱가": int|None}
+        {"익절가": int|None, "손절가": int|None}
     """
-    result: dict[str, int | None] = {"익절가": None, "손절가": None, "트레일링스톱가": None}
+    result: dict[str, int | None] = {"익절가": None, "손절가": None}
 
     if len(ts) < 2:
         return result
@@ -217,16 +219,32 @@ def compute_sell_target_prices(
     if pd.isna(current) or current <= 0:
         return result
 
-    # 익절가: 현재가 × (1 + 목표수익률)
-    result["익절가"] = int(round(current * (1 + profit_target_pct / 100) * fx))
+    # 일간 변동성 (연율화하지 않음 — 실제 일간 움직임 기준)
+    daily_ret = ts.pct_change(fill_method=None).dropna()
+    daily_vol = float(daily_ret.std()) if len(daily_ret) > 10 else 0.02
 
-    # 손절가: 현재가 × (1 + 손절률)  (stop_loss_pct는 음수)
-    result["손절가"] = int(round(current * (1 + stop_loss_pct / 100) * fx))
+    if buy_style == "단타":
+        # 2~5일 보유: 일간 변동성 × 보유일수의 제곱근 기반
+        # 익절 = 일간변동성 × sqrt(3일) × 2 (약 +3~5%)
+        hold_days = 3
+        profit_pct = max(3.0, min(8.0, daily_vol * (hold_days ** 0.5) * 200))
+        loss_pct = max(2.0, min(4.0, daily_vol * (hold_days ** 0.5) * 100))
+    elif buy_style == "스윙(1~4주)":
+        # 7~20일 보유
+        hold_days = 12
+        profit_pct = max(7.0, min(15.0, daily_vol * (hold_days ** 0.5) * 200))
+        loss_pct = max(4.0, min(6.0, daily_vol * (hold_days ** 0.5) * 100))
+    elif buy_style == "장기보유":
+        # 수개월 보유
+        profit_pct = 20.0
+        loss_pct = 8.0
+    else:
+        # 미분류: 중간 기준
+        profit_pct = 10.0
+        loss_pct = 5.0
 
-    # 트레일링스톱가: 3개월 고점 × (1 - trailing_stop_pct/100)
-    high = float(ts.max())
-    if pd.notna(high) and high > 0:
-        result["트레일링스톱가"] = int(round(high * (1 - trailing_stop_pct / 100) * fx))
+    result["익절가"] = int(round(current * (1 + profit_pct / 100) * fx))
+    result["손절가"] = int(round(current * (1 - loss_pct / 100) * fx))
 
     return result
 

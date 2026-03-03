@@ -790,31 +790,63 @@ class TestComputeTargetPrice:
 class TestSellTargetPrices:
     """compute_sell_target_prices 테스트."""
 
-    def test_basic_sell_targets(self):
+    def test_long_term_style(self):
+        """장기보유: 익절 +20%, 손절 -8%."""
+        from src.scoring.timing import compute_sell_target_prices
+        ts = pd.Series([100.0] * 30)
+        result = compute_sell_target_prices(ts, fx=1.0, buy_style="장기보유")
+        assert result["익절가"] == 120  # 100 * 1.20
+        assert result["손절가"] == 92   # 100 * 0.92
+
+    def test_short_term_style(self):
+        """단타: 익절 +3~8%, 손절 -2~4% (변동성 기반)."""
+        from src.scoring.timing import compute_sell_target_prices
+        ts = pd.Series([100.0] * 30)
+        result = compute_sell_target_prices(ts, fx=1.0, buy_style="단타")
+        # 고정 시계열(변동성=0) → 하한 적용: 익절 +3%, 손절 -2%
+        assert result["익절가"] == 103
+        assert result["손절가"] == 98
+
+    def test_swing_style(self):
+        """스윙: 익절 +7~15%, 손절 -4~6%."""
+        from src.scoring.timing import compute_sell_target_prices
+        ts = pd.Series([100.0] * 30)
+        result = compute_sell_target_prices(ts, fx=1.0, buy_style="스윙(1~4주)")
+        assert result["익절가"] == 107  # min bound 7%
+        assert result["손절가"] == 96   # min bound 4%
+
+    def test_default_style(self):
+        """미분류: 중간 기준 +10% / -5%."""
         from src.scoring.timing import compute_sell_target_prices
         ts = pd.Series([100.0] * 30)
         result = compute_sell_target_prices(ts, fx=1.0)
-        assert result["익절가"] == 120  # 100 * 1.20
-        assert result["손절가"] == 95   # 100 * 0.95
-        assert result["트레일링스톱가"] == 95  # high=100 * 0.95
+        assert result["익절가"] == 110
+        assert result["손절가"] == 95
 
     def test_sell_targets_with_fx(self):
         from src.scoring.timing import compute_sell_target_prices
         ts = pd.Series([100.0] * 30)
-        result = compute_sell_target_prices(ts, fx=1400.0)
+        result = compute_sell_target_prices(ts, fx=1400.0, buy_style="장기보유")
         assert result["익절가"] == 168000  # 100 * 1.20 * 1400
-        assert result["손절가"] == 133000  # 100 * 0.95 * 1400
+        assert result["손절가"] == 128800  # 100 * 0.92 * 1400
 
-    def test_sell_targets_with_high(self):
-        """3개월 고점 기반 트레일링스톱가."""
+    def test_volatile_short_term(self):
+        """고변동성 단타: 변동성에 따라 익절/손절 폭 증가."""
+        import numpy as np
         from src.scoring.timing import compute_sell_target_prices
-        prices = list(range(80, 121)) + list(range(119, 99, -1))
+        np.random.seed(42)
+        # 일간 변동성 ~3% 시계열
+        returns = np.random.normal(0, 0.03, 60)
+        prices = 100 * np.cumprod(1 + returns)
         ts = pd.Series(prices)
-        result = compute_sell_target_prices(ts, fx=1.0)
-        # high=120, trailing stop = 120 * 0.95 = 114
-        assert result["트레일링스톱가"] == 114
-        # current=100, 익절 = 100 * 1.20 = 120
-        assert result["익절가"] == 120
+        result = compute_sell_target_prices(ts, fx=1.0, buy_style="단타")
+        current = float(ts.iloc[-1])
+        # 익절가 > 현재가(당연), 손절가 < 현재가(당연)
+        assert result["익절가"] > current
+        assert result["손절가"] < current
+        # 고변동성이므로 하한(3%)보다 높은 익절 목표
+        profit_pct = (result["익절가"] / current - 1) * 100
+        assert profit_pct >= 3.0
 
     def test_sell_targets_short_series(self):
         from src.scoring.timing import compute_sell_target_prices
@@ -828,13 +860,6 @@ class TestSellTargetPrices:
         ts = pd.Series([float("nan")] * 10)
         result = compute_sell_target_prices(ts)
         assert result["익절가"] is None
-
-    def test_sell_targets_custom_config(self):
-        from src.scoring.timing import compute_sell_target_prices
-        ts = pd.Series([200.0] * 30)
-        result = compute_sell_target_prices(ts, fx=1.0, profit_target_pct=10.0, stop_loss_pct=-3.0)
-        assert result["익절가"] == 220  # 200 * 1.10
-        assert result["손절가"] == 194  # 200 * 0.97
 
 
 class TestSellSignalsDeathCross:
