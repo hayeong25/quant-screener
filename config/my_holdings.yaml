@@ -72,12 +72,29 @@ holdings:
     cost_krw: 3133587
     buy_date: "2025-12-01"
 
+  - ticker: "AM"
+    name: "앤테로 미드스트림"
+    shares: 1.0
+    cost_krw: 32564
+
+  - ticker: "ONDS"
+    name: "온다스"
+    shares: 1.0
+    cost_krw: 16282
+
   - ticker: "INCY"
     name: "인사이트"
     shares: 2.0
     cost_krw: 290338
     buy_date: "2026-02-19"
     buy_usd: 100.39
+
+  - ticker: "LLY"
+    name: "일라이 릴리"
+    shares: 1.0
+    cost_krw: 1620363
+    buy_date: "2025-12-01"
+    buy_usd: 1099.67
 
   - ticker: "GD"
     name: "제너럴 다이내믹스"
@@ -154,4 +171,13 @@ holdings:
 # shares: 보유 수량
 # cost_krw: 투자 원금 (원화)
 # buy_date: (선택) 매수일 (YYYY-MM-DD)
-holdings_kr: []
+holdings_kr:
+  - ticker: "044450.KS"
+    name: "KSS해운"
+    shares: 1.0
+    cost_krw: 12990
+
+  - ticker: "360750.KS"
+    name: "TIGER 미국 S&P 500"
+    shares: 1.0
+    cost_krw: 24765
