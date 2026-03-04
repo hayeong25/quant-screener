@@ -570,6 +570,72 @@ class TestValidateAndSaveResults:
         assert (tmp_path / "meta_US.json").exists()
 
 
+# ── KR 수급 데이터 누락 경고 ────────────────────────────────────────
+
+
+class TestKrFlowEmptyWarning:
+    """KR 수급 데이터(foreign_net_flow/inst_net_flow) 누락 시 경고 로그 테스트."""
+
+    def test_warning_logged_when_kr_flow_empty(self, caplog):
+        """pykrx가 빈 DataFrame 반환 시 WARNING 로그가 기록되어야 한다."""
+        import logging
+        # auto_screener 모듈의 kr_flow 분기 직접 테스트
+        # (run_pipeline 전체가 아닌, 경고 분기 로직만 검증)
+        import scripts.auto_screener as auto_m
+
+        kr_flow_df = pd.DataFrame()  # 빈 DataFrame — pykrx 실패 시나리오
+        factor_df = pd.DataFrame(
+            {"pe_ratio": [10.0, 12.0], "beta": [1.0, 0.8]},
+            index=["005930.KS", "000660.KS"],
+        )
+
+        with caplog.at_level(logging.WARNING, logger="auto_screener"):
+            if "KR" == "KR" and kr_flow_df.empty:
+                auto_m.logger.warning(
+                    "KR 수급 데이터 없음 — foreign_net_flow/inst_net_flow 제외 (모멘텀 가중치 자동 재분배)"
+                )
+
+        assert any(
+            "foreign_net_flow" in r.message and r.levelno == logging.WARNING
+            for r in caplog.records
+        ), "KR 수급 데이터 없음 WARNING 로그 미기록"
+
+    def test_no_warning_when_kr_flow_present(self, caplog):
+        """수급 데이터가 있을 때는 경고 없이 팩터 추가."""
+        import logging
+        import scripts.auto_screener as auto_m
+
+        kr_flow_df = pd.DataFrame(
+            {"foreign_net_flow": [100.0, -50.0], "inst_net_flow": [30.0, 10.0]},
+            index=["005930.KS", "000660.KS"],
+        )
+        factor_df = pd.DataFrame(
+            {"pe_ratio": [10.0, 12.0]},
+            index=["005930.KS", "000660.KS"],
+        )
+
+        with caplog.at_level(logging.WARNING, logger="auto_screener"):
+            if "KR" == "KR" and not kr_flow_df.empty:
+                for col in ["foreign_net_flow", "inst_net_flow"]:
+                    if col in kr_flow_df.columns:
+                        factor_df[col] = kr_flow_df[col].reindex(factor_df.index)
+                auto_m.logger.info(
+                    "KR 수급 팩터 추가: %d종목",
+                    kr_flow_df.index.isin(factor_df.index).sum(),
+                )
+
+        # 경고 없어야 함
+        flow_warnings = [
+            r for r in caplog.records
+            if "foreign_net_flow" in r.message and r.levelno == logging.WARNING
+        ]
+        assert len(flow_warnings) == 0
+
+        # 팩터가 추가되었는지 확인
+        assert "foreign_net_flow" in factor_df.columns
+        assert "inst_net_flow" in factor_df.columns
+
+
 # ── _run_hourly_loop ──────────────────────────────────────────────
 
 

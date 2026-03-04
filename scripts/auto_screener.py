@@ -1029,6 +1029,8 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             if col in kr_flow_df.columns:
                 factor_df[col] = kr_flow_df[col].reindex(factor_df.index)
         logger.info("KR 수급 팩터 추가: %d종목", kr_flow_df.index.isin(factor_df.index).sum())
+    elif market == "KR":
+        logger.warning("KR 수급 데이터 없음 — foreign_net_flow/inst_net_flow 제외 (모멘텀 가중치 자동 재분배)")
 
     # KR 섹터 보완: yfinance 누락분을 FDR 데이터로 채움
     if market == "KR" and kr_sector_map and "sector" in factor_df.columns:
