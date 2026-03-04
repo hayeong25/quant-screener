@@ -242,80 +242,6 @@ def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
     return result
 
 
-@st.cache_data(ttl=3600)  # 매수가는 변하지 않으므로 1시간 캐시
-def _load_buy_prices(tickers: tuple[str, ...], holdings: list[dict]) -> dict[str, float]:
-    """종목별 USD 평균매수단가를 결정한다.
-
-    우선순위:
-      1. buy_usd (YAML에 직접 입력한 증권사 평균매수가)
-      2. cost_krw / (shares × 매수일_환율) (매수일 환율 역산)
-      3. yfinance 매수일 종가 (폴백)
-
-    Returns:
-        {ticker: USD 평균매수단가} dict.
-    """
-    import yfinance as yf
-    from datetime import datetime, timedelta
-
-    result: dict[str, float] = {}
-
-    # 매수일 환율 일괄 조회
-    _buy_dates = {h.get("buy_date") for h in holdings if h.get("buy_date")}
-    _buy_fx: dict[str, float] = {}
-    for bd in _buy_dates:
-        if not bd:
-            continue
-        try:
-            d = datetime.strptime(bd, "%Y-%m-%d")
-            s = (d - timedelta(days=5)).strftime("%Y-%m-%d")
-            e = (d + timedelta(days=5)).strftime("%Y-%m-%d")
-            fxh = yf.download("KRW=X", start=s, end=e, progress=False, timeout=10)["Close"]
-            if len(fxh) > 0:
-                # 매수일 이전 가장 가까운 환율
-                for i in range(len(fxh) - 1, -1, -1):
-                    if fxh.index[i].strftime("%Y-%m-%d") <= bd:
-                        _buy_fx[bd] = float(fxh.values.flat[i])
-                        break
-                if bd not in _buy_fx:
-                    _buy_fx[bd] = float(fxh.values.flat[0])
-        except Exception as e:
-            logger.debug("매수일(%s) 환율 조회 실패 (손익 계산에 영향): %s", bd, e)
-
-    for h in holdings:
-        tk = h.get("ticker", "")
-        if not tk:
-            continue
-
-        # 1순위: buy_usd (증권사 평균매수가 직접 입력)
-        buy_usd = h.get("buy_usd")
-        if buy_usd is not None:
-            result[tk] = float(buy_usd)
-            continue
-
-        # 2순위: cost_krw / (shares × 매수일 환율) — 역산
-        buy_date = h.get("buy_date")
-        shares = h.get("shares", 0)
-        cost = h.get("cost_krw", 0)
-        if buy_date and buy_date in _buy_fx and shares > 0 and cost > 0:
-            result[tk] = cost / (shares * _buy_fx[buy_date])
-            continue
-
-        # 3순위: yfinance 매수일 종가 (폴백)
-        if buy_date:
-            try:
-                bd = datetime.strptime(buy_date, "%Y-%m-%d")
-                ed = bd + timedelta(days=7)
-                hist = yf.download(
-                    tk, start=buy_date, end=ed.strftime("%Y-%m-%d"),
-                    progress=False, timeout=10,
-                )["Close"]
-                if len(hist) > 0:
-                    result[tk] = float(hist.values.flat[0])
-            except Exception as e:
-                logger.debug("매수일 종가 조회 실패 (%s, %s): %s", tk, buy_date, e)
-    return result
-
-
 @st.cache_data(ttl=60)  # 1분마다 가격 갱신
 def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd.DataFrame, float, dict]:
     """종목들의 최근 3개월 가격과 환율, 최신 시세를 가져온다.
@@ -1255,7 +1181,6 @@ if my_holdings:
                         "사유": "가격 데이터 부족",
                     })
                     continue
-                _cur_price = hold_latest.get(_tk, float(_sell_ts.iloc[-1]))
                 # 매수가: cost_krw / (shares × 환율) → 원화 수익률 기준 통일
                 # compute_sell_signals 내부 pnl_pct = (현재USD / cost_per_unit - 1)
                 # 이 값이 원화 수익률과 동일하도록 cost_per_unit 설정
@@ -1360,7 +1285,11 @@ if _bt_files:
             reverse=True,
         )
     if _cum_files:
-        _cum_df = pd.read_csv(_cum_files[0], index_col=0, parse_dates=True, encoding="utf-8-sig")
+        try:
+            _cum_df = pd.read_csv(_cum_files[0], index_col=0, parse_dates=True, encoding="utf-8-sig")
+        except (pd.errors.ParserError, pd.errors.EmptyDataError, OSError) as _cum_e:
+            logger.warning("누적 수익률 CSV 로드 실패: %s", _cum_e)
+            _cum_df = pd.DataFrame()
         if not _cum_df.empty:
             _bench_name = "KOSPI" if _market_code == "KR" else "SPY"
             # 컬럼명을 한글로 변환하여 범례 가독성 향상
