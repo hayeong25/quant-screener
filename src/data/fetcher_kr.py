@@ -56,11 +56,9 @@ def fetch_korean_universe(
     krx_desc_df: pd.DataFrame = pd.DataFrame()
     try:
         krx_desc_df = _fetch_listing_with_retry(fdr, "KRX-DESC")
-        for _, row in krx_desc_df.iterrows():
-            code = row.get("Code", "")
-            sector = row.get("Sector", "")
-            if code and sector:
-                krx_sector[code] = str(sector)
+        if "Code" in krx_desc_df.columns and "Sector" in krx_desc_df.columns:
+            _valid = krx_desc_df[krx_desc_df["Code"].astype(bool) & krx_desc_df["Sector"].astype(bool)]
+            krx_sector = dict(zip(_valid["Code"].astype(str), _valid["Sector"].astype(str)))
         logger.info("  KRX 섹터 매핑: %d종목", len(krx_sector))
     except Exception as e:
         logger.warning("KRX-DESC 섹터 수집 실패 (무시): %s", e)
@@ -71,13 +69,14 @@ def fetch_korean_universe(
         kospi = _fetch_listing_with_retry(fdr, "KOSPI")
         if not kospi.empty and "Marcap" in kospi.columns:
             kospi = kospi[kospi["Marcap"] > 0].nlargest(kospi_top_n, "Marcap")
-            for _, row in kospi.iterrows():
-                code = row["Code"]
-                tk = f"{code}.KS"
+            _codes = kospi["Code"].values
+            _names = kospi["Name"].values
+            for _c, _n in zip(_codes, _names):
+                tk = f"{_c}.KS"
                 tickers.append(tk)
-                name_map[tk] = row["Name"]
-                if code in krx_sector:
-                    sector_map[tk] = krx_sector[code]
+                name_map[tk] = _n
+                if _c in krx_sector:
+                    sector_map[tk] = krx_sector[_c]
         _kospi_added = len(tickers) - _pre_kospi
         logger.info("  KOSPI: %d종목 추가", _kospi_added)
     except Exception as e:
@@ -89,13 +88,14 @@ def fetch_korean_universe(
         kosdaq = _fetch_listing_with_retry(fdr, "KOSDAQ")
         if not kosdaq.empty and "Marcap" in kosdaq.columns:
             kosdaq = kosdaq[kosdaq["Marcap"] > 0].nlargest(kosdaq_top_n, "Marcap")
-            for _, row in kosdaq.iterrows():
-                code = row["Code"]
-                tk = f"{code}.KQ"
+            _codes = kosdaq["Code"].values
+            _names = kosdaq["Name"].values
+            for _c, _n in zip(_codes, _names):
+                tk = f"{_c}.KQ"
                 tickers.append(tk)
-                name_map[tk] = row["Name"]
-                if code in krx_sector:
-                    sector_map[tk] = krx_sector[code]
+                name_map[tk] = _n
+                if _c in krx_sector:
+                    sector_map[tk] = krx_sector[_c]
         _kosdaq_added = len(tickers) - _pre_kosdaq
         logger.info("  KOSDAQ: %d종목 추가", _kosdaq_added)
     except Exception as e:
