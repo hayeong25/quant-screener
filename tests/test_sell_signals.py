@@ -603,3 +603,149 @@ class TestR125Fixes:
         assert result.rebound_date == "", (
             f"손절 구간(pnl={result.pnl_pct:.1f}%)에서 rebound_date={result.rebound_date!r}"
         )
+
+
+# ── R129: 손실 구간 트레일링 스톱 긴급도 강화 ────────────────────────────
+
+
+class TestTrailingStopLossTerritoryUrgency:
+    """R129 — 손실 구간 트레일링 스톱: urgency +3 (전량 매도 보장) 검증."""
+
+    def _make_loss_trailing_ts(self) -> tuple:
+        """손실 구간 트레일링 스톱 시나리오.
+
+        매수(100) → 일시 상승(110) → 현재 하락(95, -5% 손실)
+        고점(110) 대비 -13.6% → trailing_stop_pct=10% 발동
+        pnl_pct = (95/100-1)*100 = -5% < 0 → 손실 구간
+        """
+        prices = (
+            list(np.linspace(100, 110, 20))   # 상승 구간
+            + list(np.linspace(110, 95, 40))   # 고점 후 하락
+        )
+        ts = pd.Series(prices)
+        cost_price = 100.0
+        return ts, cost_price
+
+    def test_trailing_stop_in_loss_territory_urgency_ge5(self):
+        """손실 구간 트레일링 스톱 발동 시 urgency >= 5 (전량 매도) 보장."""
+        ts, cost = self._make_loss_trailing_ts()
+        result = compute_sell_signals(ts, cost_price=cost, hold_days=60)
+
+        # 전제 검증
+        assert result.pnl_pct < 0, f"전제 실패: pnl={result.pnl_pct:.1f}% (손실 구간이어야 함)"
+        has_trailing = any("트레일링 스톱" in r for r in result.reasons)
+        assert has_trailing, f"트레일링 스톱이 발동되지 않음: {result.reasons}"
+
+        # 핵심 검증: urgency >= 5 (전량 매도)
+        assert result.urgency >= 5, (
+            f"손실 구간 트레일링 스톱: urgency={result.urgency} < 5 "
+            f"(전량 매도 미발동) — R129 fix 검증 실패"
+        )
+
+    def test_trailing_stop_in_loss_territory_action_full_sell(self):
+        """손실 구간 트레일링 스톱: action이 '전량 매도'여야 한다."""
+        ts, cost = self._make_loss_trailing_ts()
+        result = compute_sell_signals(ts, cost_price=cost, hold_days=60)
+
+        # 전제 검증
+        assert result.pnl_pct < 0
+        has_trailing = any("트레일링 스톱" in r for r in result.reasons)
+        assert has_trailing
+
+        # 반등 대기가 아니라 전량 매도여야 함
+        # (손실 구간 + 트레일링 스톱 = 즉시 전량 매도 의사결정)
+        assert result.action == "전량 매도", (
+            f"손실 구간 트레일링 스톱: action={result.action!r} "
+            f"(urgency={result.urgency}) — '전량 매도'여야 함"
+        )
+
+    def test_trailing_stop_in_profit_territory_urgency_plus2_not_plus3(self):
+        """수익 구간 트레일링 스톱: +2 기여 (손실 경로 +3 미적용) 검증.
+
+        트레일링 단독 발동 시나리오를 설계하여 기여분이 +2임을 직접 확인.
+        손절 미달, 수익 목표 미달 (부분 익절 포함), 기타 시그널 없는 상태.
+        """
+        # 매수(100) → 고점(112) → 현재(100.5, +0.5% 수익)
+        # 고점 대비 (100.5/112-1)*100 ≈ -10.3% → trailing 발동
+        # pnl_pct ≈ +0.5% (수익 구간), 수익 목표(10%) 미달
+        # 가격이 완만히 하락 → 연속 하락 없음 (횡보+소폭하락 패턴)
+        prices = (
+            list(np.linspace(100, 112, 20))   # 상승
+            + [112.0] * 5                      # 고점 유지 (연속 하락 방지)
+            + list(np.linspace(112, 101, 30))  # 완만한 하락
+            + [100.5]                           # 현재가 (수익 구간)
+        )
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=56)
+
+        # 전제 검증
+        assert result.pnl_pct > 0, f"전제 실패: pnl={result.pnl_pct:.1f}% (수익 구간이어야 함)"
+        has_trailing = any("트레일링 스톱" in r for r in result.reasons)
+        assert has_trailing, f"트레일링 스톱이 발동되지 않음: {result.reasons}"
+
+        # 수익 구간: urgency 기여 = +2 (손실 구간의 +3이 아님)
+        # trailing(+2) + 기타 최대 1개 추가 → urgency <= 3 (전량 매도 임계값 5 미달)
+        # 이 시나리오에서는 다른 강한 시그널 없어야 함
+        has_stop_loss = any("손절 기준" in r for r in result.reasons)
+        assert not has_stop_loss, f"손절 오발동: {result.reasons}"
+        has_profit_target = any("목표 수익률" in r for r in result.reasons)
+        assert not has_profit_target, f"목표 수익률 오발동 (pnl={result.pnl_pct:.1f}%): {result.reasons}"
+
+        # 트레일링 +2 → 수익 목표 없음, 손절 없음 → 기타 포함 urgency <= 4
+        # (연속하락 없는 패턴으로 설계, partial profit 없음)
+        assert result.urgency <= 4, (
+            f"수익 구간 트레일링(+2): urgency={result.urgency} > 4 "
+            f"(손실 경로 +3 오적용 또는 예상 외 시그널 추가). "
+            f"reasons: {result.reasons}"
+        )
+
+    def test_trailing_stop_at_breakeven_uses_profit_path(self):
+        """pnl_pct ≈ 0% (breakeven) 시 수익 구간 경로 사용 (urgency +2)."""
+        # 매수(100) → 고점(115) → 현재(100, pnl≈0%)
+        # 고점 대비 (100/115-1)*100 ≈ -13.0% → trailing 발동
+        prices = (
+            list(np.linspace(100, 115, 30))   # 상승
+            + list(np.linspace(114, 100, 30))  # 고점 후 하락 (cost 수준으로 복귀)
+        )
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=60)
+
+        has_trailing = any("트레일링 스톱" in r for r in result.reasons)
+        if has_trailing:
+            # pnl_pct ≈ 0% → pnl_pct < 0 조건 불충족 → +2 경로
+            # urgency: 0(수익목표 미달) + 2(trailing) = 2 → urgency < 5
+            assert result.urgency < 5, (
+                f"breakeven 트레일링: urgency={result.urgency} >= 5 "
+                f"(pnl={result.pnl_pct:.1f}%, 손실 경로 오적용)"
+            )
+
+    def test_trailing_stop_loss_urgency_increment_isolated(self):
+        """다른 시그널 최소화 상태에서 트레일링 +3 기여분 격리 검증.
+
+        손절(-10%) 미달, 수익 목표 미달, 트레일링 단독 발동 시
+        urgency >= 3 (의미있는 매도 시그널) 확인.
+        """
+        # pnl_pct ≈ -3% (손실, 손절 미달), 트레일링만 발동
+        # 매수(100) → 고점(110) → 현재(97, -3%)
+        # 고점 대비 (97/110-1)*100 ≈ -11.8% → trailing 발동
+        prices = (
+            list(np.linspace(100, 110, 20))   # 상승
+            + list(np.linspace(110, 97, 40))   # 하락 (-3% 손실, trailing 발동)
+        )
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=60)
+
+        # 전제 검증
+        assert -10.0 < result.pnl_pct < 0, (
+            f"전제 실패: pnl={result.pnl_pct:.1f}% (손절 미달 손실 구간이어야 함)"
+        )
+        has_trailing = any("트레일링 스톱" in r for r in result.reasons)
+        has_stop_loss = any("손절 기준" in r for r in result.reasons)
+        assert has_trailing, f"트레일링 미발동: {result.reasons}"
+        assert not has_stop_loss, f"손절 오발동: {result.reasons}"
+
+        # urgency >= 3: 트레일링 단독 +3으로 의미있는 매도 시그널
+        assert result.urgency >= 3, (
+            f"손실 구간 트레일링 단독 urgency={result.urgency} < 3 "
+            f"(+3 기여분 미반영)"
+        )

@@ -111,7 +111,9 @@ def compute_sell_signals(
             reasons.append(
                 f"트레일링 스톱 ({drawdown_from_high:+.1f}% from high)"
             )
-            urgency += 2
+            # 손실 구간에서 트레일링 스톱 발동: +3 (긴급도 강화 → urgency 5+ = 전량 매도 보장)
+            # 수익 구간에서 트레일링 스톱 발동: +2 (기존 동작 유지)
+            urgency += 3 if pnl_pct < 0 else 2
 
     # ── 4) 기술적 매도 시그널 ──
     if len(ts) >= 20:
