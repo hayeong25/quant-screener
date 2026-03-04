@@ -225,8 +225,9 @@ def compute_sell_signals(
     elif len(ts) >= 50:
         _ma50_raw = ts.rolling(50).mean().iloc[-1]
         _ma50_v = float(_ma50_raw) if pd.notna(_ma50_raw) else None
-        # MA200 데이터 부족 → MA50 유효한 경우에만 양호 가정 (NaN이면 판단 보류)
-        _above_ma200 = _ma50_v is not None
+        # MA200 데이터 부족 → MA50 대리 사용 (현재가 > MA50 여부로 추세 건재 판단)
+        # MA50을 계산할 수 있어도 현재가가 그 아래이면 추세 미확인으로 처리
+        _above_ma200 = (_ma50_v is not None and current > _ma50_v)
 
     # RSI 30 미만 = 과매도 → 반등 임박
     _rsi_val = rsi if len(ts) >= 20 else 50  # rsi는 기술적 시그널 블록에서 계산됨

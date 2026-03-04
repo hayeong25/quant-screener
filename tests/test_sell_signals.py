@@ -460,3 +460,52 @@ class TestInfCurrentPrice:
         # 정상 가격: 데이터 부족 아님
         assert result.reasons != ["데이터 부족"]
         assert result.pnl_pct == pytest.approx(15.0, abs=0.5)
+
+
+# ── R124: _above_ma200 (MA50 대리) 버그 수정 검증 ─────────────────
+
+
+class TestAboveMa200ProxyFix:
+    """50~199일 데이터에서 _above_ma200 = current > MA50 검증 (R124 수정)."""
+
+    def test_below_ma50_does_not_trigger_rebound(self):
+        """현재가 < MA50인 경우 rebound_likely=False → 긴급도 완화 없음."""
+        # 70일 하락 추세: current가 MA50보다 낮음
+        prices = [100.0 * (0.997 ** i) for i in range(70)]
+        ts = pd.Series(prices, index=pd.date_range("2024-01-01", periods=70, freq="B"))
+        current = float(ts.iloc[-1])
+        ma50 = float(ts.rolling(50).mean().iloc[-1])
+        assert current < ma50, f"테스트 전제 실패: current({current:.2f}) >= MA50({ma50:.2f})"
+
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=70)
+        # 하락 구조이므로 '보유 (반등 대기)' 가 되어서는 안 됨
+        assert result.action != "보유 (반등 대기)", (
+            f"current<MA50인데도 반등 대기로 완화됨: {result.action}, urgency={result.urgency}"
+        )
+
+    def test_above_ma50_allows_rebound(self):
+        """현재가 > MA50인 경우 기술적 구조 건재로 반등 대기 가능."""
+        # 60일 상승 후 소폭 조정: current > MA50
+        prices = [90.0 + i * 0.2 for i in range(60)]  # 꾸준히 상승
+        prices[-1] = 98.0  # 소폭 하락이지만 MA50 (~81) 보다 훨씬 위
+        ts = pd.Series(prices, index=pd.date_range("2024-01-01", periods=60, freq="B"))
+        current = float(ts.iloc[-1])
+        ma50 = float(ts.rolling(50).mean().iloc[-1])
+        assert current > ma50, f"테스트 전제 실패: current({current:.2f}) <= MA50({ma50:.2f})"
+
+        # cost=100(5일 전 최고가 근처), pnl 소폭 손실 → rebound 가능성 열려있음
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=60)
+        # 긴급도가 0~4여야 함 (완전한 매도 아님)
+        assert result.urgency <= 4, f"MA50 위인데 urgency={result.urgency} (과도한 매도)"
+
+    def test_ma50_nan_sets_above_ma200_false(self):
+        """MA50 계산 불가(NaN)일 때 _above_ma200=False → 보수적 판단."""
+        # 50일치이지만 전반부 NaN
+        prices = [float("nan")] * 30 + list(np.linspace(95, 88, 20))
+        ts = pd.Series(prices, index=pd.date_range("2024-01-01", periods=50, freq="B"))
+        # MA50은 NaN (앞에 NaN이 있어 rolling(50).mean() = NaN)
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=50)
+        # NaN MA50이면 rebound_likely=False → urgency 완화 없음
+        assert result.action != "보유 (반등 대기)", (
+            f"MA50 NaN인데 반등 대기 반환: {result.action}"
+        )
