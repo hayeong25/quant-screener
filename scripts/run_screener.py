@@ -550,7 +550,8 @@ def calculate_factors(
         factor_df.loc[_long_enough, "rsi_14"] = _rsi_df.iloc[-1]
 
         # 52주 최고가 근접도 (전 컬럼 동시 계산)
-        _high_52w = _cp_long.rolling(window=252, min_periods=252).max()
+        # ffill: 공휴일/데이터 공백 날짜의 NaN을 직전 가격으로 채워 rolling이 깨지지 않게 방어
+        _high_52w = _cp_long.ffill().rolling(window=252, min_periods=200).max()
         _prox = _cp_long / _high_52w.replace(0, np.nan)
         factor_df.loc[_long_enough, "high_52w_proximity"] = _prox.iloc[-1]
 
