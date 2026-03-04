@@ -176,7 +176,6 @@ def fetch_kr_investor_flow(tickers: list[str], days: int = 20) -> pd.DataFrame:
             logger.warning("수급 데이터 수집 실패 (%s): %s", tk, e)
         # pykrx rate limit 방어: 50건마다 1초 대기
         if (i + 1) % 50 == 0:
-            import time
             time.sleep(1.0)
 
     if not records:
