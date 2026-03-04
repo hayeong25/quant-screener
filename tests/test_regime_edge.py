@@ -748,25 +748,8 @@ class TestFetchVixIntegration:
 class TestMDDSignal:
     """MDD 시그널 및 경계 조건 테스트."""
 
-    def test_severe_drawdown_triggers_bear(self):
-        """고점 대비 -25% 하락 시 하락장 감지."""
-        prices = np.concatenate([
-            np.linspace(100, 200, 200),
-            np.linspace(199, 150, 60),  # -25% from peak
-        ])
-        ts = pd.Series(prices, index=pd.bdate_range("2024-01-01", periods=260))
-        result = detect_regime(ts)
-        assert result.regime == "bear" or "낙폭" in str(result.signals)
-
-    def test_mild_drawdown_no_mdd_penalty(self):
-        """고점 대비 -5% 소폭 하락은 MDD 페널티가 없어야 한다."""
-        prices = np.concatenate([
-            np.linspace(100, 200, 250),
-            np.linspace(199, 190, 10),  # -5% from peak
-        ])
-        ts = pd.Series(prices, index=pd.bdate_range("2024-01-01", periods=260))
-        result = detect_regime(ts)
-        assert result.regime == "bull"
+    # test_severe_drawdown_triggers_bear, test_mild_drawdown_no_mdd_penalty
+    # → test_regime.py::TestRegimeMDDSignal에 동일 테스트 존재, 중복 제거 (R148)
 
     def test_drawdown_exactly_10pct_no_severe_penalty(self):
         """고점 대비 정확히 -10% → 조정 페널티(-1) 적용, 약세장(-3) 아님."""

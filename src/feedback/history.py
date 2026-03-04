@@ -247,4 +247,4 @@ def _trim_old_history(history_path: Path, keep_days: int = 180) -> None:
             atomic_csv_write(history_path, df)
             logger.info("추천 이력 정리: %d → %d건 (%d일 이전 삭제)", before, len(df), keep_days)
     except Exception as e:
-        logger.debug("추천 이력 정리 오류 (무시): %s", e)
+        logger.warning("추천 이력 정리 오류: %s", e)

@@ -59,7 +59,7 @@ class DartFetcher:
             with urllib.request.urlopen(url, timeout=30) as resp:
                 data = resp.read()
         except Exception as e:
-            logger.error("DART corpCode 다운로드 실패: %s", type(e).__name__)
+            logger.error("DART corpCode 다운로드 실패: %s — %s", type(e).__name__, e)
             return {}
 
         mapping: dict[str, str] = {}

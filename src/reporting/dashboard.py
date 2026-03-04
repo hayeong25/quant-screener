@@ -1179,8 +1179,8 @@ if my_holdings:
                     if _sell_cfg is None:
                         _sell_cfg = {}
                     _sell_cfg["stop_loss_pct"] = _rs2["stop_loss_pct"]
-            except Exception:
-                pass
+            except Exception as _meta_err:
+                logger.warning("레짐 meta 파싱 오류 — 기본 손절 기준 적용: %s", _meta_err)
         # 매도 시그널용 FX: 이미 로드된 hold_fx 사용
         _sell_fx = hold_fx
         _sell_rows = []
@@ -1258,7 +1258,7 @@ if my_holdings:
         else:
             st.info("매도 시그널 없음")
     except Exception as _sell_module_err:
-        logger.debug("매도 시그널 모듈 오류: %s", _sell_module_err)
+        logger.warning("매도 시그널 모듈 오류: %s", _sell_module_err)
         st.info("매도 시그널 모듈 로드 실패")
 
 # ── 백테스트 결과 ──

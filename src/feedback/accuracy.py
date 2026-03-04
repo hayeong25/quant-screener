@@ -253,4 +253,4 @@ def _trim_old_accuracy(accuracy_path: Path, keep_days: int = 360) -> None:
             atomic_csv_write(accuracy_path, df)
             logger.info("적중률 데이터 정리: %d → %d건 (%d일 이전 삭제)", before, len(df), keep_days)
     except Exception as e:
-        logger.debug("적중률 데이터 정리 오류 (무시): %s", e)
+        logger.warning("적중률 데이터 정리 오류: %s", e)

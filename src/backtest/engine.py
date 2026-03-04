@@ -399,7 +399,7 @@ def run_walkforward_backtest(
         try:
             factors = factor_calculator(fundamentals, hist_prices, hist_bench)
         except Exception as e:
-            logger.warning("팩터 계산 실패 (%s): %s", reb_date, e)
+            logger.warning("팩터 계산 실패 (%s): %s", reb_date, e, exc_info=True)
             continue
 
         # 스코어링
@@ -418,7 +418,7 @@ def run_walkforward_backtest(
         try:
             scored = scorer.score(scoring_input)
         except Exception as e:
-            logger.warning("스코어링 실패 (%s): %s", reb_date, e)
+            logger.warning("스코어링 실패 (%s): %s", reb_date, e, exc_info=True)
             continue
 
         # MultiIndex signal 추가
