@@ -55,11 +55,12 @@ class TestPerformanceMetrics:
         assert not pd.isna(sortino)
 
     def test_sortino_all_positive_returns(self):
-        """모든 수익이 양수면 Sortino는 0이어야 한다 (하방 편차 ≈ 0)."""
+        """모든 수익이 양수(무위험이자율 4% 기준 일일환산 초과)이면 하방 편차=0 → Sortino=0.0."""
         returns = pd.Series([0.01, 0.02, 0.015, 0.025, 0.01])
         sortino = PerformanceMetrics.sortino_ratio(returns)
-        # 모든 수익이 일일 무위험이자율보다 높으면 하방 편차 ≈ 0 → Sortino 0
-        assert isinstance(sortino, float)
+        # 모든 수익이 일일 rf(0.04/252 ≈ 0.000159)보다 높으므로
+        # downside_diff.clip(upper=0) → 전부 0 → downside_dev = 0 → return 0.0
+        assert sortino == 0.0
 
 
 class TestBacktestEngine:

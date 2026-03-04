@@ -413,3 +413,47 @@ class TestReboundAboveMA200NaNGuard:
         assert has_rebound_short == has_rebound_nan, (
             f"NaN padding이 반등 판정에 영향: short={r_short.reasons}, nan={r_nan.reasons}"
         )
+
+
+class TestInfCurrentPrice:
+    """R120 fix: 현재가가 inf일 때 pd.isna()가 감지하지 못하는 버그 방어 테스트.
+
+    pd.isna(float('inf')) == False 이므로 inf 가격이 pnl_pct=inf 를 유발.
+    수정: `not (float('-inf') < current < float('inf'))` 범위 체크로 방어.
+    """
+
+    def test_inf_current_price_returns_data_insufficient(self):
+        """현재가가 +inf인 시리즈는 '데이터 부족'으로 안전 반환해야 한다."""
+        # 마지막 가격만 inf로 설정
+        prices = list(np.linspace(100, 110, 59)) + [float("inf")]
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        assert result.action == "보유"
+        assert result.reasons == ["데이터 부족"]
+
+    def test_neg_inf_current_price_returns_data_insufficient(self):
+        """현재가가 -inf인 시리즈는 '데이터 부족'으로 안전 반환해야 한다."""
+        prices = list(np.linspace(100, 110, 59)) + [float("-inf")]
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        assert result.action == "보유"
+        assert result.reasons == ["데이터 부족"]
+
+    def test_inf_pnl_pct_not_generated(self):
+        """inf 현재가로 인해 pnl_pct=inf 가 생성되어서는 안 된다 (R120 fix)."""
+        prices = list(np.linspace(100, 110, 59)) + [float("inf")]
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=100.0)
+        # pnl_pct가 inf인 경우 reasons에 '+inf%' 문자열이 포함됨
+        for reason in result.reasons:
+            assert "inf" not in reason.lower(), (
+                f"inf가 포함된 사유 문자열 생성: '{reason}'"
+            )
+
+    def test_normal_price_not_affected_by_fix(self):
+        """정상 가격(유한값)은 inf 가드에 의해 영향받지 않아야 한다."""
+        ts = pd.Series(np.linspace(100, 115, 60))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        # 정상 가격: 데이터 부족 아님
+        assert result.reasons != ["데이터 부족"]
+        assert result.pnl_pct == pytest.approx(15.0, abs=0.5)

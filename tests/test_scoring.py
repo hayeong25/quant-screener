@@ -477,11 +477,10 @@ class TestTimingTargetPrice:
         assert compute_target_price(ts, timing_score=0) is None
 
     def test_neutral_returns_ma20(self):
-        """timing_score=0 → MA20 부근."""
+        """timing_score=0 → MA20 부근 (int 값 반환)."""
         from src.scoring.timing import compute_target_price
         ts = pd.Series(np.linspace(100, 100, 30))
         result = compute_target_price(ts, timing_score=0)
-        assert result is not None
         assert isinstance(result, int)
         assert result == pytest.approx(100, abs=5)
 

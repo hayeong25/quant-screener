@@ -549,3 +549,132 @@ class TestHistoryTrimming:
         with open(weights_path, encoding="utf-8") as f:
             result = json.load(f)
         assert len(result["history"]) <= MAX_HISTORY_ENTRIES
+
+
+class TestR118NaNScoreExclusion:
+    """R118 fix: NaN 팩터 점수가 argpartition에 의해 top N에 오염되지 않는지 검증.
+
+    np.argpartition은 NaN을 최댓값으로 취급하므로 NaN 점수 종목이 항상 top N에 포함됨.
+    수정: valid_mask = ~np.isnan(recon_grp) 로 NaN 제외 후 argpartition 수행.
+    """
+
+    def _make_accuracy_csv_with_nan_scores(self, path: Path, n_rows: int = 200) -> None:
+        """일부 종목의 팩터 점수를 NaN으로 설정한 accuracy CSV 생성."""
+        start_date = (pd.Timestamp.now() - pd.Timedelta(days=60)).strftime("%Y-%m-%d")
+        dates = pd.bdate_range(start_date, periods=15)
+        rows = []
+        for i in range(n_rows):
+            dt = dates[i % len(dates)]
+            # 짝수 인덱스: 정상 점수, 홀수 인덱스: NaN 점수 (R118 오염 시나리오)
+            nan_score = float("nan") if i % 2 == 1 else 75.0
+            rows.append({
+                "rec_date": dt.strftime("%Y%m%d"),
+                "eval_date": (dt + pd.Timedelta(days=7)).strftime("%Y-%m-%d"),
+                "ticker": f"TICK{i % 20}",
+                "source": "top30",
+                "horizon_days": 7,
+                "price_at_rec": 100.0,
+                "price_at_eval": 100.0 + np.random.uniform(-5, 10),
+                "return_pct": np.random.uniform(-5, 10),
+                "benchmark_return_pct": np.random.uniform(-2, 5),
+                "excess_return_pct": np.random.uniform(-3, 8),
+                "was_positive": True,
+                "beat_benchmark": True,
+                "composite_score": nan_score,
+                "timing_score": 1,
+                "recommended_qty": "3주",
+                "score_risk": nan_score,
+                "score_quality": nan_score,
+                "score_value": nan_score,
+                "score_momentum": nan_score,
+                "score_growth": nan_score,
+            })
+        pd.DataFrame(rows).to_csv(path, index=False, encoding="utf-8-sig")
+
+    def test_nan_scores_do_not_crash_optimizer(self, tmp_path):
+        """NaN 팩터 점수가 있어도 최적화가 크래시 없이 완료되어야 한다."""
+        output_dir = tmp_path / "output"
+        feedback_dir = output_dir / "feedback"
+        feedback_dir.mkdir(parents=True)
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        _make_factors_yaml(config_dir)
+
+        self._make_accuracy_csv_with_nan_scores(
+            feedback_dir / "accuracy_report_US.csv", n_rows=200
+        )
+
+        # NaN 점수가 있어도 크래시 없이 실행되어야 함
+        maybe_optimize_weights(output_dir, str(config_dir), market="US")
+
+    def test_nan_scores_result_in_valid_weights(self, tmp_path):
+        """NaN 점수 종목을 제외하고도 유효한 가중치가 생성되어야 한다."""
+        output_dir = tmp_path / "output"
+        feedback_dir = output_dir / "feedback"
+        feedback_dir.mkdir(parents=True)
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        _make_factors_yaml(config_dir)
+
+        self._make_accuracy_csv_with_nan_scores(
+            feedback_dir / "accuracy_report_US.csv", n_rows=200
+        )
+
+        maybe_optimize_weights(output_dir, str(config_dir), market="US")
+
+        weights_path = feedback_dir / "weight_adjustments_US.json"
+        if weights_path.exists():
+            with open(weights_path, encoding="utf-8") as f:
+                data = json.load(f)
+            # 가중치가 생성된 경우 합이 1.0이어야 함
+            cw = data.get("current_weights", {}).get("category_weights")
+            if cw:
+                assert sum(cw.values()) == pytest.approx(1.0, abs=1e-6)
+                for v in cw.values():
+                    assert not np.isnan(v), "NaN 가중치가 생성되어서는 안 됨"
+
+    def test_all_nan_scores_handled_gracefully(self, tmp_path):
+        """모든 팩터 점수가 NaN인 날짜 그룹이 있어도 크래시 없이 건너뛰어야 한다."""
+        output_dir = tmp_path / "output"
+        feedback_dir = output_dir / "feedback"
+        feedback_dir.mkdir(parents=True)
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        _make_factors_yaml(config_dir)
+
+        # 처음 절반: 모두 NaN, 나머지 절반: 정상
+        start_date = (pd.Timestamp.now() - pd.Timedelta(days=60)).strftime("%Y-%m-%d")
+        dates = pd.bdate_range(start_date, periods=15)
+        rows = []
+        for i in range(200):
+            dt = dates[i % len(dates)]
+            all_nan = i < 100
+            s = float("nan") if all_nan else 75.0
+            rows.append({
+                "rec_date": dt.strftime("%Y%m%d"),
+                "eval_date": (dt + pd.Timedelta(days=7)).strftime("%Y-%m-%d"),
+                "ticker": f"TICK{i % 20}",
+                "source": "top30",
+                "horizon_days": 7,
+                "price_at_rec": 100.0,
+                "price_at_eval": 105.0,
+                "return_pct": 5.0,
+                "benchmark_return_pct": 3.0,
+                "excess_return_pct": 2.0,
+                "was_positive": True,
+                "beat_benchmark": True,
+                "composite_score": s,
+                "timing_score": 1,
+                "recommended_qty": "3주",
+                "score_risk": s,
+                "score_quality": s,
+                "score_value": s,
+                "score_momentum": s,
+                "score_growth": s,
+            })
+        pd.DataFrame(rows).to_csv(
+            feedback_dir / "accuracy_report_US.csv", index=False, encoding="utf-8-sig"
+        )
+
+        # 크래시 없이 완료
+        maybe_optimize_weights(output_dir, str(config_dir), market="US")

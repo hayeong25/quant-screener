@@ -587,12 +587,13 @@ class TestAccuracyColumnGuard:
         # 필수 컬럼이 누락된 DataFrame 시뮬레이션
         df = pd.DataFrame({"some_col": [1, 2, 3]})
         required = {"source", "horizon_days", "was_positive", "return_pct"}
-        # 대시보드 로직: 필수 컬럼 존재 확인 후 필터링
-        if not df.empty and required.issubset(df.columns):
-            _ = df[df["source"] == "top30"]
-            assert False, "should not reach here"
-        # 필수 컬럼이 없으므로 필터링 스킵 — 크래시 없음
-        assert True
+        # 대시보드 로직: 필수 컬럼 존재 확인 후 필터링 — 부분 집합이 아니면 건너뜀
+        assert not required.issubset(df.columns), (
+            "필수 컬럼이 없어야 필터링을 건너뜀 — 있으면 KeyError 발생"
+        )
+        # 안전 경로: issubset 가드가 작동함을 검증
+        top30 = df[df["source"] == "top30"] if required.issubset(df.columns) else pd.DataFrame()
+        assert top30.empty
 
     def test_all_required_columns_present(self):
         """필수 컬럼이 모두 있으면 정상 필터링."""
