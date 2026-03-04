@@ -74,6 +74,26 @@ def _load_benchmarks() -> tuple[dict[str, dict], dict[str, dict], dict]:
 
 
 INDUSTRY_BENCH, SECTOR_BENCH, MARKET_BENCH = _load_benchmarks()
+_BENCHMARKS_LOAD_MTIME: float = _DYNAMIC_PATH.stat().st_mtime if _DYNAMIC_PATH.exists() else 0.0
+
+
+def _refresh_benchmarks_if_stale() -> None:
+    """동적 벤치마크 파일이 갱신된 경우 모듈 전역 벤치마크를 재로드한다.
+
+    스케줄러 모드에서 파이프라인이 benchmarks_dynamic.json을 갱신한 후
+    동일 프로세스 내 다음 실행 시 최신 벤치마크를 반영하기 위해 호출된다.
+    """
+    global INDUSTRY_BENCH, SECTOR_BENCH, MARKET_BENCH, _BENCHMARKS_LOAD_MTIME
+    if not _DYNAMIC_PATH.exists():
+        return
+    try:
+        current_mtime = _DYNAMIC_PATH.stat().st_mtime
+        if current_mtime > _BENCHMARKS_LOAD_MTIME:
+            INDUSTRY_BENCH, SECTOR_BENCH, MARKET_BENCH = _load_benchmarks()
+            _BENCHMARKS_LOAD_MTIME = current_mtime
+            logger.debug("동적 벤치마크 재로드 완료 (파일 갱신 감지)")
+    except OSError:
+        pass
 
 
 # ── 상승 가능성 라벨 ─────────────────────────────────────────────────
@@ -128,6 +148,8 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
     Returns:
         int: 통합 점수 (높을수록 매수 적극, 낮을수록 손절)
     """
+    # 스케줄러 모드에서 파이프라인이 동적 벤치마크를 갱신한 경우 재로드
+    _refresh_benchmarks_if_stale()
     score = 0
 
     # ── 1) 섹터 상대 펀더멘탈 ──
@@ -256,7 +278,7 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
         elif from_high < -15:
             score -= 1
 
-    # ── 3) 수익률 보정 (sell_signals 손절 기준 -5%와 일관성 유지) ──
+    # ── 3) 수익률 보정 (추가 매수 억제 기준: -5% 이하 손실) ──
     if pnl_pct <= -25:
         score -= 3
     elif pnl_pct <= -15:

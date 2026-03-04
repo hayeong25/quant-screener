@@ -123,19 +123,19 @@ class TestTrailingStop90DayCap:
 
         # Day 0-49: rise to 200 (peak outside 90-day window)
         # Day 50-189: settle at 150
-        # Day 190-199: drop to 140
+        # Day 190-199: drop to 130 (>10% from 90-day high of 150)
         prices = (
             list(np.linspace(100, 200, 50))    # peak at 200
             + [150.0] * 140                     # 90-day window starts here
-            + list(np.linspace(149, 140, 10))   # mild drop to 140
+            + list(np.linspace(149, 130, 10))   # drop to 130 (-13.3% from 150)
         )
         ts = pd.Series(prices)
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=0)
-        # 90-day window: max=150, current=140 → -6.7% > -5% threshold
+        # 90-day window: max=150, current=130 → -13.3% > -10% threshold
         # So trailing stop IS triggered
         has_trailing = any("트레일링 스톱" in r for r in result.reasons)
         assert has_trailing, (
-            f"Within 90-day window, high=150, current=140, drawdown=-6.7% "
+            f"Within 90-day window, high=150, current=130, drawdown=-13.3% "
             f"should trigger trailing stop (reasons: {result.reasons})"
         )
 

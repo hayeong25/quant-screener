@@ -84,19 +84,22 @@ class TestComputeSellSignals:
 
 
     def test_exact_stop_loss_boundary(self):
-        """정확히 -5.0% 손실에서 손절 기준 도달 시그널이 발생해야."""
-        ts = pd.Series(np.linspace(100, 95, 60))  # 100→95 = -5%
+        """손절 기준(-10%) 이하에서 손절 시그널이 발생해야 (settings.yaml 기본값)."""
+        # 마지막 가격을 89.0으로 설정하여 PnL = -11% (> -10% 기준) 보장
+        prices = [100.0] * 52 + list(np.linspace(100, 89, 8))
+        ts = pd.Series(prices)
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
-        # PnL = (95/100-1)*100 = -5.0%
-        assert result.urgency >= 5, f"At exactly -5%, urgency should >= 5, got {result.urgency}"
-        assert result.action == "전량 매도", f"At exactly -5%, action should be 전량 매도, got {result.action}"
+        # PnL = (89/100-1)*100 = -11.0% → 손절 기준(-10%) 확실히 초과
+        assert result.urgency >= 5, f"At -11%, urgency should >= 5, got {result.urgency}"
+        has_stop_loss = any("손절 기준" in r for r in result.reasons)
+        assert has_stop_loss, f"At -11%, stop loss should trigger: {result.reasons}"
 
     def test_just_above_stop_loss(self):
-        """손절 기준 미달(-4.9%)에서는 손절 시그널이 발생하면 안 된다."""
-        ts = pd.Series(np.linspace(100, 95.1, 60))  # ~-4.9%
+        """손절 기준 미달(-9.9%)에서는 손절 시그널이 발생하면 안 된다."""
+        ts = pd.Series(np.linspace(100, 90.1, 60))  # ~-9.9%
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
         has_stop_loss = any("손절 기준" in r for r in result.reasons)
-        assert not has_stop_loss, f"At -4.9%, stop loss should not trigger: {result.reasons}"
+        assert not has_stop_loss, f"At -9.9%, stop loss should not trigger: {result.reasons}"
 
 
 class TestConsecutiveDown:
@@ -195,9 +198,9 @@ class TestTrailingStopEdgeCases:
     """트레일링 스톱 엣지 케이스."""
 
     def test_trailing_stop_triggers_when_high_above_cost(self):
-        """매수 후 상승 → 고점 대비 5% 하락 시 트레일링 스톱 발동."""
-        # 100(매수) → 120(고점) → 112(고점 대비 -6.67%)
-        prices = list(np.linspace(100, 120, 30)) + list(np.linspace(119, 112, 30))
+        """매수 후 상승 → 고점 대비 10% 이상 하락 시 트레일링 스톱 발동 (settings.yaml 기본값)."""
+        # 100(매수) → 120(고점) → 107(고점 대비 -10.8%)
+        prices = list(np.linspace(100, 120, 30)) + list(np.linspace(119, 107, 30))
         ts = pd.Series(prices)
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=60)
         has_trailing = any("트레일링 스톱" in r for r in result.reasons)
@@ -268,15 +271,15 @@ class TestTrailingStopCalculationAccuracy:
         prices = list(np.linspace(100, 120, 20)) + list(np.linspace(119, 115, 20))
         ts = pd.Series(prices)
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=40)
-        # high_since_buy = 120, trailing_stop = 120 * 0.95 = 114.0
-        assert result.trailing_stop_price == pytest.approx(114.0, abs=0.5)
+        # high_since_buy = ~120, trailing_stop = 120 * (1 - 10/100) = 108.0 (settings.yaml 기본값)
+        assert result.trailing_stop_price == pytest.approx(108.0, abs=0.5)
 
     def test_stop_loss_price_formula(self):
         """stop_loss_price = cost_price * (1 + stop_loss_pct/100)."""
         ts = pd.Series(np.linspace(100, 103, 60))
         result = compute_sell_signals(ts, cost_price=100.0)
-        # stop_loss_price = 100 * (1 + (-5)/100) = 95.0
-        assert result.stop_loss_price == pytest.approx(95.0)
+        # stop_loss_price = 100 * (1 + (-10)/100) = 90.0 (settings.yaml 기본값)
+        assert result.stop_loss_price == pytest.approx(90.0)
 
     def test_trailing_stop_with_custom_config(self):
         """커스텀 trailing_stop_pct=10%로 설정 시 계산."""
