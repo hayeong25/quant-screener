@@ -520,7 +520,7 @@ def send_screening_alert(market: str = "US") -> bool:
     # ── 메시지 구성 ──
     updated = meta.get("last_updated", "알 수 없음")
 
-    # 배당 ETF 중 매수 타이밍 '지금 매수' 또는 '매수 괜찮음'
+    # 배당 ETF 중 매수 타이밍 '지금 매수' 종목만 필터
     logger.info("배당 ETF 데이터 수집 중...")
     etf_results = _fetch_kr_etf_timings() if market == "KR" else _fetch_etf_timings()
     etf_filtered = [
@@ -582,9 +582,11 @@ def send_screening_alert(market: str = "US") -> bool:
             _esc_tk = html_mod.escape(sa.get("ticker", ""))
             _reasons = " / ".join(html_mod.escape(r) for r in (sa.get("reasons") or []))
             _icon = "🔴" if sa["urgency"] >= 5 else "🟡" if sa["urgency"] >= 3 else "⚪"
+            # action이 우선: 반등 대기 등 urgency 완화 케이스를 label(긴급도)보다 정확하게 표시
+            _display_label = html_mod.escape(sa.get("action") or sa["label"])
             lines.append(
                 f"{_icon} {_esc_name}({_esc_tk}) — "
-                f"<b>{html_mod.escape(sa['label'])}</b> ({(float(sa['pnl_pct']) if pd.notna(sa.get('pnl_pct')) else 0):+.1f}%)"
+                f"<b>{_display_label}</b> ({(float(sa['pnl_pct']) if pd.notna(sa.get('pnl_pct')) else 0):+.1f}%)"
             )
             lines.append(f"   └ {_reasons}")
         if len(sell_alerts) > len(_sell_display):
