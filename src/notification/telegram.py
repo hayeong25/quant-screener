@@ -382,7 +382,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         if cost_per_share <= 0:
             pnl_pct = 0.0
         else:
-            pnl_pct = (current / cost_per_share - 1) * 100
+            pnl_pct = round((current / cost_per_share - 1) * 100, 6)
 
         # 추가 매수 평가
         try:

@@ -951,7 +951,7 @@ if my_holdings:
                     _buy_usd_val = h.get("buy_usd")
                     if _buy_usd_val is not None and _market_code != "KR":
                         _cost_per = float(_buy_usd_val)
-                        pnl_pct_raw = ((_h_latest / _cost_per - 1) * 100) if _cost_per > 0 else 0
+                        pnl_pct_raw = round((_h_latest / _cost_per - 1) * 100, 6) if _cost_per > 0 else 0
                     else:
                         pnl_pct_raw = pnl_pct_display
                     try:

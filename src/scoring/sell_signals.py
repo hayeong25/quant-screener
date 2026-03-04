@@ -106,7 +106,7 @@ def compute_sell_signals(
     high_since_buy = float(ts_since_buy.max())
     if high_since_buy > cost_price:
         trailing_stop_price = high_since_buy * (1 - cfg["trailing_stop_pct"] / 100)
-        drawdown_from_high = (current / high_since_buy - 1) * 100
+        drawdown_from_high = round((current / high_since_buy - 1) * 100, 6)
         if drawdown_from_high <= -cfg["trailing_stop_pct"]:
             reasons.append(
                 f"트레일링 스톱 ({drawdown_from_high:+.1f}% from high)"
