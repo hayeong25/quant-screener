@@ -29,8 +29,8 @@ def _load_transaction_costs(market: str = "US") -> float:
         tax = tc.get("tax_pct", 0) + tc.get("sec_fee_pct", 0)
         slippage = tc.get("slippage_pct", 0)
         fx = tc.get("fx_conversion_pct", 0)
-        # 매수: commission + slippage + fx, 매도: commission + tax + slippage
-        round_trip = commission * 2 + tax + slippage * 2 + fx
+        # 매수: commission + slippage + fx, 매도: commission + tax + slippage + fx
+        round_trip = commission * 2 + tax + slippage * 2 + fx * 2
         return round_trip
     except Exception as e:
         logger.warning("거래 비용 로드 실패 — 기본값(0%%) 사용: %s", e)

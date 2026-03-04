@@ -106,7 +106,12 @@ class PortfolioConstructor:
         vol_series = vol_series.fillna(median_vol).clip(lower=0.05)  # 최소 5% vol
 
         inv_vol = 1.0 / vol_series
-        conviction = top["composite_score"] * inv_vol
+        scores_cv = top["composite_score"].clip(lower=0)
+        # NaN composite_score → 0으로 대체 (score_weight와 동일 방어, 현금 취급)
+        if scores_cv.isna().any():
+            logger.warning("확신도: NaN 점수 %d건 → 0으로 대체", scores_cv.isna().sum())
+            scores_cv = scores_cv.fillna(0.0)
+        conviction = scores_cv * inv_vol
         conviction = conviction.clip(lower=0)
 
         total = conviction.sum()

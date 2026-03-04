@@ -1042,10 +1042,20 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             logger.info("KR 섹터 보완: %d종목 (FDR)", filled)
 
     # 6) 추세 분석
+    _trend_fallback_cols = ["r_squared", "trend_return", "smoothness",
+                            "pos_months", "above_ma200", "golden_cross"]
     try:
         trend = analyze_trend_quality(close)
     except Exception as e:
         logger.warning("추세 분석 오류 (기본값 사용): %s", e)
+        trend = pd.DataFrame(
+            {"r_squared": 0.5, "trend_return": 0.0, "smoothness": 10.0,
+             "pos_months": 6, "above_ma200": False, "golden_cross": False},
+            index=close.columns,
+        )
+    # 빈 결과(종목 없음)도 fallback으로 대체 — comprehensive_scoring의 KeyError 방지
+    if trend.empty or not all(c in trend.columns for c in _trend_fallback_cols):
+        logger.warning("추세 분석 결과 없음 (조건 미충족 종목) — 기본값 사용")
         trend = pd.DataFrame(
             {"r_squared": 0.5, "trend_return": 0.0, "smoothness": 10.0,
              "pos_months": 6, "above_ma200": False, "golden_cross": False},

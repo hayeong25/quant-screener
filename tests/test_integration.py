@@ -563,7 +563,7 @@ class TestFeedbackLoopIntegration:
             encoding="utf-8-sig",
         )
         prices = pd.DataFrame(
-            {"BULL": np.linspace(100, 200, 200)},  # +100% 상승
+            {"BULL": np.linspace(100, 400, 200)},  # +300% 상승 (1일 ≈ +1.5% > 거래비용 ~0.5%)
             index=dates,
         )
         spy = pd.Series(np.linspace(400, 410, 200), index=dates)
@@ -572,7 +572,7 @@ class TestFeedbackLoopIntegration:
         accuracy_path = output_dir / "feedback" / "accuracy_report_US.csv"
         acc_df = pd.read_csv(accuracy_path, encoding="utf-8-sig")
 
-        # 모든 horizon에서 양수 수익
+        # 모든 horizon에서 양수 수익 (거래비용 차감 후에도)
         assert (acc_df["return_pct"] > 0).all()
         assert (acc_df["was_positive"]).all()
 
