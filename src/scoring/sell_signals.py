@@ -73,7 +73,7 @@ def compute_sell_signals(
         return SellSignal(action="보유", urgency=0, reasons=["데이터 부족"])
 
     current = float(ts.iloc[-1])
-    if pd.isna(current):
+    if pd.isna(current) or not (float("-inf") < current < float("inf")):
         return SellSignal(action="보유", urgency=0, reasons=["데이터 부족"])
     pnl_pct = (current / cost_price - 1) * 100
 
