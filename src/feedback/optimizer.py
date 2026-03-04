@@ -104,6 +104,13 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     if accuracy.empty:
         return
 
+    # 필수 컬럼 존재 확인 (손상 CSV 방어)
+    early_required = ["horizon_days", "rec_date", "excess_return_pct"]
+    for col in early_required:
+        if col not in accuracy.columns:
+            logger.warning("필수 컬럼 %s 없음 — %s 최적화 건너뜀", col, market)
+            return
+
     # 다중 horizon 블렌드 — 사용 가능한 가장 긴 horizon 우선
     # 초기(데이터 부족): 단기(7일) 기반, 데이터 축적 시 중장기(30/60일)로 자동 전환
     HORIZON_BLEND = {60: 0.35, 30: 0.30, 14: 0.15, 7: 0.10, 5: 0.05, 3: 0.05}
@@ -215,7 +222,8 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
 
     # 카테고리 점수 컬럼
     score_cols = [f"score_{c}" for c in CATEGORY_NAMES]
-    for col in score_cols:
+    required_cols = score_cols + ["excess_return_pct", "rec_date"]
+    for col in required_cols:
         if col not in train.columns:
             logger.warning("컬럼 %s 없음 — %s 최적화 건너뜀", col, market)
             return
