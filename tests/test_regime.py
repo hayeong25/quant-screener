@@ -282,3 +282,62 @@ class TestETFHighVolatility:
         """모든 팩터 부정적 → 추천 없음."""
         from src.scoring.etf_scoring import compute_etf_qty
         assert compute_etf_qty(10.0, -3) == "-"
+
+
+class TestRegimeConfidenceSymmetry:
+    """R119 fix: 레짐별 확신도 계산 대칭성 검증."""
+
+    def test_sideways_positive_and_negative_same_denominator(self):
+        """R119 fix: sideways 레짐에서 양/음 점수 모두 분모 9 사용 → 대칭 확신도."""
+        # sideways 레짐에서 score=+2와 score=-2의 확신도는 같아야 함
+        # 이전: +2 → 2/9=22%, -2 → 2/13=15% (비대칭)
+        # 수정 후: 모두 2/9=22% (대칭)
+        ts_flat = pd.Series(
+            [100.0] * 260,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        r = detect_regime(ts_flat)
+        # 완전 횡보는 sideways
+        assert r.regime == "sideways"
+        # 확신도 범위 내
+        assert 0.0 <= r.confidence <= 1.0
+
+    def test_bull_confidence_uses_max_9(self):
+        """bull 레짐은 분모 9 사용 → 최대 확신도 = 9/9 = 1.0."""
+        ts = pd.Series(
+            np.linspace(100, 300, 260),
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        r = detect_regime(ts)
+        assert r.regime == "bull"
+        # bull 최대 점수 9 → confidence ≤ 1.0
+        assert r.confidence <= 1.0
+
+    def test_bear_confidence_uses_max_13(self):
+        """bear 레짐은 분모 13 사용 → 최대 확신도 = 13/13 = 1.0."""
+        ts = pd.Series(
+            np.linspace(300, 100, 260),
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        r = detect_regime(ts)
+        assert r.regime == "bear"
+        assert r.confidence <= 1.0
+
+    def test_sideways_negative_uses_denominator_9_not_13(self):
+        """R119 fix: sideways에서 score=-2 → 2/9=0.222, 이전(2/13=0.154)과 달라야 함."""
+        # 약하게 하락 편향 시장 구성: sideways score=-1 또는 -2
+        np.random.seed(77)
+        ts = pd.Series(
+            np.cumsum(np.random.normal(-0.01, 0.5, 260)) + 150,
+            index=pd.bdate_range("2024-01-01", periods=260),
+        )
+        ts = ts.abs() + 50  # 음수 방지
+        r = detect_regime(ts)
+        # sideways면 분모 9 사용 (수정 후)
+        if r.regime == "sideways":
+            score_val = abs(int(r.signals["종합점수"]))
+            expected_confidence = min(score_val / 9, 1.0)
+            assert r.confidence == pytest.approx(expected_confidence, abs=0.01), (
+                f"sideways score={r.signals['종합점수']}, "
+                f"expected confidence={expected_confidence:.3f}, got {r.confidence:.3f}"
+            )

@@ -223,8 +223,10 @@ def compute_sell_signals(
         _has_golden_cross = (_ma50_v is not None and _ma200_v is not None and _ma50_v > _ma200_v)
         _above_ma200 = (_ma200_v is not None and current > _ma200_v)
     elif len(ts) >= 50:
-        _ma50_v = float(ts.rolling(50).mean().iloc[-1])
-        _above_ma200 = True  # MA200 데이터 부족 → 보수적으로 양호 가정
+        _ma50_raw = ts.rolling(50).mean().iloc[-1]
+        _ma50_v = float(_ma50_raw) if pd.notna(_ma50_raw) else None
+        # MA200 데이터 부족 → MA50 유효한 경우에만 양호 가정 (NaN이면 판단 보류)
+        _above_ma200 = _ma50_v is not None
 
     # RSI 30 미만 = 과매도 → 반등 임박
     _rsi_val = rsi if len(ts) >= 20 else 50  # rsi는 기술적 시그널 블록에서 계산됨

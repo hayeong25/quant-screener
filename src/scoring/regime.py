@@ -218,8 +218,15 @@ def detect_regime(
         regime = "sideways"
         label = "횡보장"
 
-    # 확신도: 점수의 절대값이 클수록 확신 (방향별 최대값 사용)
-    max_possible = 9 if bull_score >= 0 else 13  # bull 최대 +9, bear 최대 -13
+    # 확신도: 점수의 절대값이 클수록 확신 (레짐별 최대값 사용)
+    # bull 최대 +9, bear 최대 -13 — 레짐으로 분기하여 bull/bear 대칭성 보장
+    # sideways(±2 이내)는 양방향 모두 동일 분모 사용
+    if regime == "bull":
+        max_possible = 9
+    elif regime == "bear":
+        max_possible = 13
+    else:  # sideways: 방향에 무관하게 작은 분모(9) 사용 → 확신도 유지
+        max_possible = 9
     confidence = min(abs(bull_score) / max_possible, 1.0)
 
     signals["종합점수"] = f"{bull_score:+d}"

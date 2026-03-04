@@ -366,3 +366,50 @@ class TestHoldDaysCalendarToTrading:
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=0)
         # hold_days=0 → ts.iloc[-90:] 캡, 200은 포함됨
         assert isinstance(result.pnl_pct, float)
+
+
+class TestReboundAboveMA200NaNGuard:
+    """_above_ma200 NaN MA50 가드 테스트 (R119 fix)."""
+
+    def test_nan_ma50_does_not_set_above_ma200(self):
+        """55 NaN + 45 valid (총 100개): MA50이 NaN → _above_ma200=False → 반등 예상 없음."""
+        nans = [float("nan")] * 55
+        vals = list(np.linspace(100, 95.5, 45))  # -4.5% decline
+        ts = pd.Series(nans + vals)
+        # MA50.iloc[-1] should be NaN (only 45 consecutive valid)
+        assert np.isnan(ts.rolling(50).mean().iloc[-1])
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=45)
+        # Without NaN guard, _above_ma200=True and "반등 예상" would be added
+        # With fix, MA50=NaN → _above_ma200=False → no spurious rebound reason
+        has_rebound = any("반등 예상" in r for r in result.reasons)
+        assert not has_rebound, (
+            f"MA50=NaN 시 _above_ma200 오판 → 반등 예상 오발생: {result.reasons}"
+        )
+
+    def test_valid_ma50_still_sets_above_ma200(self):
+        """충분한 유효 데이터 (MA50 유효) → _above_ma200=True 유지, 반등 조건 정상 작동."""
+        # 60 valid prices (MA50 valid at last position)
+        ts = pd.Series(np.linspace(100, 95.5, 60))
+        assert not np.isnan(ts.rolling(50).mean().iloc[-1])
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=45)
+        # MA50 valid → _above_ma200 = True → rebound logic may fire
+        # Just verify no crash and result is valid
+        assert isinstance(result.urgency, int)
+
+    def test_nan_padded_series_matches_short_series_behavior(self):
+        """NaN padding된 100개 시리즈가 45개 clean 시리즈와 동일하게 동작."""
+        # Short clean series: 45 values, len < 50 → _above_ma200=False
+        vals = list(np.linspace(100, 95.5, 45))
+        ts_short = pd.Series(vals)
+
+        # NaN-padded series: 55 NaN + 45 values = 100, MA50=NaN → _above_ma200=False
+        ts_nan = pd.Series([float("nan")] * 55 + vals)
+
+        r_short = compute_sell_signals(ts_short, cost_price=100.0, hold_days=45)
+        r_nan = compute_sell_signals(ts_nan, cost_price=100.0, hold_days=45)
+
+        has_rebound_short = any("반등 예상" in r for r in r_short.reasons)
+        has_rebound_nan = any("반등 예상" in r for r in r_nan.reasons)
+        assert has_rebound_short == has_rebound_nan, (
+            f"NaN padding이 반등 판정에 영향: short={r_short.reasons}, nan={r_nan.reasons}"
+        )

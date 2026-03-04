@@ -1,9 +1,9 @@
 """RSI 비선형 변환의 수학적 정확성 검증 테스트.
 
-CompositeScorer.score() 내부의 RSI 변환 공식:
-  - 50 < RSI < 70 (mid): transformed = RSI + (RSI-50)*(70-RSI)/100*3
-  - RSI >= 70 (high): transformed = 70 - (RSI-70)*1.5
-  - RSI <= 50: 변환 없음 (원본 유지)
+CompositeScorer.score() 내부의 RSI 변환 공식 (composite.py와 동기화):
+  - 50 < RSI < 70 (mid):  (RSI-50)*(70-RSI)    → 이차함수, 60이 정점(100)
+  - RSI >= 70 (high):     -(RSI-70)*1.5 - 0.5  → 음수, RSI=70이 -0.5 (중립 0과 구분)
+  - RSI <= 50 (low):      RSI - 50              → 음수 선형
 
 이 테스트는 변환 공식의 수학적 정확성, 경계값, 연속성을 검증한다.
 """
@@ -35,13 +35,19 @@ def _make_rsi_registry(method="percentile"):
 
 
 def _apply_rsi_transform(rsi_value: float) -> float:
-    """RSI 변환 공식을 순수 수학으로 재현한다."""
+    """RSI 변환 공식을 순수 수학으로 재현한다 (composite.py와 동기화).
+
+    composite.py 공식:
+      - 50 < RSI < 70 (mid):  (RSI-50)*(70-RSI)   → 이차함수, 60이 정점(100)
+      - RSI >= 70 (high):     -(RSI-70)*1.5 - 0.5  → 음수 (-0.5 오프셋으로 RSI=70 ≠ 0)
+      - RSI <= 50 (low):      RSI - 50              → 음수 선형
+    """
     if rsi_value > 50 and rsi_value < 70:
-        return rsi_value + (rsi_value - 50) * (70 - rsi_value) / 100 * 3
+        return (rsi_value - 50) * (70 - rsi_value)
     elif rsi_value >= 70:
-        return 70 - (rsi_value - 70) * 1.5
+        return -(rsi_value - 70) * 1.5 - 0.5
     else:
-        return rsi_value
+        return rsi_value - 50
 
 
 # ─────────────────────────────────────────────────────────────
@@ -50,66 +56,64 @@ def _apply_rsi_transform(rsi_value: float) -> float:
 class TestRSITransformFormula:
     """RSI 변환 공식의 수학적 정확성."""
 
-    def test_below_50_unchanged(self):
-        """RSI <= 50: 변환 없음."""
-        for rsi in [0, 10, 25, 30, 40, 50]:
-            assert _apply_rsi_transform(rsi) == rsi
+    def test_below_50_maps_to_negative(self):
+        """RSI <= 50: RSI-50 (음수 선형). RSI=50 → 0, RSI=30 → -20."""
+        assert _apply_rsi_transform(50.0) == pytest.approx(0.0)
+        assert _apply_rsi_transform(30.0) == pytest.approx(-20.0)
+        assert _apply_rsi_transform(0.0) == pytest.approx(-50.0)
 
     def test_mid_range_60_maximum_bonus(self):
-        """RSI=60: 보너스 최대값 = (60-50)*(70-60)/100*3 = 10*10/100*3 = 3.0.
-        변환값 = 60 + 3.0 = 63.0."""
+        """RSI=60: 이차함수 정점. (60-50)*(70-60) = 100."""
         result = _apply_rsi_transform(60.0)
-        expected = 60.0 + (10.0 * 10.0 / 100.0 * 3.0)  # 63.0
-        assert result == pytest.approx(expected)
-        assert result == pytest.approx(63.0)
+        assert result == pytest.approx(100.0)
 
     def test_mid_range_55(self):
-        """RSI=55: bonus = (55-50)*(70-55)/100*3 = 5*15/100*3 = 2.25.
-        변환값 = 55 + 2.25 = 57.25."""
+        """RSI=55: (55-50)*(70-55) = 5*15 = 75."""
         result = _apply_rsi_transform(55.0)
-        expected = 55.0 + (5.0 * 15.0 / 100.0 * 3.0)
-        assert result == pytest.approx(expected)
-        assert result == pytest.approx(57.25)
+        assert result == pytest.approx(75.0)
 
     def test_mid_range_65(self):
-        """RSI=65: bonus = (65-50)*(70-65)/100*3 = 15*5/100*3 = 2.25.
-        변환값 = 65 + 2.25 = 67.25."""
+        """RSI=65: (65-50)*(70-65) = 15*5 = 75."""
         result = _apply_rsi_transform(65.0)
-        expected = 65.0 + (15.0 * 5.0 / 100.0 * 3.0)
-        assert result == pytest.approx(expected)
-        assert result == pytest.approx(67.25)
+        assert result == pytest.approx(75.0)
 
     def test_mid_range_symmetry_around_60(self):
-        """RSI=55와 RSI=65 보너스가 동일 (60 중심 대칭)."""
-        bonus_55 = _apply_rsi_transform(55.0) - 55.0
-        bonus_65 = _apply_rsi_transform(65.0) - 65.0
-        assert bonus_55 == pytest.approx(bonus_65)
+        """RSI=55와 RSI=65 변환값이 동일 (60 중심 대칭)."""
+        assert _apply_rsi_transform(55.0) == pytest.approx(_apply_rsi_transform(65.0))
 
-    def test_high_range_70(self):
-        """RSI=70: 경계값. high 조건 적용 → 70 - 0*1.5 = 70."""
+    def test_high_range_70_slightly_negative(self):
+        """RSI=70: -0.5 오프셋 → -0.5 (RSI=50 transform=0과 구분)."""
         result = _apply_rsi_transform(70.0)
-        assert result == pytest.approx(70.0)
+        assert result == pytest.approx(-0.5)
+        # R119 fix: RSI=70 must be strictly below RSI=50 (0) in scoring
+        assert result < _apply_rsi_transform(50.0)
 
     def test_high_range_80(self):
-        """RSI=80: 70 - (80-70)*1.5 = 70 - 15 = 55."""
+        """RSI=80: -(80-70)*1.5 - 0.5 = -15 - 0.5 = -15.5."""
         result = _apply_rsi_transform(80.0)
-        assert result == pytest.approx(55.0)
+        assert result == pytest.approx(-15.5)
 
     def test_high_range_90(self):
-        """RSI=90: 70 - (90-70)*1.5 = 70 - 30 = 40."""
+        """RSI=90: -(90-70)*1.5 - 0.5 = -30 - 0.5 = -30.5."""
         result = _apply_rsi_transform(90.0)
-        assert result == pytest.approx(40.0)
+        assert result == pytest.approx(-30.5)
 
     def test_high_range_100(self):
-        """RSI=100: 70 - (100-70)*1.5 = 70 - 45 = 25."""
+        """RSI=100: -(100-70)*1.5 - 0.5 = -45 - 0.5 = -45.5."""
         result = _apply_rsi_transform(100.0)
-        assert result == pytest.approx(25.0)
+        assert result == pytest.approx(-45.5)
 
     def test_extreme_overbought_below_zero(self):
-        """RSI가 극단적으로 높으면 변환값이 음수가 될 수 있음.
-        RSI=120 (이론적): 70 - 50*1.5 = -5."""
-        result = _apply_rsi_transform(120.0)
-        assert result == pytest.approx(-5.0)
+        """RSI=70 이상은 모두 음수 (0.5 오프셋으로 경계도 음수)."""
+        for rsi in [70, 75, 80, 90, 100]:
+            assert _apply_rsi_transform(float(rsi)) < 0.0
+
+    def test_rsi_50_and_rsi_70_different(self):
+        """R119 fix: RSI=50(중립)과 RSI=70(과매수)이 다른 값이어야 함."""
+        val_50 = _apply_rsi_transform(50.0)
+        val_70 = _apply_rsi_transform(70.0)
+        assert val_50 != pytest.approx(val_70), "RSI=50과 RSI=70은 다른 점수여야 함"
+        assert val_70 < val_50, "RSI=70(과매수)은 RSI=50(중립)보다 낮은 점수여야 함"
 
 
 # ─────────────────────────────────────────────────────────────
@@ -118,31 +122,35 @@ class TestRSITransformFormula:
 class TestRSIBoundaryValues:
     """RSI 변환 경계값과 연속성."""
 
-    def test_boundary_50_no_jump(self):
-        """RSI=50은 변환 없음 (mid 조건 미포함, > 50)."""
-        assert _apply_rsi_transform(50.0) == 50.0
+    def test_boundary_50_maps_to_zero(self):
+        """RSI=50: low 분기 → RSI-50 = 0 (mid 조건 > 50 미충족)."""
+        assert _apply_rsi_transform(50.0) == pytest.approx(0.0)
 
     def test_boundary_just_above_50(self):
-        """RSI=50.01: 미세한 보너스."""
+        """RSI=50.01: mid 분기 → (0.01)*(19.99) = 0.1999 (미세한 양수)."""
         result = _apply_rsi_transform(50.01)
-        # bonus = 0.01 * 19.99 / 100 * 3 ≈ 0.005997
-        expected = 50.01 + (0.01 * 19.99 / 100 * 3)
-        assert result == pytest.approx(expected)
-        # 50 바로 위에서는 거의 변환 없음 (연속성)
-        assert abs(result - 50.01) < 0.01
+        expected = 0.01 * 19.99  # ≈ 0.1999
+        assert result == pytest.approx(expected, abs=0.01)
+        # 50 바로 위에서는 거의 0 (연속성)
+        assert abs(result) < 0.3
 
     def test_boundary_69_99_vs_70(self):
-        """RSI=69.99 (mid) vs RSI=70 (high) 경계 연속성."""
+        """RSI=69.99 (mid) vs RSI=70 (high) 경계 — 불연속성 허용 (의도적 설계)."""
         mid_val = _apply_rsi_transform(69.99)
-        # mid: 69.99 + (19.99)*(0.01)/100*3 ≈ 69.99 + 0.005997 ≈ 69.996
+        # mid: (19.99)*(0.01) ≈ 0.1999 (양수)
         high_val = _apply_rsi_transform(70.0)
-        # high: 70 - 0 = 70.0
-        # 차이가 작아야 연속성 유지
-        assert abs(mid_val - high_val) < 0.1
+        # high: -0.5 (음수)
+        # RSI=70은 RSI=69.99보다 낮아야 함 (과매수 패널티)
+        assert high_val < mid_val
+
+    def test_rsi_70_strictly_negative(self):
+        """RSI=70: R119 fix — -0.5 (양수 아님, RSI=50의 0과 다름)."""
+        assert _apply_rsi_transform(70.0) == pytest.approx(-0.5)
+        assert _apply_rsi_transform(70.0) < 0.0
 
     def test_rsi_0(self):
-        """RSI=0: 최솟값, 변환 없음."""
-        assert _apply_rsi_transform(0.0) == 0.0
+        """RSI=0: 최솟값 → 0-50 = -50."""
+        assert _apply_rsi_transform(0.0) == pytest.approx(-50.0)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -151,21 +159,21 @@ class TestRSIBoundaryValues:
 class TestRSIBonusMonotonicity:
     """RSI 보너스의 단조 증가/감소 패턴."""
 
-    def test_bonus_increases_50_to_60(self):
-        """50~60 구간: 보너스 증가."""
-        prev_bonus = 0.0
+    def test_transform_increases_50_to_60(self):
+        """50~60 구간: 변환값 단조 증가 (이차함수 왼쪽 절반)."""
+        prev_val = _apply_rsi_transform(50.0)  # 0.0
         for rsi in [51, 53, 55, 57, 59, 60]:
-            bonus = _apply_rsi_transform(float(rsi)) - rsi
-            assert bonus >= prev_bonus
-            prev_bonus = bonus
+            val = _apply_rsi_transform(float(rsi))
+            assert val >= prev_val, f"RSI={rsi}: {val} < prev {prev_val}"
+            prev_val = val
 
-    def test_bonus_decreases_60_to_69(self):
-        """60~69 구간: 보너스 감소."""
-        prev_bonus = _apply_rsi_transform(60.0) - 60.0
+    def test_transform_decreases_60_to_69(self):
+        """60~69 구간: 변환값 단조 감소 (이차함수 오른쪽 절반)."""
+        prev_val = _apply_rsi_transform(60.0)  # 100.0 (정점)
         for rsi in [61, 63, 65, 67, 69]:
-            bonus = _apply_rsi_transform(float(rsi)) - rsi
-            assert bonus <= prev_bonus
-            prev_bonus = bonus
+            val = _apply_rsi_transform(float(rsi))
+            assert val <= prev_val, f"RSI={rsi}: {val} > prev {prev_val}"
+            prev_val = val
 
     def test_transformed_value_peaks_near_60(self):
         """변환값은 RSI=60 근처에서 최댓값."""
@@ -176,7 +184,7 @@ class TestRSIBonusMonotonicity:
 
     def test_overbought_penalty_monotonic(self):
         """70+ 구간: RSI 증가 시 변환값 단조 감소."""
-        prev_val = _apply_rsi_transform(70.0)
+        prev_val = _apply_rsi_transform(70.0)  # -0.5
         for rsi in [72, 75, 80, 85, 90, 95, 100]:
             val = _apply_rsi_transform(float(rsi))
             assert val < prev_val
@@ -275,11 +283,11 @@ class TestRSIInCompositeScorer:
         # 동일 값 → rank는 method="first"로 순서대로 배정
         assert sorted(result["rank"].tolist()) == [1, 2, 3]
 
-    def test_rsi_boundary_50_not_transformed(self):
-        """RSI=50은 mid 조건(> 50)에 해당하지 않아 변환되지 않는다."""
+    def test_rsi_boundary_50_maps_to_zero(self):
+        """RSI=50은 low 분기 → RSI-50=0 (mid 조건 > 50 미충족)."""
         # 직접 검증
-        assert _apply_rsi_transform(50.0) == 50.0
-        # scorer 통합: RSI=50 vs RSI=51 (51은 미세 보너스)
+        assert _apply_rsi_transform(50.0) == pytest.approx(0.0)
+        # scorer 통합: RSI=50 vs RSI=51 (51은 양수)
         reg = _make_rsi_registry()
         scorer = CompositeScorer(reg)
         df = pd.DataFrame(
@@ -289,6 +297,20 @@ class TestRSIInCompositeScorer:
         result = scorer.score(df)
         # 51이 미세하게 높아야 함 (desc 방향)
         assert result.loc["JUST_ABOVE", "rank"] <= result.loc["EXACT50", "rank"]
+
+    def test_rsi_70_scores_below_rsi_50(self):
+        """R119 fix: RSI=70(과매수)이 RSI=50(중립)보다 낮은 복합점수여야 함."""
+        reg = _make_rsi_registry()
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame(
+            {"rsi_14": [50.0, 70.0]},
+            index=["NEUTRAL", "OVERBOUGHT"],
+        )
+        result = scorer.score(df)
+        # RSI=50(중립)이 RSI=70(과매수)보다 높은 랭크 (낮은 rank 번호)
+        assert result.loc["NEUTRAL", "rank"] < result.loc["OVERBOUGHT", "rank"], (
+            f"RSI=50 rank={result.loc['NEUTRAL','rank']} should be < RSI=70 rank={result.loc['OVERBOUGHT','rank']}"
+        )
 
     def test_minmax_rsi_transform(self):
         """minmax 정규화에서도 RSI 변환이 적용되는지 확인."""
