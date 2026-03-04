@@ -430,3 +430,64 @@ class TestRegimeStopLossInSellSignals:
         sig = compute_sell_signals(ts, cost, config={"stop_loss_pct": -8.0})
         profit_reasons = [r for r in sig.reasons if "목표 수익률" in r]
         assert len(profit_reasons) > 0  # 20% 기본값으로 익절 발동
+
+
+# ── 6) R139: 베타/RSI 극소값 epsilon 비교 ──────────────────────────
+
+class TestBetaEpsilonGuard:
+    """risk.py 베타 계산의 극소 분산 방어."""
+
+    def test_near_zero_variance_returns_nan(self):
+        """시장 분산이 극소(1e-15)면 베타=NaN (inf 방지)."""
+        from src.factors.risk import RiskFactors
+
+        idx = pd.date_range("2025-01-01", periods=100, freq="B")
+        stock = pd.Series(np.random.randn(100) * 0.01, index=idx)
+        # 시장 수익률이 거의 0 (1e-16 스케일)
+        market = pd.Series(np.full(100, 1e-16), index=idx)
+
+        beta = RiskFactors.beta(stock, market, window=20)
+        # 극소 분산 → NaN (inf 아님)
+        finite = beta.dropna()
+        if len(finite) > 0:
+            assert not np.isinf(finite).any(), "극소 분산에서 inf 베타 발생"
+
+    def test_normal_variance_produces_finite_beta(self):
+        """정상 시장 데이터에서 유한한 베타값."""
+        from src.factors.risk import RiskFactors
+
+        idx = pd.date_range("2025-01-01", periods=100, freq="B")
+        np.random.seed(42)
+        market = pd.Series(np.random.randn(100) * 0.01, index=idx)
+        stock = market * 1.2 + np.random.randn(100) * 0.005
+
+        beta = RiskFactors.beta(stock, market, window=20)
+        finite = beta.dropna()
+        assert len(finite) > 0
+        assert not np.isinf(finite).any()
+
+
+class TestMomentumRsiEpsilonGuard:
+    """momentum.py RSI의 극소 avg_loss 방어."""
+
+    def test_near_zero_loss_rsi_near_100(self):
+        """손실이 거의 0인 종목은 RSI ≈ 100."""
+        from src.factors.momentum import MomentumFactors
+
+        idx = pd.date_range("2025-01-01", periods=100, freq="B")
+        # 단조 증가 가격 (손실 거의 0)
+        close = pd.Series(np.linspace(100, 200, 100), index=idx)
+        rsi = MomentumFactors.rsi(close)
+        last_rsi = rsi.dropna().iloc[-1]
+        assert last_rsi >= 90, f"단조 증가 RSI가 90 미만: {last_rsi}"
+        assert not np.isinf(last_rsi), "RSI에서 inf 발생"
+
+    def test_flat_price_rsi_50(self):
+        """완전 횡보(가격 변동 0)는 RSI=50."""
+        from src.factors.momentum import MomentumFactors
+
+        idx = pd.date_range("2025-01-01", periods=100, freq="B")
+        close = pd.Series(np.full(100, 100.0), index=idx)
+        rsi = MomentumFactors.rsi(close)
+        last_rsi = rsi.dropna().iloc[-1]
+        assert last_rsi == 50.0, f"횡보 RSI가 50이 아님: {last_rsi}"

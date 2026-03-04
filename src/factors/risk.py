@@ -34,7 +34,7 @@ class RiskFactors:
         """
         cov = stock_returns.rolling(window=window).cov(market_returns)
         var = market_returns.rolling(window=window).var()
-        return cov / var.replace(0, float("nan"))
+        return cov / var.where(var.abs() > 1e-10, float("nan"))
 
     @staticmethod
     def max_drawdown(close: pd.Series, window: int = 252) -> pd.Series:

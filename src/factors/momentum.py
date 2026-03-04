@@ -42,7 +42,7 @@ class MomentumFactors:
         avg_gain = gain.ewm(com=period - 1, min_periods=period).mean()
         avg_loss = loss.ewm(com=period - 1, min_periods=period).mean()
 
-        rs = avg_gain / avg_loss.replace(0, float("nan"))
+        rs = avg_gain / avg_loss.where(avg_loss.abs() > 1e-10, float("nan"))
         rsi = 100 - (100 / (1 + rs))
         # avg_gain>0, avg_loss=0 (완벽한 상승 추세) → RSI=100
         # avg_gain=0, avg_loss=0 (완전 횡보)       → RSI=50
