@@ -101,3 +101,83 @@ class TestAllNaNConsistency:
         assert (Normalizer.zscore(s) == 0.0).all()
         assert (Normalizer.percentile_rank(s) == 50.0).all()
         assert (Normalizer.minmax(s) == 0.5).all()
+
+
+class TestInfHandling:
+    """R116: inf/-inf 입력 처리 — winsorize quantile 오작동 방어."""
+
+    def test_winsorize_inf_becomes_nan(self):
+        """inf가 포함되면 NaN으로 대체, 나머지 유효값은 정상 클리핑."""
+        s = pd.Series([1.0, 2.0, 3.0, float("inf"), 5.0])
+        result = Normalizer.winsorize(s)
+        assert pd.isna(result.iloc[3])   # inf → NaN
+        assert not result.isna().iloc[:3].any()  # 유효값 보존
+        assert not result.isna().iloc[4]
+
+    def test_winsorize_neg_inf_becomes_nan(self):
+        """-inf도 NaN으로 대체."""
+        s = pd.Series([float("-inf"), 2.0, 3.0, 4.0, 5.0])
+        result = Normalizer.winsorize(s)
+        assert pd.isna(result.iloc[0])
+
+    def test_winsorize_inf_no_runtime_warning(self):
+        """inf 포함 시 RuntimeWarning 미발생."""
+        import warnings
+        s = pd.Series([1.0, 2.0, 3.0, float("inf"), 5.0])
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            Normalizer.winsorize(s)
+        # numpy의 'invalid value encountered in subtract' 경고가 없어야 함
+        runtime_warns = [x for x in w if issubclass(x.category, RuntimeWarning)]
+        assert len(runtime_warns) == 0
+
+    def test_percentile_rank_inf_becomes_nan_not_max(self):
+        """inf가 rank 100(최고점)을 받지 않고 NaN이 되어야 한다."""
+        s = pd.Series({"A": 1.0, "B": 2.0, "BAD": float("inf")})
+        result = Normalizer.percentile_rank(s)
+        assert pd.isna(result["BAD"])          # 데이터 오류 → NaN
+        assert result["B"] > result["A"]       # 유효값 순서 보존
+
+    def test_zscore_inf_does_not_collapse_series(self):
+        """zscore에서 inf가 있어도 나머지 값이 0.0으로 붕괴하지 않아야 한다."""
+        s = pd.Series([1.0, 2.0, 3.0, float("inf"), 5.0])
+        result = Normalizer.zscore(s)
+        assert pd.isna(result.iloc[3])          # inf → NaN
+        # 유효한 값들은 서로 다른 zscore를 가져야 함 (붕괴 없음)
+        valid = result.dropna()
+        assert valid.nunique() > 1
+
+    def test_minmax_inf_does_not_collapse_others_to_zero(self):
+        """minmax에서 inf가 있어도 나머지 값이 0.0으로 붕괴하지 않아야 한다."""
+        s = pd.Series([1.0, 2.0, 3.0, float("inf"), 5.0])
+        result = Normalizer.minmax(s)
+        assert pd.isna(result.iloc[3])          # inf → NaN
+        # 유효한 값들은 [0, 1] 범위 내에서 의미 있는 분포를 가져야 함
+        valid = result.dropna()
+        assert valid.max() > valid.min()        # 단순 0 붕괴 아님
+        assert valid.max() == pytest.approx(1.0)
+
+    def test_normalize_with_inf_percentile_no_crash(self):
+        """normalize() 통합: percentile 모드에서 inf 크래시 없음."""
+        norm = Normalizer()
+        s = pd.Series([10.0, 20.0, float("inf"), 30.0, 40.0])
+        result = norm.normalize(s, method="percentile", winsorize=True)
+        # inf 항목은 NaN, 나머지는 유효한 백분위
+        assert pd.isna(result.iloc[2])
+        assert result.dropna().between(0, 100).all()
+
+    def test_normalize_with_inf_zscore_no_crash(self):
+        """normalize() 통합: zscore 모드에서 inf가 있어도 나머지 데이터 보존."""
+        norm = Normalizer()
+        s = pd.Series([10.0, 20.0, float("inf"), 30.0, 40.0])
+        result = norm.normalize(s, method="zscore", winsorize=False)
+        assert pd.isna(result.iloc[2])         # inf → NaN
+        assert result.dropna().nunique() > 1   # 나머지 데이터 다양성 보존
+
+    def test_normalize_with_inf_minmax_no_crash(self):
+        """normalize() 통합: minmax 모드에서 inf가 있어도 나머지 데이터 보존."""
+        norm = Normalizer()
+        s = pd.Series([10.0, 20.0, float("inf"), 30.0, 40.0])
+        result = norm.normalize(s, method="minmax", winsorize=False)
+        assert pd.isna(result.iloc[2])         # inf → NaN
+        assert result.dropna().max() == pytest.approx(1.0)  # 정상 min-max 범위
