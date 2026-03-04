@@ -67,16 +67,17 @@ class Normalizer:
             lower: 윈저라이제이션 하한 백분위
             upper: 윈저라이제이션 상한 백분위
         """
-        result = series.copy()
-
         if winsorize:
             if lower >= upper:
                 logger.warning(
                     "winsorize bounds 역전 (lower=%.3f >= upper=%.3f) — 윈저라이제이션 건너뜀",
                     lower, upper,
                 )
+                result = series
             else:
-                result = self.winsorize(result, lower, upper)
+                result = self.winsorize(series, lower, upper)  # winsorize() returns new Series (clip)
+        else:
+            result = series
 
         normalizers = {
             "zscore": self.zscore,

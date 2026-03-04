@@ -36,6 +36,22 @@ from src.portfolio.constructor import PortfolioConstructor
 
 logger = logging.getLogger(__name__)
 
+# ── universe.yaml 파일 레벨 캐시 (calculate_factors 내 중복 I/O 방지) ──
+_universe_yaml_cache: dict[str, dict] = {}
+
+
+def _load_universe_yaml(path: str | Path) -> dict:
+    """universe.yaml을 캐시하여 반환 (동일 프로세스 내 중복 읽기 방지)."""
+    key = str(path)
+    if key not in _universe_yaml_cache:
+        try:
+            with open(key, encoding="utf-8") as _f:
+                _universe_yaml_cache[key] = yaml.safe_load(_f) or {}
+        except Exception as e:
+            logger.debug("universe.yaml 로드 실패 (기본값 사용): %s", e)
+            _universe_yaml_cache[key] = {}
+    return _universe_yaml_cache[key]
+
 
 # =========================================================================
 # 1. 유니버스 수집
@@ -498,39 +514,61 @@ def calculate_factors(
     fcf = fundamentals["freeCashflow"]
     factor_df["fcf_yield"] = ValueFactors.fcf_yield(fcf, mcap)
 
-    # --- 모멘텀 팩터 ---
-    for ticker in tickers:
-        if ticker not in close_prices.columns:
-            continue
-        ts = close_prices[ticker].dropna()
-        if len(ts) < 253:
-            continue
+    # --- 모멘텀 팩터 (벡터화) ---
+    # 유효 컬럼: 재무 데이터와 가격 데이터 모두 있는 종목, 최소 253일 이상
+    _price_cols = [t for t in tickers if t in close_prices.columns]
+    _cp = close_prices[_price_cols]  # view, no copy
+    # 각 컬럼의 유효 데이터 수 (NaN 제외)
+    _valid_count = _cp.count()
+    _long_enough = _valid_count[_valid_count >= 253].index.tolist()
+    _cp_long = _cp[_long_enough]  # 충분한 이력이 있는 종목만
 
-        # 12-1 모멘텀
-        mom_12_1 = MomentumFactors.price_momentum(ts, lookback=252, skip=21)
-        factor_df.loc[ticker, "price_momentum_12_1"] = mom_12_1.iloc[-1]
+    if not _cp_long.empty:
+        # 12-1 모멘텀: shift(252) / shift(21) - 1 (전 컬럼 동시 계산)
+        _past_252 = _cp_long.shift(252).replace(0, np.nan)
+        _recent_21 = _cp_long.shift(21)
+        _mom_12_1 = (_recent_21 / _past_252 - 1) * 100
+        factor_df.loc[_long_enough, "price_momentum_12_1"] = _mom_12_1.iloc[-1]
 
-        # 6-1 모멘텀
-        mom_6_1 = MomentumFactors.price_momentum(ts, lookback=126, skip=21)
-        factor_df.loc[ticker, "price_momentum_6_1"] = mom_6_1.iloc[-1]
+        # 6-1 모멘텀: shift(126) / shift(21) - 1
+        _past_126 = _cp_long.shift(126).replace(0, np.nan)
+        _mom_6_1 = (_recent_21 / _past_126 - 1) * 100
+        factor_df.loc[_long_enough, "price_momentum_6_1"] = _mom_6_1.iloc[-1]
 
-        # RSI
-        rsi_series = MomentumFactors.rsi(ts)
-        factor_df.loc[ticker, "rsi_14"] = rsi_series.iloc[-1]
+        # RSI (전 컬럼 동시 계산)
+        _delta = _cp_long.diff()
+        _gain = _delta.clip(lower=0)
+        _loss = (-_delta).clip(lower=0)
+        _period = 14
+        _avg_gain = _gain.ewm(com=_period - 1, min_periods=_period).mean()
+        _avg_loss = _loss.ewm(com=_period - 1, min_periods=_period).mean()
+        _rs = _avg_gain / _avg_loss.replace(0, np.nan)
+        _rsi_df = 100 - (100 / (1 + _rs))
+        _both_zero = (_avg_gain == 0) & (_avg_loss == 0)
+        _rsi_df = _rsi_df.fillna(100)
+        _rsi_df[_both_zero] = 50.0
+        factor_df.loc[_long_enough, "rsi_14"] = _rsi_df.iloc[-1]
 
-        # 52주 최고가 근접도 (현재가 / 52주 고가)
-        high_52w = ts.iloc[-252:].max()
-        if high_52w > 0:
-            factor_df.loc[ticker, "high_52w_proximity"] = ts.iloc[-1] / high_52w
+        # 52주 최고가 근접도 (전 컬럼 동시 계산)
+        _high_52w = _cp_long.rolling(window=252, min_periods=252).max()
+        _prox = _cp_long / _high_52w.replace(0, np.nan)
+        factor_df.loc[_long_enough, "high_52w_proximity"] = _prox.iloc[-1]
 
-        # 거래량 모멘텀 (20일 평균 / 60일 평균)
-        if volume is not None and ticker in volume.columns:
-            vol_ts = volume[ticker].dropna()
-            if len(vol_ts) >= 60:
-                vol_20 = vol_ts.iloc[-20:].mean()
-                vol_60 = vol_ts.iloc[-60:].mean()
-                if pd.notna(vol_20) and pd.notna(vol_60) and vol_60 > 0:
-                    factor_df.loc[ticker, "volume_momentum"] = vol_20 / vol_60
+        # 거래량 모멘텀 (벡터화)
+        if volume is not None:
+            _vol_cols = [t for t in _long_enough if t in volume.columns]
+            if _vol_cols:
+                _vol = volume[_vol_cols]
+                _vol_valid = _vol.count()
+                _vol_60_ok = _vol_valid[_vol_valid >= 60].index.tolist()
+                if _vol_60_ok:
+                    _v = _vol[_vol_60_ok]
+                    _vol_20 = _v.iloc[-20:].mean()
+                    _vol_60 = _v.iloc[-60:].mean()
+                    _vol_mom = (_vol_20 / _vol_60.replace(0, np.nan)).where(
+                        _vol_60 > 0
+                    )
+                    factor_df.loc[_vol_60_ok, "volume_momentum"] = _vol_mom
 
     # --- 퀄리티 팩터 ---
     factor_df["roe"] = fundamentals["returnOnEquity"] * 100
@@ -549,13 +587,8 @@ def calculate_factors(
     _tax_s = pd.to_numeric(_tax, errors="coerce").reindex(tickers)
     _inv_cap_s = pd.to_numeric(_inv_cap, errors="coerce").reindex(tickers)
 
-    # fallback 세율: config에서 로드
-    _tax_cfg = {}
-    try:
-        with open(PROJECT_ROOT / "config" / "universe.yaml", encoding="utf-8") as _f:
-            _tax_cfg = (yaml.safe_load(_f) or {}).get("tax_rates", {})
-    except Exception as e:
-        logger.debug("세율 config 로드 실패, 기본값 사용: %s", e)
+    # fallback 세율: config에서 로드 (캐시 사용 — 동일 파이프라인 내 중복 I/O 방지)
+    _tax_cfg = _load_universe_yaml(PROJECT_ROOT / "config" / "universe.yaml").get("tax_rates", {})
     _us_tax = _tax_cfg.get("us_corporate", 0.21)
     _kr_tax = _tax_cfg.get("kr_corporate", 0.25)
     _default_tax = pd.Series(_us_tax, index=tickers)
@@ -688,42 +721,45 @@ def calculate_factors(
     _consensus = fundamentals.get("recommendationMean", pd.Series(dtype=float))
     factor_df["analyst_consensus"] = _consensus.where((_consensus >= 1) & (_consensus <= 5))
 
-    # --- 리스크 팩터 ---
+    # --- 리스크 팩터 (벡터화) ---
     # 직접 Beta 계산 (1년 일간, yfinance fallback)
     factor_df["beta"] = fundamentals["beta"]  # fallback 초기값
     _bench_returns = benchmark_close.pct_change(fill_method=None).dropna()
 
-    for ticker in tickers:
-        if ticker not in close_prices.columns:
-            continue
-        ts = close_prices[ticker].dropna()
-        if len(ts) < 253:
-            continue
+    # _long_enough: 모멘텀 루프에서 이미 계산한 253일 이상 종목 목록 재사용
+    if _long_enough:
+        _cp_long_ret = _cp_long.pct_change(fill_method=None)  # NaN 첫 행 포함
+        # 공통 날짜: 벤치마크와 overlap되는 인덱스만
+        _common_dates = _cp_long_ret.index.intersection(_bench_returns.index)
+        _ret_aligned = _cp_long_ret.loc[_common_dates]
+        _bm_aligned = _bench_returns.loc[_common_dates]
 
-        returns = ts.pct_change(fill_method=None).dropna()
+        if len(_common_dates) >= 120:
+            # 벡터화 Beta: DataFrame.rolling().cov(Series) → 각 컬럼과 벤치마크 공분산
+            _roll_cov = _ret_aligned.rolling(252, min_periods=120).cov(_bm_aligned)  # shape: (n_dates, n_tickers)
+            _roll_var = _bm_aligned.rolling(252, min_periods=120).var()  # shape: (n_dates,)
+            _beta_all = _roll_cov.div(_roll_var.replace(0, np.nan), axis=0)
+            _beta_last = _beta_all.iloc[-1]
+            # 유효 범위(0~5) 필터: 범위 밖이면 yfinance fallback 유지
+            _beta_valid = _beta_last.where((_beta_last > 0) & (_beta_last < 5))
+            # 기존 yfinance fallback을 유효한 직접 계산값으로 덮어씀
+            _update_mask = _beta_valid.notna()
+            factor_df.loc[_beta_valid[_update_mask].index, "beta"] = _beta_valid[_update_mask]
 
-        # 직접 Beta 계산
-        _common_idx = returns.index.intersection(_bench_returns.index)
-        if len(_common_idx) >= 120:
-            _cov = returns.loc[_common_idx].rolling(252, min_periods=120).cov(_bench_returns.loc[_common_idx])
-            _var = _bench_returns.loc[_common_idx].rolling(252, min_periods=120).var()
-            _beta_val = (_cov / _var.replace(0, np.nan)).dropna()
-            if len(_beta_val) > 0:
-                _b = _beta_val.iloc[-1].item() if hasattr(_beta_val.iloc[-1], 'item') else float(_beta_val.iloc[-1])
-                if 0 < _b < 5:
-                    factor_df.loc[ticker, "beta"] = _b
+        # 연율화 변동성 (전 컬럼 동시 계산)
+        _vol_all = _cp_long_ret.rolling(window=252, min_periods=120).std() * np.sqrt(252)
+        factor_df.loc[_long_enough, "volatility_annual"] = _vol_all.iloc[-1]
 
-        # 연율화 변동성
-        vol = RiskFactors.annualized_volatility(returns, window=252)
-        factor_df.loc[ticker, "volatility_annual"] = vol.iloc[-1]
+        # 최대 낙폭 (롤링 1년, 전 컬럼 동시 계산)
+        _roll_max = _cp_long.rolling(window=252, min_periods=1).max()
+        _drawdown = (_cp_long - _roll_max) / _roll_max
+        _mdd_all = _drawdown.rolling(window=252, min_periods=1).min()
+        factor_df.loc[_long_enough, "max_drawdown"] = _mdd_all.iloc[-1]
 
-        # 최대 낙폭 (롤링 1년)
-        mdd = RiskFactors.max_drawdown(ts, window=252)
-        factor_df.loc[ticker, "max_drawdown"] = mdd.iloc[-1]
-
-        # 하방 변동성
-        down_vol = RiskFactors.downside_volatility(returns, window=252)
-        factor_df.loc[ticker, "downside_volatility"] = down_vol.iloc[-1]
+        # 하방 변동성 (전 컬럼 동시 계산)
+        _down_ret = _cp_long_ret.clip(upper=0)  # 음수 수익률만, 나머지 0
+        _down_vol_all = _down_ret.rolling(window=252, min_periods=120).std() * np.sqrt(252)
+        factor_df.loc[_long_enough, "downside_volatility"] = _down_vol_all.iloc[-1]
 
     # 섹터 정보 보존
     factor_df["sector"] = fundamentals["sector"]
@@ -743,8 +779,7 @@ def apply_universe_filter(
     market: str = "US",
 ) -> pd.DataFrame:
     """universe.yaml 설정에 따라 유니버스를 필터링한다."""
-    with open(config_path, encoding="utf-8") as f:
-        cfg = yaml.safe_load(f) or {}
+    cfg = _load_universe_yaml(config_path)  # 캐시 사용 (calculate_factors 내 중복 읽기 방지)
 
     filters = cfg.get("filters", {})
     before = len(factor_df)
