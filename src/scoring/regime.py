@@ -12,6 +12,8 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from .moving_averages import safe_ma_value, detect_ma_crossover
+
 logger = logging.getLogger(__name__)
 
 
@@ -95,30 +97,28 @@ def detect_regime(
 
     # ── 1) 이동평균 위치 (가중치: 3) ──
     if len(benchmark_prices) >= 200:
-        ma200 = float(benchmark_prices.rolling(200).mean().iloc[-1])
-        ma50 = float(benchmark_prices.rolling(50).mean().iloc[-1])
+        ma200 = safe_ma_value(benchmark_prices, 200)
+        ma50 = safe_ma_value(benchmark_prices, 50)
 
-        if abs(ma200) > 1e-10:
-            pct_from_ma200 = (current / ma200 - 1) * 100
-        else:
-            pct_from_ma200 = 0.0
-        if current > ma200:
+        pct_from_ma200 = (current / ma200 - 1) * 100 if ma200 and abs(ma200) > 1e-10 else 0.0
+        if current > (ma200 or 0):
             signals["MA200"] = f"상방 ({pct_from_ma200:+.1f}%)"
             bull_score += 2
         else:
             signals["MA200"] = f"하방 ({pct_from_ma200:+.1f}%)"
             bull_score -= 2
 
-        # 골든크로스 / 데드크로스
-        if ma50 > ma200:
+        # 골든크로스 / 데드크로스 감지
+        golden, dead = detect_ma_crossover(benchmark_prices, 50, 200)
+        if golden or (ma50 and ma200 and ma50 > ma200):
             signals["MA교차"] = "골든크로스"
             bull_score += 1
-        else:
+        elif dead or (ma50 and ma200 and ma50 < ma200):
             signals["MA교차"] = "데드크로스"
             bull_score -= 1
     elif len(benchmark_prices) >= 50:
-        ma50 = float(benchmark_prices.rolling(50).mean().iloc[-1])
-        if current > ma50:
+        ma50 = safe_ma_value(benchmark_prices, 50)
+        if ma50 and current > ma50:
             signals["MA50"] = "상방"
             bull_score += 1
         else:

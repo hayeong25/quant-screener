@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from .moving_averages import safe_ma_value, compute_ma_percentage, is_above_ma
+
 
 # ── RSI 계산 ──────────────────────────────────────────────────────────
 
@@ -97,9 +99,10 @@ def compute_timing_score(
     rsi = compute_rsi(ts)
 
     # 20일 이동평균
-    _ma20_raw = ts.rolling(20).mean().iloc[-1]
-    ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else current
-    pct_from_ma20 = (current / ma20 - 1) * 100 if abs(ma20) > 1e-10 else 0.0
+    ma20 = safe_ma_value(ts, 20)
+    if ma20 is None:
+        ma20 = current
+    pct_from_ma20 = compute_ma_percentage(current, ma20)
 
     # 최근 5일 추세
     _base_recent = float(ts.iloc[-min(5, len(ts))])
@@ -178,8 +181,9 @@ def compute_target_price(
     if len(ts) < 20:
         return None
 
-    _ma20_raw = ts.rolling(20).mean().iloc[-1]
-    ma20 = float(_ma20_raw) if pd.notna(_ma20_raw) else float(ts.iloc[-1])
+    ma20 = safe_ma_value(ts, 20)
+    if ma20 is None:
+        ma20 = float(ts.iloc[-1])
     if pd.isna(ma20):
         return None
 

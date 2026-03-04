@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from .moving_averages import safe_ma_value, compute_ma_percentage, is_above_ma
 from .timing import compute_rsi, compute_macd_crossover, compute_bollinger
 
 logger = logging.getLogger(__name__)
@@ -139,12 +140,11 @@ def compute_sell_signals(
                 urgency += 1
 
         # MA20 하향 이탈 (기존 상승 추세에서)
-        _ma20_series = ts.rolling(20).mean()
-        ma20 = float(_ma20_series.iloc[-1])
-        if pd.notna(ma20) and len(ts) >= 25:
-            prev_ma20 = float(_ma20_series.iloc[-5])
-            if pd.notna(prev_ma20):
-                was_above = (pd.notna(ts.iloc[-5]) and float(ts.iloc[-5]) > prev_ma20)
+        ma20 = safe_ma_value(ts, 20, -1)
+        if ma20 is not None and len(ts) >= 25:
+            ma20_prev = safe_ma_value(ts, 20, -5)
+            if ma20_prev is not None:
+                was_above = is_above_ma(ts, 20, -5)
                 now_below = current < ma20
                 if was_above and now_below:
                     reasons.append("MA20 하향 이탈")
