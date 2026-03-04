@@ -745,6 +745,7 @@ for ticker in top30_tickers:
     rec_qty = "-"
     buy_style = ""
     buy_style_reason = ""
+    _factor_scores: dict = {}
     if not prices_3m.empty and ticker in prices_3m.columns:
         ts = prices_3m[ticker].dropna()
         if len(ts) > 0:
