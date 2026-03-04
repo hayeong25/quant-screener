@@ -75,7 +75,7 @@ def compute_sell_signals(
     current = float(ts.iloc[-1])
     if pd.isna(current) or not (float("-inf") < current < float("inf")):
         return SellSignal(action="보유", urgency=0, reasons=["데이터 부족"])
-    pnl_pct = (current / cost_price - 1) * 100
+    pnl_pct = round((current / cost_price - 1) * 100, 6)
 
     # ── 1) 수익 실현 (Profit Target) ──
     if pnl_pct >= cfg["profit_target_pct"]:

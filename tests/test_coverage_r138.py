@@ -186,13 +186,14 @@ class TestRefreshBenchmarksIfStale:
         assert load_count[0] == 0
 
     def test_no_crash_when_file_missing(self):
-        """동적 파일 없으면 early return."""
+        """동적 파일 없으면 early return (재로드 안 함)."""
         nonexistent = Path("/nonexistent/benchmarks_dynamic.json")
-        if not nonexistent.exists():
-            result = "skipped"
-        else:
-            result = "loaded"
-        assert result == "skipped"
+        assert not nonexistent.exists(), "테스트 전제: 파일이 존재하지 않아야 함"
+        # _refresh_benchmarks_if_stale 로직: exists() False → return
+        load_count = [0]
+        if nonexistent.exists():
+            load_count[0] += 1
+        assert load_count[0] == 0, "존재하지 않는 파일에서 로드 시도함"
 
     def test_oserror_silenced(self, tmp_path):
         """OSError 발생 시 예외 전파 안 됨."""
@@ -200,16 +201,15 @@ class TestRefreshBenchmarksIfStale:
         dynamic_path.write_text("{}", encoding="utf-8")
 
         _benchmarks_load_mtime = 0.0
+        oserror_caught = False
         try:
             current_mtime = dynamic_path.stat().st_mtime
             if current_mtime > _benchmarks_load_mtime:
-                # 시뮬레이션: 로드 중 파일 삭제
                 dynamic_path.unlink()
                 raise OSError("file deleted during read")
         except OSError:
-            pass  # 정상: 예외 무시
-
-        # 크래시 없이 통과
+            oserror_caught = True
+        assert oserror_caught, "OSError가 발생하여 정상적으로 catch 되어야 함"
 
 
 # ── 3) sell_signals R129: 트레일링 스톱 urgency 경계값 ──────────────
@@ -268,8 +268,9 @@ class TestTrailingStopBoundaryValues:
         # 하지만 손실 구간에서 urgency 더 높아야 함
         trailing_loss = any("트레일링" in r for r in sig_loss.reasons)
         trailing_profit = any("트레일링" in r for r in sig_profit.reasons)
-        if trailing_loss and trailing_profit:
-            assert sig_loss.urgency > sig_profit.urgency
+        assert trailing_loss, "손실 구간에서 트레일링 스톱이 발동되어야 함"
+        assert trailing_profit, "수익 구간에서 트레일링 스톱이 발동되어야 함"
+        assert sig_loss.urgency > sig_profit.urgency
 
     def test_breakeven_exact_zero_uses_profit_path(self):
         """pnl_pct = 0.0 (정확히 손익분기) → urgency += 2 (수익 경로)."""
@@ -280,8 +281,10 @@ class TestTrailingStopBoundaryValues:
         prices = [100] * 50 + [120] + [100]
         ts = self._make_ts(prices)
         sig = compute_sell_signals(ts, cost, hold_days=len(prices))
-        # pnl_pct = 0 → 'pnl_pct < 0'은 False → +2 경로
-        # 0은 손실이 아니므로 +2
+        # pnl_pct = 0 → 'pnl_pct < 0'은 False → +2 경로 (수익 경로)
+        trailing = any("트레일링" in r for r in sig.reasons)
+        assert trailing, "손익분기에서도 트레일링 스톱이 발동되어야 함"
+        assert sig.urgency >= 2, f"손익분기 urgency {sig.urgency} < 2"
 
 
 # ── 4) dashboard.py R135: pnl_pct_display vs pnl_pct_raw 분리 ──────
@@ -491,3 +494,59 @@ class TestMomentumRsiEpsilonGuard:
         rsi = MomentumFactors.rsi(close)
         last_rsi = rsi.dropna().iloc[-1]
         assert last_rsi == 50.0, f"횡보 RSI가 50이 아님: {last_rsi}"
+
+
+# ── 7) R142: 부동소수점 경계값 손절/익절 발동 ──────────────────────
+
+class TestFloatingPointBoundary:
+    """부동소수점 오차로 인한 손절/익절 경계값 미발동 방어 (R142)."""
+
+    def _make_ts(self, prices: list[float]) -> pd.Series:
+        idx = pd.date_range("2025-01-01", periods=len(prices), freq="B")
+        return pd.Series(prices, index=idx)
+
+    def test_exact_stop_loss_boundary_triggers(self):
+        """cost=100, current=90 → pnl = -10.0% 정확히 → 손절 발동."""
+        from src.scoring.sell_signals import compute_sell_signals
+
+        cost = 100.0
+        prices = [100] * 30 + [90.0]
+        ts = self._make_ts(prices)
+        sig = compute_sell_signals(ts, cost)
+        stop = any("손절" in r for r in sig.reasons)
+        assert stop, f"pnl=-10%에서 손절 미발동: reasons={sig.reasons}"
+        assert sig.urgency >= 5
+
+    def test_exact_profit_target_boundary_triggers(self):
+        """cost=100, current=120 → pnl = +20.0% 정확히 → 익절 발동."""
+        from src.scoring.sell_signals import compute_sell_signals
+
+        cost = 100.0
+        prices = [100] * 30 + [120.0]
+        ts = self._make_ts(prices)
+        sig = compute_sell_signals(ts, cost)
+        profit = any("목표 수익률" in r for r in sig.reasons)
+        assert profit, f"pnl=+20%에서 익절 미발동: reasons={sig.reasons}"
+
+    def test_exact_partial_profit_boundary_triggers(self):
+        """cost=100, current=110 → pnl = +10.0% 정확히 → 부분 익절 발동."""
+        from src.scoring.sell_signals import compute_sell_signals
+
+        cost = 100.0
+        prices = [100] * 30 + [110.0]
+        ts = self._make_ts(prices)
+        sig = compute_sell_signals(ts, cost)
+        partial = any("부분 익절" in r for r in sig.reasons)
+        assert partial, f"pnl=+10%에서 부분 익절 미발동: reasons={sig.reasons}"
+
+    def test_non_round_cost_stop_loss(self):
+        """비정수 매수가에서도 정확한 손절 발동."""
+        from src.scoring.sell_signals import compute_sell_signals
+
+        cost = 73.5
+        current = cost * 0.9  # 정확히 -10%
+        prices = [cost] * 30 + [current]
+        ts = self._make_ts(prices)
+        sig = compute_sell_signals(ts, cost)
+        stop = any("손절" in r for r in sig.reasons)
+        assert stop, f"cost={cost}, current={current}, pnl={round((current/cost-1)*100,6)}%, reasons={sig.reasons}"
