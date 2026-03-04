@@ -6,14 +6,10 @@
 database:
   path: "data/quant_screener.duckdb"
 
+# [미사용] 참고용 — 실제 재시도/대기는 코드 내 하드코딩
 api:
-  # 기본 데이터 소스 (yfinance는 API 키 불필요)
   primary_source: "yfinance"
-
-  # 요청 간 대기 시간 (초) — rate limit 방지
   request_delay: 0.5
-
-  # 최대 재시도 횟수
   max_retries: 3
 
 # [미사용] 참고용 — 실제 스케줄은 Windows Task Scheduler (register_tasks.py)
@@ -22,16 +18,16 @@ schedule:
   screening: "weekly"
   rebalancing: "monthly"
 
+# [미사용] 참고용 — 실제 로그 레벨은 --log-level CLI 인자로 설정
 logging:
-  level: "INFO"                # DEBUG | INFO | WARNING | ERROR
+  level: "INFO"
   file: "logs/screener.log"
 
-# 기본 환율 (USD/KRW fallback — yfinance 실패 시)
+# [미사용] 참고용 — 실제 환율 fallback은 코드 내 1450.0 하드코딩
 default_fx_rate: 1450.0
 
-# [미사용] 거래비용은 아래 transaction_costs 섹션 사용 — 이 섹션은 벤치마크만 참조
+# [미사용] 참고용 — 거래비용은 아래 transaction_costs 섹션 사용
 backtest:
-  # 벤치마크
   benchmark: "SPY"
 
 # =============================================================================
@@ -61,7 +57,7 @@ sell_signals:
   max_hold_days: 90                # 장기 보유 경고 (일)
 
 # =============================================================================
-# 포트폴리오 리스크 제약 (참고용 — 실제 제약은 config/universe.yaml portfolio 섹션 사용)
+# [미사용] 참고용 — 실제 제약은 config/universe.yaml portfolio 섹션 + risk_manager.py 내부 기본값
 # =============================================================================
 risk_constraints:
   max_sector_weight: 0.25          # 섹터 최대 25% (universe.yaml과 동기화)

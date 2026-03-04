@@ -1150,7 +1150,8 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
             logger.info("다음 실행: %s", next_run.strftime("%Y-%m-%d %H:%M"))
             time.sleep(_remaining)
         else:
-            logger.info("실행 시간(%.0f초)이 간격(%.0f초)을 초과 — 즉시 재실행", _elapsed, interval_hours * 3600)
+            logger.info("실행 시간(%.0f초)이 간격(%.0f초)을 초과 — 60초 후 재실행", _elapsed, interval_hours * 3600)
+            time.sleep(60)
 
 
 # =========================================================================

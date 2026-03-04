@@ -44,12 +44,6 @@ def _apply_rsi_transform(rsi_value: float) -> float:
         return rsi_value
 
 
-def _get_transformed_values(rsi_values: list[float]) -> pd.Series:
-    """CompositeScorer를 통해 RSI 변환 후 정규화 전 값을 확인하기 위해
-    단일 팩터 점수를 산출한다. 변환 검증은 순수 수학으로 수행."""
-    return pd.Series([_apply_rsi_transform(v) for v in rsi_values])
-
-
 # ─────────────────────────────────────────────────────────────
 # 변환 공식 수학적 정확성
 # ─────────────────────────────────────────────────────────────
