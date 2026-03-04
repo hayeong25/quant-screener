@@ -69,7 +69,7 @@ class BacktestEngine:
             tax = tc.get("tax_pct", 0) + tc.get("sec_fee_pct", 0)
             slippage = tc.get("slippage_pct", 0)
             fx = tc.get("fx_conversion_pct", 0)
-            self._round_trip_cost = (commission * 2 + tax + slippage * 2 + fx) / 100
+            self._round_trip_cost = (commission * 2 + tax + slippage * 2 + fx * 2) / 100
         else:
             # fallback: 기존 backtest 섹션
             self._round_trip_cost = (

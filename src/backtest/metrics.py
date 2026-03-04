@@ -41,6 +41,9 @@ class PerformanceMetrics:
     @staticmethod
     def sortino_ratio(returns: pd.Series, risk_free: float | None = None) -> float:
         """소르티노 비율 — 하방 리스크만 고려."""
+        if returns.empty or returns.isna().all():
+            return 0.0
+        returns = returns.dropna()
         if returns.empty:
             return 0.0
         rf = risk_free if risk_free is not None else PerformanceMetrics.RISK_FREE_RATE
