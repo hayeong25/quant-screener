@@ -488,7 +488,7 @@ def comprehensive_scoring(
     # 자가개선 시스템: 최적화된 가중치가 있으면 override
     adj_path = Path(config_dir).parent / "output" / "feedback" / f"weight_adjustments_{_mkt}.json"
     # config에서 스코어링 파라미터 로드 (캐시)
-    _uni_cfg_path = Path(config_dir).parent / "config" / "universe.yaml" if not (Path(config_dir) / "universe.yaml").exists() else Path(config_dir) / "universe.yaml"
+    _uni_cfg_path = Path(config_dir) / "universe.yaml"
     _uni_all = _load_universe_cfg(_uni_cfg_path)
     _scoring_cfg = _uni_all.get("scoring", {})
     _trend_bonus_cfg = _uni_all.get("trend_bonuses", {})
@@ -1249,9 +1249,8 @@ def _run_hourly_loop(
                     logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
             _remaining = 3600 - (time.time() - _start)
             _sleep = max(60, _remaining)  # 최소 60초 보장 (rate limit 폭주 방지)
-            if _sleep > 0:
-                logger.info("다음 실행: %.0f초 후", _sleep)
-                time.sleep(_sleep)
+            logger.info("다음 실행: %.0f초 후", _sleep)
+            time.sleep(_sleep)
         else:
             if was_open:
                 logger.info("%s 장 마감 — 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
