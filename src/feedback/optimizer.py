@@ -239,12 +239,18 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         for idx in np_data["date_indices"].values():
             recon_grp = reconstructed[idx]
             excess_grp = np_data["excess"][idx]
-            top_n = min(TOP_N, len(idx))
-            top_idx = np.argpartition(recon_grp, -top_n)[-top_n:]
-            top_excess = excess_grp[top_idx]
-            valid = top_excess[~np.isnan(top_excess)]
-            if len(valid) > 0:
-                total_excess += float(valid.mean())
+            # NaN 점수는 순위 계산에서 제외 (argpartition은 NaN을 최댓값으로 취급)
+            valid_mask = ~np.isnan(recon_grp)
+            recon_valid = recon_grp[valid_mask]
+            excess_valid = excess_grp[valid_mask]
+            if len(recon_valid) == 0:
+                continue
+            top_n = min(TOP_N, len(recon_valid))
+            top_idx = np.argpartition(recon_valid, -top_n)[-top_n:]
+            top_excess = excess_valid[top_idx]
+            valid_exc = top_excess[~np.isnan(top_excess)]
+            if len(valid_exc) > 0:
+                total_excess += float(valid_exc.mean())
 
         return total_excess / max(n_dates, 1)
 
