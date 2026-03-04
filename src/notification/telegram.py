@@ -300,8 +300,12 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         return [], [], []
 
     _key = "holdings_kr" if market == "KR" else "holdings"
-    with open(holdings_path, encoding="utf-8") as f:
-        holdings = (yaml.safe_load(f) or {}).get(_key, [])
+    try:
+        with open(holdings_path, encoding="utf-8") as f:
+            holdings = (yaml.safe_load(f) or {}).get(_key, [])
+    except Exception as e:
+        logger.warning("my_holdings.yaml 파싱 실패 — 보유 종목 분석 건너뜀: %s", e)
+        return [], [], []
     if not holdings:
         return [], [], []
 
@@ -546,8 +550,11 @@ def send_screening_alert(market: str = "US") -> bool:
     ][:10]
 
     market_label = market
+    # 데이터 수집률 경고 (50% 미만 시 알림에 표시)
+    _coverage_pct = meta.get("universe_coverage_pct", 100.0)
+    _coverage_warn = f" ⚠️ 데이터 수집률 {_coverage_pct:.0f}%" if _coverage_pct < 50 else ""
     lines = [
-        f"📊 <b>Quant Screener {market_label}</b>  ({updated})",
+        f"📊 <b>Quant Screener {market_label}</b>  ({updated}){_coverage_warn}",
         "",
         f"<b>1. TOP 추천</b> (상승 가능성 높음 + 지금 매수)",
     ]
