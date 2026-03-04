@@ -44,7 +44,8 @@ def _fetch_naver_fx():
         pass
     return None
 
-fx = yf.download("KRW=X", period="5d", progress=False, timeout=30)["Close"]
+_fx_raw = yf.download("KRW=X", period="5d", progress=False, timeout=30)
+fx = _fx_raw["Close"] if not _fx_raw.empty and "Close" in _fx_raw.columns else pd.Series(dtype=float)
 _fx_source = _yaml_data.get("fx_source", "naver")
 _fx_manual = _yaml_data.get("fx_manual")
 if _fx_source == "manual" and _fx_manual is not None:
@@ -111,7 +112,11 @@ if _price_source in ("naver", "naver_yf"):
         print("  네이버 시세 조회 실패, yfinance 폴백")
 
 print("5년 주가 다운로드 중...")
-prices_5y = yf.download(tickers, period="5y", auto_adjust=True, progress=False, timeout=30)["Close"]
+_raw_5y = yf.download(tickers, period="5y", auto_adjust=True, progress=False, timeout=30)
+if _raw_5y.empty or "Close" not in (_raw_5y.columns.get_level_values(0) if isinstance(_raw_5y.columns, pd.MultiIndex) else _raw_5y.columns):
+    print("주가 데이터 다운로드 실패 (yfinance rate limit 또는 네트워크 오류)")
+    import sys; sys.exit(1)
+prices_5y = _raw_5y["Close"]
 if isinstance(prices_5y, pd.Series):
     prices_5y = prices_5y.to_frame(tickers[0])
 print()

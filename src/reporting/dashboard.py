@@ -365,15 +365,16 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
 
     # 주가 데이터 (3개월) — timeout 설정
     prices = pd.DataFrame()
-    try:
-        prices = yf.download(
-            list(tickers), period="3mo", auto_adjust=True,
-            progress=False, timeout=15, threads=True,
-        )["Close"]
-        if isinstance(prices, pd.Series):
-            prices = prices.to_frame(name=list(tickers)[0])
-    except Exception as e:
-        logger.warning("3개월 주가 다운로드 실패: %s", e)
+    if tickers:
+        try:
+            prices = yf.download(
+                list(tickers), period="3mo", auto_adjust=True,
+                progress=False, timeout=15, threads=True,
+            )["Close"]
+            if isinstance(prices, pd.Series):
+                prices = prices.to_frame(name=list(tickers)[0])
+        except Exception as e:
+            logger.warning("3개월 주가 다운로드 실패: %s", e)
 
     # 시세 데이터 소스 설정
     _price_src = _load_fx_config().get("price_source", "yfinance") if market == "US" else "yfinance"
@@ -936,7 +937,11 @@ if my_holdings:
     st.subheader("현재 보유 종목")
 
     holding_tickers = [h.get("ticker", "") for h in my_holdings if h.get("ticker")]
-    hold_prices, hold_fx, hold_latest = load_prices_and_fx(tuple(holding_tickers), market=_market_code)
+    try:
+        hold_prices, hold_fx, hold_latest = load_prices_and_fx(tuple(holding_tickers), market=_market_code)
+    except Exception as _hp_e:
+        logger.warning("보유 종목 가격 로드 실패: %s", _hp_e)
+        hold_prices, hold_fx, hold_latest = pd.DataFrame(), 1450.0 if _market_code == "KR" else 1.0, {}
     fund_data = load_holding_fundamentals(tuple(holding_tickers))
 
     # 매도 설정 로드 (손절 기준 연동)

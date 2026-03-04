@@ -68,20 +68,26 @@ def register():
             cmd.extend(["/mo", task["mo"]])
 
         print(f"등록 중: {task['name']} — {task['desc']}")
-        result = subprocess.run(cmd, capture_output=True, text=True, shell=True)
-        if result.returncode == 0:
-            print(f"  ✓ 성공")
-        else:
-            err = result.stderr.strip() or result.stdout.strip()
-            print(f"  ✗ 실패: {err}")
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, shell=True)
+            if result.returncode == 0:
+                print(f"  ✓ 성공")
+            else:
+                err = result.stderr.strip() or result.stdout.strip()
+                print(f"  ✗ 실패: {err}")
+        except (FileNotFoundError, OSError) as e:
+            print(f"  ✗ subprocess 오류: {e}")
 
     print("\n=== 등록 상태 확인 ===")
     for task in TASKS:
-        result = subprocess.run(
-            ["schtasks", "/query", "/tn", task["name"]],
-            capture_output=True, text=True, shell=True,
-        )
-        status = "등록됨" if result.returncode == 0 else "미등록"
+        try:
+            result = subprocess.run(
+                ["schtasks", "/query", "/tn", task["name"]],
+                capture_output=True, text=True, shell=True,
+            )
+            status = "등록됨" if result.returncode == 0 else "미등록"
+        except (FileNotFoundError, OSError):
+            status = "확인 불가"
         print(f"  {task['name']}: {status}")
 
 

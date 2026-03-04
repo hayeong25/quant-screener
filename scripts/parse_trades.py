@@ -286,6 +286,13 @@ def main():
     if not pdf_password:
         raise SystemExit("환경변수 PDF_PASSWORD를 설정하세요. (예: set PDF_PASSWORD=xxxx)")
 
+    if not pdf1.exists():
+        raise SystemExit(f"PDF 파일을 찾을 수 없습니다: {pdf1}")
+    if not pdf2.exists():
+        raise SystemExit(f"PDF 파일을 찾을 수 없습니다: {pdf2}")
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+
     reader1 = pypdf.PdfReader(str(pdf1))
     reader1.decrypt(pdf_password)
     pages1 = [p.extract_text() or "" for p in reader1.pages]

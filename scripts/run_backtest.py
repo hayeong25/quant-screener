@@ -55,6 +55,10 @@ def main():
                         help="가격 데이터 기간 (yfinance format)")
     parser.add_argument("--log-level", default="INFO")
     args = parser.parse_args()
+    if args.top_n < 1:
+        parser.error(f"--top-n은 1 이상이어야 합니다 (입력값: {args.top_n})")
+    if args.lookback < 1:
+        parser.error(f"--lookback은 1 이상이어야 합니다 (입력값: {args.lookback})")
 
     logging.basicConfig(
         level=getattr(logging, args.log_level.upper(), logging.INFO),
