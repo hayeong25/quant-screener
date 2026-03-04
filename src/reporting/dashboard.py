@@ -143,8 +143,8 @@ def _load_fx_config() -> dict:
             with open(path, encoding="utf-8") as f:
                 data = yaml.safe_load(f) or {}
             return {k: data[k] for k in ("fx_source", "fx_manual", "price_source") if k in data}
-        except Exception:
-            pass
+        except Exception as e:
+            logger.warning("my_holdings.yaml 환율 설정 로드 실패: %s", e)
     return {}
 
 
@@ -163,12 +163,13 @@ def _fetch_naver_fx() -> float | None:
         url = "https://finance.naver.com/marketindex/"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         try:
-            resp = urllib.request.urlopen(req, timeout=8, context=ctx)
+            with urllib.request.urlopen(req, timeout=8, context=ctx) as resp:
+                html = resp.read().decode("euc-kr", errors="replace")
         except ssl.SSLError:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
-            resp = urllib.request.urlopen(req, timeout=8, context=ctx)
-        html = resp.read().decode("euc-kr", errors="replace")
+            with urllib.request.urlopen(req, timeout=8, context=ctx) as resp:
+                html = resp.read().decode("euc-kr", errors="replace")
         values = re.findall(r'<span class="value">([0-9,]+\.[0-9]+)</span>', html)
         if values:
             return float(values[0].replace(",", ""))  # 첫 번째 = USD/KRW
@@ -218,10 +219,12 @@ def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
             try:
                 req = urllib.request.Request(url, headers=headers)
                 try:
-                    resp = urllib.request.urlopen(req, timeout=5, context=ctx)
+                    with urllib.request.urlopen(req, timeout=5, context=ctx) as resp:
+                        raw = resp.read()
                 except ssl.SSLError:
-                    resp = urllib.request.urlopen(req, timeout=5, context=_ssl_fallback_ctx)
-                data = _json.loads(resp.read().decode("utf-8"))
+                    with urllib.request.urlopen(req, timeout=5, context=_ssl_fallback_ctx) as resp:
+                        raw = resp.read()
+                data = _json.loads(raw.decode("utf-8"))
                 price_str = data.get("closePrice")
                 if price_str is not None:
                     # 네이버 API는 천단위 콤마 포함 문자열 반환 가능
@@ -275,8 +278,8 @@ def _load_buy_prices(tickers: tuple[str, ...], holdings: list[dict]) -> dict[str
                         break
                 if bd not in _buy_fx:
                     _buy_fx[bd] = float(fxh.values.flat[0])
-        except Exception:
-            pass
+        except Exception as e:
+            logger.debug("매수일(%s) 환율 조회 실패 (손익 계산에 영향): %s", bd, e)
 
     for h in holdings:
         tk = h.get("ticker", "")
@@ -308,8 +311,8 @@ def _load_buy_prices(tickers: tuple[str, ...], holdings: list[dict]) -> dict[str
                 )["Close"]
                 if len(hist) > 0:
                     result[tk] = float(hist.values.flat[0])
-            except Exception:
-                pass
+            except Exception as e:
+                logger.debug("매수일 종가 조회 실패 (%s, %s): %s", tk, buy_date, e)
     return result
 
 
@@ -850,7 +853,8 @@ for ticker in top30_tickers:
     if buy_style in ("단타", "스윙(1~4주)"):
         try:
             _sell_by = estimate_sell_date(buy_style, ts, _factor_scores)
-        except Exception:
+        except Exception as e:
+            logger.debug("예상 매도일 계산 실패 (%s): %s", ticker, e)
             _sell_by = ""
 
     _style_display = buy_style if buy_style and buy_style != "판단 불가" else "-"
@@ -960,8 +964,8 @@ if my_holdings:
         if _hsc_path.exists():
             with open(_hsc_path, encoding="utf-8") as _hscf:
                 _hold_sell_cfg = (yaml.safe_load(_hscf) or {}).get("sell_signals", {})
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("매도 설정 로드 실패, 기본값 사용: %s", e)
     _hold_stop_loss = _hold_sell_cfg.get("stop_loss_pct", -10.0)
 
     # 보유 종목 평가 — 공유 모듈 사용
@@ -1025,8 +1029,8 @@ if my_holdings:
                             if h.get("buy_date"):
                                 try:
                                     _hd = (pd.Timestamp.now() - pd.Timestamp(h["buy_date"])).days
-                                except Exception:
-                                    pass
+                                except Exception as e:
+                                    logger.debug("보유종목 %s buy_date 파싱 실패: %s", tk, e)
                             _sell_check = compute_sell_signals(ts, _cpu_h, hold_days=_hd, config=_hold_sell_cfg)
                             if _sell_check.urgency >= 5:
                                 add_buy = "추가 매수 비추"
