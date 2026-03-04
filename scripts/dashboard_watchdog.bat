@@ -35,12 +35,13 @@ echo [%date% %time%] Starting dashboard... >> output\dashboard_watchdog.log
 %PYTHON% -m streamlit run src\reporting\dashboard.py --server.port 8501 --server.headless true
 set EC=%errorlevel%
 
-REM exitcode 0 = normal stop -> reset counter
+REM exitcode 0 = normal stop -> reset counter; else increment failure count
 if %EC%==0 (
     set DELAY=5
     set FAILURES=0
+) else (
+    set /a FAILURES+=1
 )
-set /a FAILURES+=1
 echo [%date% %time%] Dashboard stopped (EC=%EC%, failure #%FAILURES%). Restarting in %DELAY%s... >> output\dashboard_watchdog.log
 
 REM 20회 연속 실패 → 10분 대기 후 리셋 (영구 종료 안 함)
