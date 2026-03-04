@@ -24,6 +24,11 @@ fx_source: "naver"
 price_source: "naver_yf"
 
 holdings:
+  - ticker: "DCI"
+    name: "도널드슨"
+    shares: 1.0
+    cost_krw: 132071
+
   - ticker: "MLM"
     name: "마틴 마리에타 머티리얼스"
     shares: 1.0
@@ -38,8 +43,8 @@ holdings:
 
   - ticker: "MRK"
     name: "머크"
-    shares: 0.457701
-    cost_krw: 77013
+    shares: 0.570576
+    cost_krw: 96529
     buy_date: "2026-02-06"
 
   - ticker: "MNST"
@@ -49,27 +54,27 @@ holdings:
 
   - ticker: "MLI"
     name: "뮬러 인더스트리스"
-    shares: 5.0
-    cost_krw: 856503
+    shares: 7.0
+    cost_krw: 1187333
     buy_date: "2026-02-19"
     buy_usd: 118.47
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.223685
-    cost_krw: 555112
+    shares: 1.268313
+    cost_krw: 574642
     buy_date: "2025-12-01"
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 1.223502
-    cost_krw: 555111
+    shares: 1.268111
+    cost_krw: 574641
     buy_date: "2025-12-01"
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.659193
-    cost_krw: 3133587
+    shares: 8.710480
+    cost_krw: 3153117
     buy_date: "2025-12-01"
 
   - ticker: "AM"
@@ -77,10 +82,15 @@ holdings:
     shares: 1.0
     cost_krw: 32564
 
-  - ticker: "ONDS"
-    name: "온다스"
+  - ticker: "WTS"
+    name: "와츠 워터 테크놀로지스"
     shares: 1.0
-    cost_krw: 16282
+    cost_krw: 453127
+
+  - ticker: "WWD"
+    name: "우드워드"
+    shares: 1.0
+    cost_krw: 544289
 
   - ticker: "INCY"
     name: "인사이트"
@@ -103,12 +113,10 @@ holdings:
     buy_date: "2026-02-19"
     buy_usd: 346.19
 
-  - ticker: "COLL"
-    name: "콜레지움 파마슈티컬"
+  - ticker: "CMI"
+    name: "커민스"
     shares: 1.0
-    cost_krw: 66093
-    buy_date: "2026-02-19"
-    buy_usd: 45.79
+    cost_krw: 793919
 
   - ticker: "FHI"
     name: "페더레이티드 헤르메스"
@@ -120,7 +128,22 @@ holdings:
   - ticker: "FEIM"
     name: "프리퀀시 일렉트로닉스"
     shares: 1.0
-    cost_krw: 78319
+    cost_krw: 82700
+
+  - ticker: "DGRO"
+    name: "아이셰어즈 배당성장주 ETF"
+    shares: 1.0
+    cost_krw: 103894
+
+  - ticker: "DGRW"
+    name: "위즈덤트리 퀄리티 배당 성장 ETF"
+    shares: 1.0
+    cost_krw: 130865
+
+  - ticker: "DVY"
+    name: "아이셰어즈 고배당 ETF"
+    shares: 1.0
+    cost_krw: 218367
 
   - ticker: "WILC"
     name: "G 윌리 푸드"
@@ -129,8 +152,8 @@ holdings:
 
   - ticker: "JEPQ"
     name: "JP모건 나스닥 프리미엄 인컴 ETF"
-    shares: 1.0
-    cost_krw: 82923
+    shares: 2.0
+    cost_krw: 163793
     buy_date: "2026-02-19"
     buy_usd: 57.45
 
@@ -143,8 +166,8 @@ holdings:
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 0.950235
-    cost_krw: 852580
+    shares: 0.972664
+    cost_krw: 872110
     buy_date: "2025-12-01"
 
   - ticker: "QYLD"
@@ -154,12 +177,22 @@ holdings:
     buy_date: "2026-02-19"
     buy_usd: 17.53
 
+  - ticker: "RDVY"
+    name: "퍼스트트러스트 배당성장주 ETF"
+    shares: 1.0
+    cost_krw: 100851
+
   - ticker: "RTX"
     name: "RTX"
     shares: 1.0
     cost_krw: 285429
     buy_date: "2026-02-19"
     buy_usd: 197.94
+
+  - ticker: "VIG"
+    name: "뱅가드 미국 배당성장주 ETF"
+    shares: 1.0
+    cost_krw: 319692
 
   - ticker: "VOO"
     name: "뱅가드 S&P 500 ETF"

@@ -972,13 +972,9 @@ if my_holdings:
     def _holding_assess(ts, pnl_pct, fund_info):
         return assess_holding(ts, pnl_pct, fund_info, stop_loss_pct=_hold_stop_loss)
 
-    # 매수일 주가 로드 (증권사식 손익 계산용)
-    buy_prices = _load_buy_prices(tuple(holding_tickers), my_holdings)
-
     hold_rows = []
     total_cost = 0
     total_value = 0
-    total_stock_pnl = 0  # 증권사식: 주가 손익 합계
 
     for h in my_holdings:
         tk = h.get("ticker", "")
@@ -996,6 +992,7 @@ if my_holdings:
             add_buy = "판단 불가"
             rec_qty = "-"
             _h_latest = 0.0
+            pnl_pct_raw = 0.0  # 평가·표시에 공통으로 사용하는 손익률
 
             if not hold_prices.empty and tk in hold_prices.columns:
                 ts = hold_prices[tk].dropna()
@@ -1008,6 +1005,7 @@ if my_holdings:
 
                 if len(ts) > 0:
                     # buy_usd 기반 순수 주가 손익률 (텔레그램/매도 시그널과 일관성)
+                    # → 테이블 "수익률" 열도 동일 기준으로 표시하여 평가와 일치
                     _buy_usd_val = h.get("buy_usd")
                     if _buy_usd_val is not None and _market_code != "KR":
                         _cost_per = float(_buy_usd_val)
@@ -1046,22 +1044,6 @@ if my_holdings:
 
             total_value += current_val
 
-            # 증권사식 주가 손익: (현재가 - 매수가) × 수량 × 현재환율
-            _buy_p = buy_prices.get(tk)
-            if _buy_p is not None and _h_latest > 0:
-                _stock_pnl = (_h_latest - _buy_p) * shares * hold_fx
-                total_stock_pnl += _stock_pnl
-            else:
-                # 매수가 없으면 우리 방식으로 대체
-                total_stock_pnl += current_val - cost
-
-            if current_val > 0 and cost > 0:
-                pnl = current_val - cost
-                pnl_pct = pnl / cost * 100
-            else:
-                pnl = 0
-                pnl_pct = 0
-
             hold_rows.append({
                 "기업명": nm,
                 "추가 매수 추천": add_buy,
@@ -1070,7 +1052,7 @@ if my_holdings:
                 "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
                 "투자원금(원)": f"₩{cost:,}",
                 "현재가치(원)": f"₩{current_val:,}" if current_val else "-",
-                "수익률": f"{pnl_pct:+.1f}%" if current_val else "-",
+                "수익률": f"{pnl_pct_raw:+.1f}%" if current_val else "-",
                 "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
                 "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             })
