@@ -984,11 +984,11 @@ def main() -> None:
 
     # ── 5. 유니버스 필터링 ──
     factor_df = apply_universe_filter(
-        factor_df, fundamentals, close_prices, f"{config_dir}/universe.yaml"
+        factor_df, fundamentals, close_prices, str(Path(config_dir) / "universe.yaml")
     )
 
     # ── 6. 스코어링 ──
-    registry = FactorRegistry(f"{config_dir}/factors.yaml")
+    registry = FactorRegistry(str(Path(config_dir) / "factors.yaml"))
     scorer = CompositeScorer(registry)
 
     # 스코어링에 사용할 팩터만 추출 + sector_neutral용 sector 컬럼 포함
@@ -1011,7 +1011,7 @@ def main() -> None:
     scored_df = scorer.score(scoring_input)
 
     # ── 7. 포트폴리오 구성 ──
-    constructor = PortfolioConstructor(f"{config_dir}/universe.yaml")
+    constructor = PortfolioConstructor(str(Path(config_dir) / "universe.yaml"))
     portfolio = constructor.equal_weight(scored_df)
     _sec_map = factor_df["sector"] if "sector" in factor_df.columns else None
     portfolio = constructor.apply_constraints(portfolio, sector_map=_sec_map)

@@ -480,10 +480,10 @@ def comprehensive_scoring(
     # 안정형 팩터 스코어 (최적화 가중치 override 포함)
     # KR 시장은 수급 팩터 포함 전용 설정, US는 안정형 설정
     _factor_cfg = "factors_kr.yaml" if _mkt == "KR" else "factors_conservative.yaml"
-    _factor_path = f"{config_dir}/{_factor_cfg}"
-    if not Path(_factor_path).exists():
-        _factor_path = f"{config_dir}/factors_conservative.yaml"
-    registry = FactorRegistry(_factor_path)
+    _factor_path = Path(config_dir) / _factor_cfg
+    if not _factor_path.exists():
+        _factor_path = Path(config_dir) / "factors_conservative.yaml"
+    registry = FactorRegistry(str(_factor_path))
 
     # 자가개선 시스템: 최적화된 가중치가 있으면 override
     adj_path = Path(config_dir).parent / "output" / "feedback" / f"weight_adjustments_{_mkt}.json"
@@ -664,7 +664,7 @@ def comprehensive_scoring(
         effective_top_n = top_n
 
     # 포트폴리오 구성
-    constructor = PortfolioConstructor(f"{config_dir}/universe.yaml")
+    constructor = PortfolioConstructor(str(Path(config_dir) / "universe.yaml"))
     constructor._top_n = len(top)
     portfolio = constructor.equal_weight(result[save_cols].loc[top.index])
     _port_cfg = _uni_all.get("portfolio", {})
@@ -1021,7 +1021,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     # 5) 팩터 계산
     factor_df = calculate_factors(fundamentals, close, spy, volume)
     factor_df.insert(0, "company_name", factor_df.index.map(lambda t: name_map.get(t, "")))
-    factor_df = apply_universe_filter(factor_df, fundamentals, close, f"{config_dir}/universe.yaml", market=market)
+    factor_df = apply_universe_filter(factor_df, fundamentals, close, str(Path(config_dir) / "universe.yaml"), market=market)
 
     # KR 수급 팩터 추가
     if market == "KR" and not kr_flow_df.empty:
