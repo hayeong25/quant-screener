@@ -932,7 +932,8 @@ if my_holdings:
             add_buy = "판단 불가"
             rec_qty = "-"
             _h_latest = 0.0
-            pnl_pct_raw = 0.0  # 평가·표시에 공통으로 사용하는 손익률
+            pnl_pct_raw = 0.0   # 평가 로직(매도시그널/보유평가)에 사용하는 손익률 (USD 기준)
+            pnl_pct_display = 0.0  # 테이블 "수익률" 열 표시용 — 항상 KRW 기준 (투자원금과 일관성)
 
             if not hold_prices.empty and tk in hold_prices.columns:
                 ts = hold_prices[tk].dropna()
@@ -944,14 +945,15 @@ if my_holdings:
                     avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
 
                 if len(ts) > 0:
-                    # buy_usd 기반 순수 주가 손익률 (텔레그램/매도 시그널과 일관성)
-                    # → 테이블 "수익률" 열도 동일 기준으로 표시하여 평가와 일치
+                    # 표시용: KRW 기준 수익률 (현재가치원 / 투자원금원 와 일관성 유지)
+                    pnl_pct_display = ((current_val - cost) / cost * 100) if cost > 0 else 0
+                    # 평가용: buy_usd 기반 순수 주가 손익률 (매도시그널/보유평가 입력값)
                     _buy_usd_val = h.get("buy_usd")
                     if _buy_usd_val is not None and _market_code != "KR":
                         _cost_per = float(_buy_usd_val)
                         pnl_pct_raw = ((_h_latest / _cost_per - 1) * 100) if _cost_per > 0 else 0
                     else:
-                        pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
+                        pnl_pct_raw = pnl_pct_display
                     try:
                         add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
                         # 매도 시그널과 일관성: urgency >= 3이면 매수 추천 억제
@@ -992,7 +994,7 @@ if my_holdings:
                 "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
                 "투자원금(원)": f"₩{cost:,}",
                 "현재가치(원)": f"₩{current_val:,}" if current_val else "-",
-                "수익률": f"{pnl_pct_raw:+.1f}%" if current_val else "-",
+                "수익률": f"{pnl_pct_display:+.1f}%" if current_val else "-",
                 "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
                 "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             })
