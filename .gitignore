@@ -48,3 +48,4 @@ logs/
 # Tool configs (local)
 .claude/
 .streamlit/
+.hypothesis/
