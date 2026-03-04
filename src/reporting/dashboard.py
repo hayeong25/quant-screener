@@ -717,8 +717,7 @@ if updated_at:
 else:
     st.caption(_market_status)
 
-top30 = screening.head(30).copy()
-top30_tickers = top30.index.tolist()
+top30_tickers = screening.head(30).index.tolist()
 
 # 가격/환율 데이터 로드
 prices_3m, fx_rate, latest_prices = load_prices_and_fx(tuple(top30_tickers), _market_code)
