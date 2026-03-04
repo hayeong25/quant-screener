@@ -17,7 +17,7 @@ class TestRsiTransform:
 
         raw[mid] = (raw[mid] - 50) * (70 - raw[mid])
         raw[high] = -(raw[high] - 70) * 1.5
-        raw[low] = 0.0
+        raw[low] = (raw[low] - 50)
         return raw
 
     def test_rsi_60_is_peak(self):
@@ -44,9 +44,13 @@ class TestRsiTransform:
         assert result.iloc[2] < result.iloc[1]  # 80 < 75 (더 큰 페널티)
 
     def test_rsi_50_boundary(self):
-        """RSI 50 이하 → 0."""
+        """RSI 50 이하 → 음수 (과매도 깊이 반영)."""
         result = self._transform_rsi([30, 40, 50])
-        assert all(result == 0.0)
+        assert result.iloc[2] == 0.0   # RSI=50 → 50-50 = 0
+        assert result.iloc[1] == -10.0  # RSI=40 → 40-50 = -10
+        assert result.iloc[0] == -20.0  # RSI=30 → 30-50 = -20
+        # 과매도가 깊을수록 더 낮은 점수
+        assert result.iloc[0] < result.iloc[1] < result.iloc[2]
 
     def test_rsi_symmetry_around_60(self):
         """60 중심 대칭: RSI 55와 65가 동일한 변환값."""

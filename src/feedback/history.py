@@ -145,8 +145,10 @@ def save_recommendations(
 
             # 투자 스타일 분류 (보유종목은 팩터 없이 기술적만)
             _buy_style_h = "판단 불가"
-            if ticker in prices.columns and len(ts) >= 20:
-                _buy_style_h, _ = classify_buy_style(ts)
+            if ticker in prices.columns:
+                _ts_h = prices[ticker].dropna()
+                if len(_ts_h) >= 20:
+                    _buy_style_h, _ = classify_buy_style(_ts_h)
 
             rows.append({
                 "date": date,

@@ -101,19 +101,19 @@ class CompositeScorer:
 
                 raw = factor_df[factor.name]
 
-                # RSI 비선형 변환: 60이 최고점, 50/70에서 0, 70+ 페널티
+                # RSI 비선형 변환: 60이 최고점(100), 50/70에서 0, 양 극단 페널티
                 if factor.name == "rsi_14":
                     raw = raw.astype(float).copy()
                     mid = (raw > 50) & (raw < 70)
                     high = raw >= 70
                     low = raw <= 50
                     # 50~70 구간: 이차함수로 60이 정점(최대 100)
-                    # (raw-50)*(70-raw) → 60일 때 최대 100
                     raw[mid] = (raw[mid] - 50) * (70 - raw[mid])
                     # 70+ 과매수 페널티: 음수 (70=0에서 감소)
                     raw[high] = -(raw[high] - 70) * 1.5
-                    # 50 이하: 0 (과매도 — 모멘텀 팩터에서 불리)
-                    raw[low] = 0.0
+                    # 50 이하 과매도: 음수 선형 (50=0, 30=-20, 0=-50)
+                    # 과매도 깊이를 구분하되 mid 정점보다 항상 낮음
+                    raw[low] = (raw[low] - 50)
 
                 normalized = self._normalize_factor(
                     raw,

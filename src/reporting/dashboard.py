@@ -948,7 +948,7 @@ if my_holdings:
         hold_prices, hold_fx, hold_latest = load_prices_and_fx(tuple(holding_tickers), market=_market_code)
     except Exception as _hp_e:
         logger.warning("보유 종목 가격 로드 실패: %s", _hp_e)
-        hold_prices, hold_fx, hold_latest = pd.DataFrame(), 1450.0 if _market_code == "KR" else 1.0, {}
+        hold_prices, hold_fx, hold_latest = pd.DataFrame(), 1.0 if _market_code == "KR" else 1450.0, {}
     fund_data = load_holding_fundamentals(tuple(holding_tickers))
 
     # 매도 설정 로드 (손절 기준 연동)
@@ -1001,7 +1001,13 @@ if my_holdings:
                     avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
 
                 if len(ts) > 0:
-                    pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
+                    # buy_usd 기반 순수 주가 손익률 (텔레그램/매도 시그널과 일관성)
+                    _buy_usd_val = h.get("buy_usd")
+                    if _buy_usd_val is not None and _market_code != "KR":
+                        _cost_per = float(_buy_usd_val)
+                        pnl_pct_raw = ((_h_latest / _cost_per - 1) * 100) if _cost_per > 0 else 0
+                    else:
+                        pnl_pct_raw = ((current_val - cost) / cost * 100) if cost > 0 else 0
                     try:
                         add_buy, stop_loss, rec_qty = _holding_assess(ts, pnl_pct_raw, fund_data.get(tk, {}))
                         # 매도 시그널과 일관성: urgency >= 3이면 매수 추천 억제
