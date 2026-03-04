@@ -569,7 +569,8 @@ class TestR125Fixes:
         수정 후:   urgency = min(max(7-2, 2), 4) = 4 → label='매도 권장'
         """
         # compute_sell_signals 내부 urgency 계산을 직접 검증하기 위해
-        # 강제로 urgency=7 상황 재현: 데스크로스(2)+트레일링(2)+연속7일하락(2)+MA20이탈(1)=7
+        # 강제로 urgency=7 상황 재현: 데스크로스(2)+트레일링(3)+연속7일하락(2)+MA20이탈(1)=8
+        # (손실 구간이므로 트레일링은 +2가 아닌 +3)
         # + 반등 조건(above_ma200 또는 golden_cross)을 동시 충족
         n = 250
         part1 = np.linspace(60, 140, 150)
