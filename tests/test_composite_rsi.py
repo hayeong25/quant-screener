@@ -219,8 +219,8 @@ class TestRSIInCompositeScorer:
 
     def test_rsi_mid_range_ordering(self):
         """mid 범위 내 RSI 변환 순서 확인.
-        변환 공식 f(x)=x+(x-50)(70-x)/100*3은 50~70 구간에서 단조 증가이므로
-        RSI=65(67.25) > RSI=60(63.0) > RSI=55(57.25).
+        변환 공식 f(x)=(x-50)(70-x)는 이차함수로 60이 정점(100).
+        RSI=60(100) > RSI=55(75) = RSI=65(75).
         desc 방향이므로 변환값이 큰 종목이 높은 점수."""
         reg = _make_rsi_registry()
         scorer = CompositeScorer(reg)
@@ -229,10 +229,11 @@ class TestRSIInCompositeScorer:
             index=[f"T{i}" for i in range(7)],
         )
         result = scorer.score(df)
-        # RSI=65 (T4) 변환값 67.25가 가장 큼 → 1위
-        assert result.loc["T4", "rank"] == 1
-        # RSI=60 (T3) 변환값 63.0 → 2위
-        assert result.loc["T3", "rank"] == 2
+        # RSI=60 (T3) 변환값 100이 가장 큼 → 1위
+        assert result.loc["T3", "rank"] == 1
+        # RSI=55 (T2)와 RSI=65 (T4)는 동점(75) → rank 2 또는 3
+        assert result.loc["T2", "rank"] <= 3
+        assert result.loc["T4", "rank"] <= 3
 
     def test_all_nan_rsi(self):
         """모든 RSI가 NaN인 경우."""

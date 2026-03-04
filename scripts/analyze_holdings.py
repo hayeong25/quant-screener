@@ -29,19 +29,22 @@ def _fetch_naver_fx():
     import ssl, urllib.request, re
     try:
         ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
         req = urllib.request.Request(
             "https://finance.naver.com/marketindex/",
             headers={"User-Agent": "Mozilla/5.0"},
         )
-        resp = urllib.request.urlopen(req, timeout=8, context=ctx)
+        try:
+            resp = urllib.request.urlopen(req, timeout=8, context=ctx)
+        except ssl.SSLError:
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            resp = urllib.request.urlopen(req, timeout=8, context=ctx)
         html = resp.read().decode("euc-kr", errors="replace")
         values = re.findall(r'<span class="value">([0-9,]+\.[0-9]+)</span>', html)
         if values:
             return float(values[0].replace(",", ""))
-    except Exception:
-        pass
+    except Exception as _e:
+        print(f"  네이버 환율 조회 실패: {type(_e).__name__}")
     return None
 
 _fx_raw = yf.download("KRW=X", period="5d", progress=False, timeout=30)
@@ -71,8 +74,9 @@ def _fetch_naver_stock_prices(tickers_list):
     import ssl, urllib.request, json as _json
     result = {}
     ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    _ssl_fallback_ctx = ssl.create_default_context()
+    _ssl_fallback_ctx.check_hostname = False
+    _ssl_fallback_ctx.verify_mode = ssl.CERT_NONE
     headers = {
         "User-Agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36",
         "Referer": "https://m.stock.naver.com/",
@@ -83,7 +87,10 @@ def _fetch_naver_stock_prices(tickers_list):
             url = f"https://api.stock.naver.com/stock/{code}/basic"
             try:
                 req = urllib.request.Request(url, headers=headers)
-                resp = urllib.request.urlopen(req, timeout=5, context=ctx)
+                try:
+                    resp = urllib.request.urlopen(req, timeout=5, context=ctx)
+                except ssl.SSLError:
+                    resp = urllib.request.urlopen(req, timeout=5, context=_ssl_fallback_ctx)
                 data = _json.loads(resp.read().decode("utf-8"))
                 price_str = data.get("closePrice")
                 if price_str is not None:

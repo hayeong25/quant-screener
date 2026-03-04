@@ -160,11 +160,14 @@ def _fetch_naver_fx() -> float | None:
 
     try:
         ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
         url = "https://finance.naver.com/marketindex/"
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        resp = urllib.request.urlopen(req, timeout=8, context=ctx)
+        try:
+            resp = urllib.request.urlopen(req, timeout=8, context=ctx)
+        except ssl.SSLError:
+            ctx.check_hostname = False
+            ctx.verify_mode = ssl.CERT_NONE
+            resp = urllib.request.urlopen(req, timeout=8, context=ctx)
         html = resp.read().decode("euc-kr", errors="replace")
         values = re.findall(r'<span class="value">([0-9,]+\.[0-9]+)</span>', html)
         if values:
@@ -199,8 +202,9 @@ def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
 
     result: dict[str, float] = {}
     ctx = ssl.create_default_context()
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_NONE
+    _ssl_fallback_ctx = ssl.create_default_context()
+    _ssl_fallback_ctx.check_hostname = False
+    _ssl_fallback_ctx.verify_mode = ssl.CERT_NONE
     headers = {
         "User-Agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36",
         "Referer": "https://m.stock.naver.com/",
@@ -213,7 +217,10 @@ def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
             url = f"https://api.stock.naver.com/stock/{code}/basic"
             try:
                 req = urllib.request.Request(url, headers=headers)
-                resp = urllib.request.urlopen(req, timeout=5, context=ctx)
+                try:
+                    resp = urllib.request.urlopen(req, timeout=5, context=ctx)
+                except ssl.SSLError:
+                    resp = urllib.request.urlopen(req, timeout=5, context=_ssl_fallback_ctx)
                 data = _json.loads(resp.read().decode("utf-8"))
                 price_str = data.get("closePrice")
                 if price_str is not None:

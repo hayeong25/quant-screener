@@ -178,32 +178,30 @@ class TestRSITransform:
         df = pd.DataFrame({"rsi_14": [0, 50, 50.01, 69.99, 70, 100]},
                           index=["A", "B", "C", "D", "E", "F"])
         result = scorer.score(df)
-        # RSI=50: 중립, 보너스 없음 (mid 범위 밖)
-        # RSI=50.01: 아주 약간 보너스
+        # RSI=50: 0, RSI=50.01: 아주 약간 양수 보너스
         assert result.loc["C", "composite_score"] >= result.loc["B", "composite_score"]
-        # RSI=70: 과매수 경계 → 70으로 매핑 (연속 전환)
-        # RSI=100: 극단 과매수 → 25로 매핑
+        # RSI=70: 과매수 경계(0) > RSI=100 극단 과매수(-45)
         assert result.loc["E", "composite_score"] > result.loc["F", "composite_score"]
-        # RSI=0: 최하위
-        assert result.loc["A", "rank"] >= 5  # 0은 거의 최하위
+        # RSI=0과 RSI=50은 둘 다 변환값 0 — 동일 rank 범위
+        assert result.loc["A", "rank"] >= 3  # 하위권
 
     def test_rsi_transform_continuity_at_70(self, rsi_registry):
-        """RSI 70 경계에서 변환 원시값이 연속이어야 한다 (불연속 방지)."""
-        # percentile ranking이 아닌 raw 변환값 자체의 연속성을 검증
-        # (소수의 데이터 포인트에서 percentile은 이산적이므로)
+        """RSI 70 경계에서 변환 원시값의 순서가 일관되어야 한다."""
+        # 새 변환: mid=(x-50)(70-x), high=-(x-70)*1.5
         import numpy as np
         rsi_values = np.array([69.5, 69.9, 70.0, 70.1, 70.5])
         transformed = rsi_values.copy().astype(float)
         mid = (rsi_values > 50) & (rsi_values < 70)
         high = rsi_values >= 70
-        transformed[mid] = rsi_values[mid] + (rsi_values[mid] - 50) * (70 - rsi_values[mid]) / 100 * 3
-        transformed[high] = 70 - (rsi_values[high] - 70) * 1.5
-        # 69.9 → 70.0 전환에서 연속이어야 함 (이전 버그: ~20점 차이)
+        low = rsi_values <= 50
+        transformed[mid] = (rsi_values[mid] - 50) * (70 - rsi_values[mid])
+        transformed[high] = -(rsi_values[high] - 70) * 1.5
+        transformed[low] = 0.0
+        # 69.9 → 1.99, 70.0 → 0, 70.1 → -0.15: 단조 감소 (올바른 순서)
         for i in range(len(transformed) - 1):
-            diff = abs(transformed[i] - transformed[i + 1])
-            assert diff < 2.0, \
+            assert transformed[i] > transformed[i + 1], \
                 f"RSI {rsi_values[i]:.1f}({transformed[i]:.1f}) vs {rsi_values[i+1]:.1f}({transformed[i+1]:.1f}): " \
-                f"diff={diff:.1f} > 2.0 (discontinuity)"
+                f"transformed[{i}]={transformed[i]:.2f} should > transformed[{i+1}]={transformed[i+1]:.2f}"
 
     def test_rsi_flat_series_returns_50(self):
         """완전 횡보 시 RSI=50 반환."""
