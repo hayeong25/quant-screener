@@ -50,6 +50,10 @@ class PortfolioConstructor:
             logger.warning("점수비례 포트폴리오: 선별 종목 없음")
             return pd.DataFrame(columns=["weight", "composite_score"])
         scores = top["composite_score"].clip(lower=0)
+        # NaN composite_score → 0으로 대체 (현금 취급, 보수적 접근)
+        if scores.isna().any():
+            logger.warning("점수비례: NaN 점수 %d건 → 0으로 대체", scores.isna().sum())
+            scores = scores.fillna(0.0)
         total_score = scores.sum()
         if abs(total_score) < 1e-10:
             logger.warning("점수비례: 점수 합계 ≈ 0 — equal_weight 폴백")
@@ -193,6 +197,9 @@ class PortfolioConstructor:
         if abs(_total - 1.0) > 1e-10 and _total > 1e-10:
             result["weight"] = result["weight"] / _total
 
-        logger.info("제약 적용 후: max=%.2f%%, min=%.2f%%",
-                     result["weight"].max() * 100, result["weight"].min() * 100)
+        if not result.empty:
+            logger.info("제약 적용 후: max=%.2f%%, min=%.2f%%",
+                         result["weight"].max() * 100, result["weight"].min() * 100)
+        else:
+            logger.warning("제약 적용: 빈 포트폴리오")
         return result
