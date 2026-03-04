@@ -312,6 +312,22 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         with open(settings_path, encoding="utf-8") as f:
             sell_cfg = (yaml.safe_load(f) or {}).get("sell_signals")
 
+    # 레짐별 손절 기준 반영 (meta JSON에서 로드)
+    _meta_path = PROJECT_ROOT / "output" / f"meta_{market}.json"
+    if _meta_path.exists():
+        try:
+            with open(_meta_path, encoding="utf-8") as f:
+                _meta = json.load(f)
+            _regime_adj = (_meta.get("regime") or {}).get("adjustments") or {}
+            _regime_stop = _regime_adj.get("stop_loss_pct")
+            if _regime_stop is not None:
+                if sell_cfg is None:
+                    sell_cfg = {}
+                sell_cfg["stop_loss_pct"] = _regime_stop
+                logger.debug("레짐 손절 기준 적용: %.1f%%", _regime_stop)
+        except Exception as e:
+            logger.debug("레짐 meta 로드 실패: %s", e)
+
     tickers = [h.get("ticker", "") for h in holdings if h.get("ticker")]
     if not tickers:
         return [], [], []

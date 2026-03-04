@@ -892,6 +892,20 @@ if my_holdings:
                 _hold_sell_cfg = (yaml.safe_load(_hscf) or {}).get("sell_signals", {})
     except Exception as e:
         logger.warning("매도 설정 로드 실패, 기본값 사용: %s", e)
+
+    # 레짐별 손절 기준 반영 (meta JSON에서 로드)
+    _meta_sell_path = ROOT / "output" / f"meta_{_market_code}.json"
+    if _meta_sell_path.exists():
+        try:
+            with open(_meta_sell_path, encoding="utf-8") as _msf:
+                _meta_sell = json.load(_msf)
+            _regime_adj_d = (_meta_sell.get("regime") or {}).get("adjustments") or {}
+            _regime_stop_d = _regime_adj_d.get("stop_loss_pct")
+            if _regime_stop_d is not None:
+                _hold_sell_cfg["stop_loss_pct"] = _regime_stop_d
+        except Exception as e:
+            logger.debug("레짐 meta 로드 실패: %s", e)
+
     _hold_stop_loss = _hold_sell_cfg.get("stop_loss_pct", -10.0)
 
     # 보유 종목 평가 — 공유 모듈 사용
@@ -1153,6 +1167,18 @@ if my_holdings:
                     _sell_cfg = (yaml.safe_load(_scf) or {}).get("sell_signals")
         except Exception as e:
             logger.debug("매도 시그널 설정 로드 실패: %s", e)
+        # 레짐별 손절 기준 반영
+        if _meta_sell_path.exists():
+            try:
+                with open(_meta_sell_path, encoding="utf-8") as _msf2:
+                    _meta_sell2 = json.load(_msf2)
+                _rs2 = (_meta_sell2.get("regime") or {}).get("adjustments") or {}
+                if _rs2.get("stop_loss_pct") is not None:
+                    if _sell_cfg is None:
+                        _sell_cfg = {}
+                    _sell_cfg["stop_loss_pct"] = _rs2["stop_loss_pct"]
+            except Exception:
+                pass
         # 매도 시그널용 FX: 이미 로드된 hold_fx 사용
         _sell_fx = hold_fx
         _sell_rows = []
