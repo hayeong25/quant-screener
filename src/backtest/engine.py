@@ -155,10 +155,6 @@ class BacktestEngine:
                 tk: 1.0 / len(top_stocks) for tk in top_stocks.index
             }
 
-            # 거래비용 계산: 회전율 × 왕복 총 비용
-            turnover = self._calc_turnover(prev_holdings, new_holdings)
-            round_trip_cost = turnover * self._round_trip_cost
-
             # 리밸런싱 ~ 다음 리밸런싱 구간의 일별 수익률
             mask = (daily_returns.index > reb_date) & (daily_returns.index <= next_date)
             period_ret = daily_returns.loc[mask]
@@ -179,6 +175,12 @@ class BacktestEngine:
                 {t: new_holdings[t] for t in avail_tickers}
             )
             weights = weights / weights.sum()  # 사용 가능 종목으로 재정규화
+            actual_new_holdings = weights.to_dict()
+
+            # 거래비용 계산: 실제 집행 가중치 기준 회전율 × 왕복 총 비용
+            # prev_holdings도 이전 기간의 실제 집행 가중치이므로 정확한 회전율 계산 가능
+            turnover = self._calc_turnover(prev_holdings, actual_new_holdings)
+            round_trip_cost = turnover * self._round_trip_cost
 
             port_daily = (period_ret[avail_tickers] * weights).sum(axis=1)
 
@@ -217,7 +219,7 @@ class BacktestEngine:
                     if tk in top_stocks.index else 0.0,
                 })
             for tk in prev_holdings:
-                if tk not in new_holdings:
+                if tk not in actual_new_holdings:
                     trade_records.append({
                         "date": reb_date,
                         "ticker": tk,
@@ -226,7 +228,9 @@ class BacktestEngine:
                         "score": 0.0,
                     })
 
-            prev_holdings = new_holdings
+            # 실제 집행된 가중치를 저장 — 다음 리밸런싱 회전율 계산이
+            # intended 배분이 아닌 실제 포지션 기준으로 이루어지도록 보장
+            prev_holdings = actual_new_holdings
 
         # 전체 기간 결합
         if not all_port_returns:

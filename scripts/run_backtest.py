@@ -91,8 +91,11 @@ def main():
 
     # 3. 백테스트 실행
     # calculate_factors에 volume 전달하는 wrapper
+    # prices는 walk-forward 루프에서 reb_date까지 슬라이스된 DataFrame이므로
+    # volume도 동일 기간으로 잘라야 미래 거래량 누출(look-ahead bias)을 방지한다.
     def _calc_factors(fund, prices, bench):
-        return calculate_factors(fund, prices, bench, volume=volume_data)
+        hist_volume = volume_data.loc[:prices.index[-1]] if volume_data is not None and not prices.empty else volume_data
+        return calculate_factors(fund, prices, bench, volume=hist_volume)
 
     result = run_walkforward_backtest(
         prices=close_prices,

@@ -302,3 +302,75 @@ class TestWalkforwardEmptyPrices:
         )
         assert isinstance(result, BacktestResult)
         assert result.portfolio_returns.empty
+
+
+# ── R117: prev_holdings 정확도 (실제 가중치 저장) ────────────────────
+
+
+class TestPrevHoldingsActualWeights:
+    """prev_holdings가 실제 사용된(재정규화) 가중치를 저장하는지 검증."""
+
+    def test_turnover_zero_when_holdings_unchanged_despite_unavailable_tickers(self):
+        """전 기간과 당 기간 모두 unavailable 종목이 있어 실제 포지션이 동일하면
+        turnover=0, cost=0 이어야 한다 (prev_holdings = 실제 집행 가중치)."""
+        dates = pd.bdate_range("2024-01-01", periods=66)
+
+        # Period 1: A, B, C 선택 but C는 NaN → 실제로 A=0.5, B=0.5
+        # Period 2: A, B, C 선택 but C는 NaN → 실제로 A=0.5, B=0.5
+        # → 두 기간 모두 실제 포지션이 동일하므로 turnover=0, cost=0
+        prices = pd.DataFrame({
+            "A": 100 + np.arange(66, dtype=float),
+            "B": 200 + np.arange(66, dtype=float),
+            "C": [float("nan")] * 66,  # 항상 NaN → 항상 제외
+        }, index=dates)
+
+        sig_dates = [dates[0], dates[22], dates[44]]
+        sig_rows = []
+        for d in sig_dates:
+            for tk, sc in [("A", 80), ("B", 70), ("C", 60)]:
+                sig_rows.append({"date": d, "ticker": tk, "composite_score": sc})
+        signals = pd.DataFrame(sig_rows).set_index(["date", "ticker"])
+
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.01  # 1% round-trip
+
+        result = engine.run(signals, prices, top_n=3)
+        pr = result.period_returns
+
+        assert not pr.empty
+        # 두 번째 이후 기간: 실제 포지션 A=0.5, B=0.5로 동일 → turnover=0 → cost=0
+        if len(pr) >= 2:
+            # prev_holdings가 실제 가중치(A:0.5, B:0.5)이면
+            # actual_new_holdings도 A:0.5, B:0.5 → turnover=0 → cost=0
+            assert pr.iloc[1]["cost"] == pytest.approx(0.0, abs=1e-6)
+
+    def test_sell_record_uses_actual_holdings_not_intended(self):
+        """SELL 기록이 실제 포지션 기준으로 생성되어야 한다."""
+        dates = pd.bdate_range("2024-01-01", periods=66)
+
+        # Period 1: A, B, C 선택 but C는 NaN → 실제 A, B만 보유
+        # Period 2: A, D, E 선택 → B는 실제 SELL, C는 SELL 기록 없어야 함
+        prices = pd.DataFrame({
+            "A": 100 + np.arange(66, dtype=float),
+            "B": 200 + np.arange(66, dtype=float),
+            "C": [float("nan")] * 66,
+            "D": 150 + np.arange(66, dtype=float),
+            "E": 120 + np.arange(66, dtype=float),
+        }, index=dates)
+
+        sig_dates = [dates[0], dates[22]]
+        sig_rows = []
+        for tk, sc in [("A", 80), ("B", 70), ("C", 60)]:
+            sig_rows.append({"date": sig_dates[0], "ticker": tk, "composite_score": sc})
+        for tk, sc in [("A", 80), ("D", 75), ("E", 65)]:
+            sig_rows.append({"date": sig_dates[1], "ticker": tk, "composite_score": sc})
+        signals = pd.DataFrame(sig_rows).set_index(["date", "ticker"])
+
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.01
+
+        result = engine.run(signals, prices, top_n=3)
+        if not result.trades.empty:
+            sell_records = result.trades[result.trades["action"] == "SELL"]
+            # C는 실제로 보유한 적 없으므로 SELL 기록이 없어야 함
+            assert "C" not in sell_records["ticker"].values
