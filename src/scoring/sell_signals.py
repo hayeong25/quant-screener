@@ -131,7 +131,7 @@ def compute_sell_signals(
                 urgency += 1
 
         # 볼린저 상단 돌파 후 되돌림
-        bb_upper, bb_mid, _ = compute_bollinger(ts)
+        bb_upper, _, _ = compute_bollinger(ts)
         if bb_upper > 0:
             prev_price = float(ts.iloc[-2]) if len(ts) >= 2 and pd.notna(ts.iloc[-2]) else current
             if prev_price >= bb_upper and current < bb_upper:
