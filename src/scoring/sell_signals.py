@@ -261,7 +261,9 @@ def compute_sell_signals(
         if _rebound_likely and not _is_profit_sell and pnl_pct > cfg["stop_loss_pct"]:
             # 매도 시그널 강하지만 반등 구조 건재 + 손절 미도달 + 손실 구간
             action = "보유 (반등 대기)"
-            urgency = max(urgency - 2, 2)  # 긴급도 완화
+            # 긴급도 완화: "보유(반등 대기)" action은 urgency 최대 4로 제한
+            # (urgency >= 5는 sell_urgency_label="즉시 매도"이므로 action과 모순 방지)
+            urgency = min(max(urgency - 2, 2), 4)
             reasons.append(f"반등 예상 ~{_rebound_date}")
         else:
             action = "전량 매도"
@@ -286,7 +288,8 @@ def compute_sell_signals(
         stop_loss_price=stop_loss_price,
         trailing_stop_price=trailing_stop_price,
         pnl_pct=round(pnl_pct, 2),
-        rebound_date=_rebound_date,
+        # 수익 구간(_is_profit_sell)에서는 반등 날짜 미노출 (dashboard 혼란 방지)
+        rebound_date=_rebound_date if not _is_profit_sell else "",
     )
 
 

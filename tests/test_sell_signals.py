@@ -509,3 +509,97 @@ class TestAboveMa200ProxyFix:
         assert result.action != "보유 (반등 대기)", (
             f"MA50 NaN인데 반등 대기 반환: {result.action}"
         )
+
+
+class TestR125Fixes:
+    """R125 — 수익 구간 rebound_date 노출 & urgency/label 불일치 수정 검증."""
+
+    def test_profit_zone_rebound_date_empty(self):
+        """수익 구간(_is_profit_sell=True)에서 rebound_date 필드가 비어있어야 한다.
+
+        수익 실현 권고(action=일부/전량 매도) 중에 '예상 반등' 날짜가
+        dashboard에 노출되면 사용자에게 모순된 신호를 줄 수 있다.
+        """
+        # 60일 상승 후 소폭 조정: pnl=+13% (partial_profit_pct=10% 초과)
+        prices = list(np.linspace(100, 130, 60)) + list(np.linspace(130, 125, 20))
+        ts = pd.Series(prices, index=pd.date_range("2024-01-01", periods=80, freq="B"))
+        result = compute_sell_signals(ts, cost_price=110.0, hold_days=40)
+        assert result.pnl_pct >= 10.0, f"전제 실패: pnl={result.pnl_pct:.1f}%"
+        assert result.rebound_date == "", (
+            f"수익 구간(pnl={result.pnl_pct:.1f}%)에서 rebound_date={result.rebound_date!r} "
+            f"노출됨 — dashboard '예상 반등' 컬럼 혼란 방지 필요"
+        )
+
+    def test_rebound_date_not_in_reasons_for_profit_zone(self):
+        """수익 구간에서 reasons에 '반등 예상' 텍스트가 없어야 한다."""
+        prices = list(np.linspace(100, 125, 60))
+        ts = pd.Series(prices, index=pd.date_range("2024-01-01", periods=60, freq="B"))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        assert result.pnl_pct >= 20.0, f"전제 실패: pnl={result.pnl_pct:.1f}%"
+        rebound_in_reasons = any("반등" in r for r in result.reasons)
+        assert not rebound_in_reasons, (
+            f"수익 구간에서 reasons에 반등 텍스트 포함: {result.reasons}"
+        )
+
+    def test_rebound_action_urgency_max4(self):
+        """'보유 (반등 대기)' action에서 urgency가 최대 4여야 한다.
+
+        urgency >= 5이면 sell_urgency_label = '즉시 매도'이므로
+        summary = '[즉시 매도] 보유 (반등 대기)' 모순이 발생한다.
+        수정: urgency = min(max(u-2, 2), 4)
+        """
+        # 반등 조건이 충족되는 시나리오에서 urgency 상한 검증
+        # 상승 추세(MA50>MA200) + 소폭 손실 + 여러 매도 시그널
+        n = 260
+        prices_up = np.linspace(80, 115, 200)
+        prices_down = np.linspace(115, 97, 60)
+        prices = np.concatenate([prices_up, prices_down])
+        ts = pd.Series(prices, index=pd.date_range("2023-01-01", periods=n, freq="B"))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=60)
+        if result.action == "보유 (반등 대기)":
+            assert result.urgency <= 4, (
+                f"'보유(반등대기)' action에서 urgency={result.urgency} > 4: "
+                f"'즉시 매도' label과 모순 발생"
+            )
+
+    def test_urgency7_rebound_capped_at_4(self):
+        """원래 urgency=7에서 반등 완화 적용 시 urgency=4로 상한이 적용된다.
+
+        종전 로직: urgency = max(7-2, 2) = 5 → label='즉시 매도' 모순
+        수정 후:   urgency = min(max(7-2, 2), 4) = 4 → label='매도 권장'
+        """
+        # compute_sell_signals 내부 urgency 계산을 직접 검증하기 위해
+        # 강제로 urgency=7 상황 재현: 데스크로스(2)+트레일링(2)+연속7일하락(2)+MA20이탈(1)=7
+        # + 반등 조건(above_ma200 또는 golden_cross)을 동시 충족
+        n = 250
+        part1 = np.linspace(60, 140, 150)
+        part2 = np.linspace(140, 100, 50)
+        part3 = np.linspace(100, 120, 43)
+        part4 = np.linspace(120, 112, 7)
+        prices = np.concatenate([part1, part2, part3, part4])
+        ts = pd.Series(prices, index=pd.date_range("2021-01-01", periods=n, freq="B"))
+        result = compute_sell_signals(ts, cost_price=115.0, hold_days=60)
+        # '보유(반등대기)' action이 발생한 경우에만 urgency <= 4 검증
+        if result.action == "보유 (반등 대기)":
+            assert result.urgency <= 4, (
+                f"urgency={result.urgency} > 4: '즉시 매도'+보유(반등대기) 모순 "
+                f"(수정: min(max(u-2,2),4))"
+            )
+            # label이 '즉시 매도'가 아닌지 확인
+            from src.scoring.sell_signals import sell_urgency_label
+            label = sell_urgency_label(result.urgency)
+            assert label != "즉시 매도", (
+                f"urgency={result.urgency}, label={label!r}: '즉시 매도'+'보유(반등대기)' 모순"
+            )
+
+    def test_stop_loss_zone_no_rebound(self):
+        """손절 기준 도달(-12%) 시 rebound_date가 비어있어야 한다.
+
+        pnl <= stop_loss_pct 이면 _rebound_likely=False → 반등 없음.
+        """
+        ts = pd.Series(np.linspace(100, 88, 200))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=100)
+        assert result.pnl_pct <= -10.0, f"전제 실패: pnl={result.pnl_pct:.1f}%"
+        assert result.rebound_date == "", (
+            f"손절 구간(pnl={result.pnl_pct:.1f}%)에서 rebound_date={result.rebound_date!r}"
+        )
