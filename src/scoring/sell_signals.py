@@ -218,10 +218,10 @@ def compute_sell_signals(
     if len(ts) >= 200:
         _ma50_s = ts.rolling(50).mean()
         _ma200_s = ts.rolling(200).mean()
-        _ma50_v = float(_ma50_s.iloc[-1]) if pd.notna(_ma50_s.iloc[-1]) else 0
-        _ma200_v = float(_ma200_s.iloc[-1]) if pd.notna(_ma200_s.iloc[-1]) else 0
-        _has_golden_cross = _ma50_v > _ma200_v
-        _above_ma200 = current > _ma200_v
+        _ma50_v = float(_ma50_s.iloc[-1]) if pd.notna(_ma50_s.iloc[-1]) else None
+        _ma200_v = float(_ma200_s.iloc[-1]) if pd.notna(_ma200_s.iloc[-1]) else None
+        _has_golden_cross = (_ma50_v is not None and _ma200_v is not None and _ma50_v > _ma200_v)
+        _above_ma200 = (_ma200_v is not None and current > _ma200_v)
     elif len(ts) >= 50:
         _ma50_v = float(ts.rolling(50).mean().iloc[-1])
         _above_ma200 = True  # MA200 데이터 부족 → 보수적으로 양호 가정

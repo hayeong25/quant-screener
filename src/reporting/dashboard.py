@@ -523,7 +523,9 @@ def load_dividend_etfs() -> pd.DataFrame:
             continue
 
         _dy = info.get("yield")
-        div_yield = _dy if _dy is not None else (info.get("dividendYield") or 0)
+        div_yield = _dy if (_dy is not None and pd.notna(_dy)) else (info.get("dividendYield") or 0)
+        if not pd.notna(div_yield):
+            div_yield = 0.0
         _b3 = info.get("beta3Year")
         _b1 = info.get("beta")
         beta = _b3 if _b3 is not None else (_b1 if _b1 is not None else None)
