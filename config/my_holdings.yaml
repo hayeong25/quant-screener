@@ -61,20 +61,20 @@ holdings:
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.268313
-    cost_krw: 574642
+    shares: 1.290725
+    cost_krw: 584593
     buy_date: "2025-12-01"
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 1.268111
-    cost_krw: 574641
+    shares: 1.290487
+    cost_krw: 584593
     buy_date: "2025-12-01"
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.710480
-    cost_krw: 3153117
+    shares: 8.73641
+    cost_krw: 3163069
     buy_date: "2025-12-01"
 
   - ticker: "CTRE"
@@ -164,10 +164,15 @@ holdings:
     buy_date: "2026-02-19"
     buy_usd: 345.50
 
+  - ticker: "NOBL"
+    name: "프로셰어즈 배당귀족 ETF"
+    shares: 1.0
+    cost_krw: 165359
+
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 0.972664
-    cost_krw: 872110
+    shares: 0.983728
+    cost_krw: 882076
     buy_date: "2025-12-01"
 
   - ticker: "QYLD"
