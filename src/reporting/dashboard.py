@@ -731,7 +731,7 @@ def _upside_label(score):
 rows = []
 for ticker in top30_tickers:
   try:
-    row_s = top30.loc[ticker]
+    row_s = screening.loc[ticker]
     name_kr = name_map.get(ticker, "")
     sector_kr = sector_map.get(ticker, "")
     upside = _upside_label(row_s["composite_score"])
