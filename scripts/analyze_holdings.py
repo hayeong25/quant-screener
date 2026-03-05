@@ -1,7 +1,9 @@
 """보유 종목 12개 종합 분석 스크립트."""
 import sys
-sys.stdout.reconfigure(encoding="utf-8")
-sys.stderr.reconfigure(encoding="utf-8")
+if sys.stdout is not None:
+    sys.stdout.reconfigure(encoding="utf-8")
+if sys.stderr is not None:
+    sys.stderr.reconfigure(encoding="utf-8")
 import pandas as pd
 import numpy as np
 import yfinance as yf

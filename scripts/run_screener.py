@@ -12,11 +12,13 @@ import sys
 import time
 from pathlib import Path
 
-# Windows 콘솔 UTF-8 출력 설정
+# Windows 콘솔 UTF-8 출력 설정 (pythonw.exe 에서는 stdout/stderr=None)
 if sys.platform == "win32":
     os.environ.setdefault("PYTHONIOENCODING", "utf-8")
-    sys.stdout.reconfigure(encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
+    if sys.stdout is not None:
+        sys.stdout.reconfigure(encoding="utf-8")
+    if sys.stderr is not None:
+        sys.stderr.reconfigure(encoding="utf-8")
 
 import numpy as np
 import pandas as pd
