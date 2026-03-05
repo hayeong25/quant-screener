@@ -1,3 +1,3 @@
 Set WshShell = CreateObject("WScript.Shell")
 WshShell.CurrentDirectory = "C:\workspace\[Project] Quant Screener"
-WshShell.Run "cmd /c ""C:\workspace\[Project] Quant Screener\scripts\run_us_hourly.bat""", 0, False
+WshShell.Run """C:\Users\hayeo\AppData\Local\Programs\Python\Python312\pythonw.exe"" ""C:\workspace\[Project] Quant Screener\scripts\auto_screener.py"" --us-hourly", 0, False
