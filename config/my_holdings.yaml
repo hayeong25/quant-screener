@@ -77,10 +77,10 @@ holdings:
     cost_krw: 3153117
     buy_date: "2025-12-01"
 
-  - ticker: "AM"
-    name: "앤테로 미드스트림"
+  - ticker: "CTRE"
+    name: "케어트러스트 리츠"
     shares: 1.0
-    cost_krw: 32564
+    cost_krw: 57642
 
   - ticker: "WTS"
     name: "와츠 워터 테크놀로지스"
@@ -205,11 +205,6 @@ holdings:
 # cost_krw: 투자 원금 (원화)
 # buy_date: (선택) 매수일 (YYYY-MM-DD)
 holdings_kr:
-  - ticker: "044450.KS"
-    name: "KSS해운"
-    shares: 1.0
-    cost_krw: 12990
-
   - ticker: "360750.KS"
     name: "TIGER 미국 S&P 500"
     shares: 1.0
