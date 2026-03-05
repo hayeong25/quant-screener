@@ -11,30 +11,38 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 
+# Python 실행 경로
+PYTHON = Path(r"C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe")
+AUTO_SCREENER = PROJECT_ROOT / "scripts" / "auto_screener.py"
+
 # Task Scheduler 작업 정의 (경로는 동적으로 구성)
 def _make_tasks():
-    """경로를 동적으로 구성하여 Task Scheduler 작업 목록 생성."""
+    """경로를 동적으로 구성하여 Task Scheduler 작업 목록 생성.
+
+    VBS→bat 체인은 경로에 [Project] 등 특수문자가 있으면 cmd.exe 파싱 실패하므로,
+    python.exe 직접 호출 또는 VBS→pythonw.exe 직접 호출 방식을 사용한다.
+    """
     return [
         {
-            "name": "QuantScreener_US_AM",
+            "name": "QuantScreener_US_Morning",
             "desc": "US 스크리닝 (오전 9시)",
-            "tr": f'wscript.exe "{SCRIPTS_DIR / "run_scheduled_us.vbs"}"',
+            "tr": f'"{PYTHON}" "{AUTO_SCREENER}" --once --market US',
             "sc": "daily",
             "st": "09:00",
         },
         {
-            "name": "QuantScreener_US_PM",
+            "name": "QuantScreener_US_Evening",
             "desc": "US 스크리닝 (오후 8시)",
-            "tr": f'wscript.exe "{SCRIPTS_DIR / "run_scheduled_us.vbs"}"',
+            "tr": f'"{PYTHON}" "{AUTO_SCREENER}" --once --market US',
             "sc": "daily",
             "st": "20:00",
         },
         {
-            "name": "QuantScreener_KR",
-            "desc": "KR 스크리닝 (오전 8시)",
-            "tr": f'wscript.exe "{SCRIPTS_DIR / "run_scheduled_kr.vbs"}"',
+            "name": "QuantScreener_KR_Pipeline",
+            "desc": "KR 스크리닝 (오전 9시)",
+            "tr": f'"{PYTHON}" "{AUTO_SCREENER}" --once --market KR',
             "sc": "daily",
-            "st": "08:00",
+            "st": "09:00",
         },
         {
             "name": "QuantScreener_KR_Hourly",
@@ -52,7 +60,7 @@ def _make_tasks():
         },
         {
             "name": "QuantScreener_Dashboard",
-            "desc": "대시보드 watchdog (로그온 + 스케줄 태스크에서 헬스체크)",
+            "desc": "대시보드 watchdog (로그온 시 자동 시작)",
             "tr": f'wscript.exe "{SCRIPTS_DIR / "start_dashboard.vbs"}"',
             "sc": "onlogon",
             "st": None,
