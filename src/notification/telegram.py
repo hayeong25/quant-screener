@@ -665,14 +665,19 @@ def send_screening_alert(market: str = "US") -> bool:
         for sa in _sell_display:
             _esc_name = html_mod.escape(sa["name"])
             _esc_tk = html_mod.escape(sa.get("ticker", ""))
-            _reasons = " / ".join(html_mod.escape(r) for r in (sa.get("reasons") or []))
             _pnl = float(sa['pnl_pct']) if pd.notna(sa.get('pnl_pct')) else 0
             _pnl_tag = "익절" if _pnl > 0 else "손절"
+            _action = sa.get("action", "전량 매도")
+            if _action == "전량 매도":
+                _label = f"{_pnl_tag} 전량 매도"
+            elif _action == "일부 매도":
+                _label = f"{_pnl_tag} 일부 매도 권장"
+            else:
+                _label = _action
             lines.append(
                 f"🔴 {_esc_name}({_esc_tk}) — "
-                f"<b>{_pnl_tag} 전량 매도</b> ({_pnl:+.1f}%)"
+                f"<b>{_label}</b> ({_pnl:+.1f}%)"
             )
-            lines.append(f"   └ {_reasons}")
         if len(sell_alerts) > len(_sell_display):
             lines.append(f"   ... 외 {len(sell_alerts) - len(_sell_display)}건")
 
