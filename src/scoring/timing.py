@@ -296,10 +296,6 @@ def classify_buy_style(
     base_5d = float(ts.iloc[-5]) if len(ts) >= 5 else current
     mom_5d = (current / base_5d - 1) * 100 if abs(base_5d) > 1e-10 else 0.0
 
-    # 20일 모멘텀 (중기)
-    base_20d = float(ts.iloc[-20]) if len(ts) >= 20 else current
-    mom_20d = (current / base_20d - 1) * 100 if abs(base_20d) > 1e-10 else 0.0
-
     # 볼린저 밴드 폭 (변동성 프록시)
     bb_upper, bb_mid, bb_lower = compute_bollinger(ts)
     bb_width = (bb_upper - bb_lower) / bb_mid * 100 if bb_mid > 0 else 0.0
@@ -416,7 +412,6 @@ def estimate_sell_date(
 
     from datetime import datetime, timedelta
 
-    current = float(ts.iloc[-1])
     rsi = compute_rsi(ts)
     daily_ret = ts.pct_change(fill_method=None).dropna()
     vol_annual = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0.3

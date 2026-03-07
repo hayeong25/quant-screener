@@ -112,7 +112,6 @@ def analyze_portfolio_risk(
     # ── 3) 분산투자 점수 (0~100) ──
     # HHI (Herfindahl-Hirschman Index) 기반
     hhi = float((w ** 2).sum())
-    n_effective = 1 / hhi if hhi > 0 else len(tickers)
     # 1/N이면 HHI=1/N, 집중이면 HHI→1
     diversification_score = min(100, max(0, (1 - hhi) * 100))
 
