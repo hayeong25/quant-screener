@@ -28,6 +28,69 @@ from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
 
 logger = logging.getLogger(__name__)
 
+
+def _get_action_date(market: str = "US") -> str:
+    """매매 실행 권장일을 반환한다 (장중이면 오늘, 아니면 다음 거래일).
+
+    Returns:
+        "MM/DD(요일)" 형식 문자열 (예: "03/07(금)")
+    """
+    from datetime import datetime, timedelta, timezone
+
+    _weekday_kr = ["월", "화", "수", "목", "금", "토", "일"]
+    cal_code = "XKRX" if market == "KR" else "XNYS"
+
+    try:
+        import exchange_calendars as ecals
+        cal = ecals.get_calendar(cal_code)
+    except Exception as e:
+        logger.debug("exchange_calendars 로드 실패, 평일 기준 fallback: %s", e)
+        # fallback: 주말이면 월요일, 아니면 오늘
+        now = datetime.now()
+        d = now.date()
+        while d.weekday() >= 5:  # 토/일
+            d += timedelta(days=1)
+        return f"{d.month:02d}/{d.day:02d}({_weekday_kr[d.weekday()]})"
+
+    now_utc = datetime.now(timezone.utc)
+    today = now_utc.date()
+
+    # 오늘이 거래일인지 확인
+    try:
+        _is_session = cal.is_session(pd.Timestamp(today))
+    except Exception:
+        _is_session = False
+
+    if _is_session:
+        # 장중인지 확인 (장중이면 오늘 실행 가능)
+        try:
+            _is_open = cal.is_open_on_minute(pd.Timestamp(now_utc))
+        except Exception:
+            _is_open = False
+
+        if _is_open:
+            d = today
+        else:
+            # 장 마감 후: 다음 거래일
+            try:
+                _next = cal.next_session(pd.Timestamp(today))
+                d = _next.date()
+            except Exception:
+                d = today + timedelta(days=1)
+                while d.weekday() >= 5:
+                    d += timedelta(days=1)
+    else:
+        # 오늘 비거래일: 다음 거래일
+        try:
+            _next = cal.next_session(pd.Timestamp(today))
+            d = _next.date()
+        except Exception:
+            d = today + timedelta(days=1)
+            while d.weekday() >= 5:
+                d += timedelta(days=1)
+
+    return f"{d.month:02d}/{d.day:02d}({_weekday_kr[d.weekday()]})"
+
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
@@ -550,13 +613,15 @@ def send_screening_alert(market: str = "US") -> bool:
     ][:10]
 
     market_label = market
+    action_date = _get_action_date(market)
     # 데이터 수집률 경고 (50% 미만 시 알림에 표시)
     _coverage_pct = meta.get("universe_coverage_pct", 100.0)
     _coverage_warn = f" ⚠️ 데이터 수집률 {_coverage_pct:.0f}%" if _coverage_pct < 50 else ""
     lines = [
         f"📊 <b>Quant Screener {market_label}</b>  ({updated}){_coverage_warn}",
+        f"📅 <b>실행일: {action_date}</b>",
         "",
-        f"<b>1. TOP 추천</b> (상승 가능성 높음 + 지금 매수)",
+        f"<b>1. TOP 추천</b> (지금 매수 → {action_date} 실행)",
     ]
 
     if top_filtered:
@@ -566,7 +631,7 @@ def send_screening_alert(market: str = "US") -> bool:
         lines.append("해당 종목 없음")
 
     lines.append("")
-    lines.append(f"<b>2. 배당 ETF</b> (지금 매수)")
+    lines.append(f"<b>2. 배당 ETF</b> (지금 매수 → {action_date} 실행)")
 
     if etf_filtered:
         for j, name in enumerate(etf_filtered[:10], 1):
@@ -598,7 +663,7 @@ def send_screening_alert(market: str = "US") -> bool:
             lines.append("해당 종목 없음")
     if sell_alerts:
         lines.append("")
-        lines.append("⚠️ <b>4. 매도 시그널</b>")
+        lines.append(f"⚠️ <b>4. 매도 시그널</b> (실행일: {action_date})")
         _sell_display = sell_alerts[:10]
         for sa in _sell_display:
             _esc_name = html_mod.escape(sa["name"])
