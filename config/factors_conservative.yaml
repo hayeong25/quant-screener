@@ -59,7 +59,7 @@ categories:
         direction: "desc"
 
   value:
-    weight: 0.20
+    weight: 0.25                       # 데이터 분석: 가장 높은 예측력 (상관계수 0.25)
     factors:
       - name: "ev_to_ebitda"
         weight: 0.25
@@ -78,7 +78,7 @@ categories:
         direction: "asc"
 
   momentum:
-    weight: 0.10                       # 급등주 회피
+    weight: 0.05                       # 급등주 회피 (데이터: 예측력 0, 최소화)
     factors:
       - name: "price_momentum_12_1"
         weight: 0.30

@@ -266,13 +266,15 @@ class TestTrailingStopCalculationAccuracy:
     """트레일링 스톱 가격 계산의 수학적 정확성."""
 
     def test_trailing_stop_price_formula(self):
-        """trailing_stop_price = high_since_buy * (1 - trailing_pct/100)."""
-        # 100 → 120(고점) → 115(현재), hold_days=40
+        """trailing_stop_price = high_since_buy * (1 - trailing_pct/100).
+        수익 구간(pnl >= partial_profit_pct)에서는 profit_trailing_stop_pct(5%) 적용."""
+        # 100 → 120(고점) → 115(현재), hold_days=40, pnl=+15%
         prices = list(np.linspace(100, 120, 20)) + list(np.linspace(119, 115, 20))
         ts = pd.Series(prices)
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=40)
-        # high_since_buy = ~120, trailing_stop = 120 * (1 - 10/100) = 108.0 (settings.yaml 기본값)
-        assert result.trailing_stop_price == pytest.approx(108.0, abs=0.5)
+        # pnl=+15% >= partial_profit_pct(8%) → profit_trailing_stop(5%) 적용
+        # high_since_buy = ~120, trailing_stop = 120 * (1 - 5/100) = 114.0
+        assert result.trailing_stop_price == pytest.approx(114.0, abs=0.5)
 
     def test_stop_loss_price_formula(self):
         """stop_loss_price = cost_price * (1 + stop_loss_pct/100)."""
@@ -292,15 +294,15 @@ class TestTrailingStopCalculationAccuracy:
         has_trailing = any("트레일링 스톱" in r for r in result.reasons)
         assert has_trailing
 
-    def test_partial_profit_zone_between_10_and_20(self):
-        """수익률 10~20% 구간에서 '부분 익절' 시그널만 발생."""
-        # cost=100, current=115 → pnl=+15%
-        ts = pd.Series(np.linspace(100, 115, 60))
+    def test_partial_profit_zone_between_8_and_15(self):
+        """수익률 8~15% 구간에서 '부분 익절' 시그널만 발생."""
+        # cost=100, current=112 → pnl=+12% (partial=8% ~ target=15% 사이)
+        ts = pd.Series(np.linspace(100, 112, 60))
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
         has_partial = any("부분 익절" in r for r in result.reasons)
         has_full = any("목표 수익률" in r for r in result.reasons)
         assert has_partial, f"Expected partial profit signal, got: {result.reasons}"
-        assert not has_full, f"Should not trigger full target at 15%"
+        assert not has_full, f"Should not trigger full target at 12%"
 
     def test_hold_days_exceeds_series_length_uses_full(self):
         """hold_days > len(ts)일 때 전체 시리즈 사용 (크래시 없음)."""

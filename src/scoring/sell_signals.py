@@ -40,8 +40,9 @@ class SellSignal:
 # ── 기본 설정 ──────────────────────────────────────────────────────────
 
 DEFAULT_CONFIG = {
-    "profit_target_pct": 20.0,       # 목표 수익률 (%)
-    "partial_profit_pct": 10.0,      # 부분 익절 기준 (%)
+    "profit_target_pct": 15.0,       # 목표 수익률 (%) — 익절 전량 매도
+    "partial_profit_pct": 8.0,       # 부분 익절 기준 (%)
+    "profit_trailing_stop_pct": 5.0, # 수익 구간 트레일링 스톱 (%) — 기본보다 타이트
     "stop_loss_pct": -10.0,          # 손절 기준 (%) — settings.yaml 기본값과 일치
     "trailing_stop_pct": 10.0,       # 트레일링 스톱 (고점 대비 %) — settings.yaml 기본값과 일치
     "rsi_overbought": 75,            # RSI 과매수
@@ -80,11 +81,11 @@ def compute_sell_signals(
 
     # ── 1) 수익 실현 (Profit Target) ──
     if pnl_pct >= cfg["profit_target_pct"]:
-        reasons.append(f"목표 수익률 달성 ({pnl_pct:+.1f}%)")
-        urgency += 2
+        reasons.append(f"🎯 목표 수익률 달성 ({pnl_pct:+.1f}%) → 전량 매도 권장")
+        urgency += 4  # 단독으로 전량 매도 보장 (urgency >= 5)
     elif pnl_pct >= cfg["partial_profit_pct"]:
-        reasons.append(f"부분 익절 구간 ({pnl_pct:+.1f}%)")
-        urgency += 1
+        reasons.append(f"💰 부분 익절 구간 ({pnl_pct:+.1f}%) → 일부 매도 권장")
+        urgency += 3  # 단독으로 매도 알림 보장 (urgency >= 3)
 
     # ── 2) 손절 (Stop-Loss) — 즉시 전량 매도 ──
     stop_loss_price = cost_price * (1 + cfg["stop_loss_pct"] / 100)
@@ -105,16 +106,27 @@ def compute_sell_signals(
     else:
         ts_since_buy = ts
     high_since_buy = float(ts_since_buy.max())
+
+    # 수익 구간에서는 더 타이트한 트레일링 스톱 적용 (수익 보호)
+    _profit_ts_pct = cfg.get("profit_trailing_stop_pct", 5.0)
+    _effective_ts_pct = _profit_ts_pct if pnl_pct >= cfg["partial_profit_pct"] else cfg["trailing_stop_pct"]
+
     if high_since_buy > cost_price:
-        trailing_stop_price = high_since_buy * (1 - cfg["trailing_stop_pct"] / 100)
+        trailing_stop_price = high_since_buy * (1 - _effective_ts_pct / 100)
         drawdown_from_high = round((current / high_since_buy - 1) * 100, 6)
-        if drawdown_from_high <= -cfg["trailing_stop_pct"]:
-            reasons.append(
-                f"트레일링 스톱 ({drawdown_from_high:+.1f}% from high)"
-            )
-            # 손실 구간에서 트레일링 스톱 발동: +3 (긴급도 강화 → urgency 5+ = 전량 매도 보장)
-            # 수익 구간에서 트레일링 스톱 발동: +2 (기존 동작 유지)
-            urgency += 3 if pnl_pct < 0 else 2
+        if drawdown_from_high <= -_effective_ts_pct:
+            if pnl_pct >= cfg["partial_profit_pct"]:
+                reasons.append(
+                    f"💰 수익 보호 트레일링 스톱 ({drawdown_from_high:+.1f}% from high, 수익 {pnl_pct:+.1f}%)"
+                )
+                urgency += 3  # 수익 구간: 강력 매도 (수익 확보)
+            else:
+                reasons.append(
+                    f"트레일링 스톱 ({drawdown_from_high:+.1f}% from high)"
+                )
+                # 손실 구간에서 트레일링 스톱 발동: +3 (긴급도 강화 → urgency 5+ = 전량 매도 보장)
+                # 중립 구간에서 트레일링 스톱 발동: +2 (기존 동작 유지)
+                urgency += 3 if pnl_pct < 0 else 2
 
     # ── 4) 기술적 매도 시그널 ──
     if len(ts) >= 20:

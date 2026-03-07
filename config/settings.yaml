@@ -49,8 +49,9 @@ transaction_costs:
 # 매도 시그널 설정
 # =============================================================================
 sell_signals:
-  profit_target_pct: 20.0          # 목표 수익률 (%)
-  partial_profit_pct: 10.0         # 부분 익절 기준 (%)
+  profit_target_pct: 15.0          # 목표 수익률 (%) — 전량 매도
+  partial_profit_pct: 8.0          # 부분 익절 기준 (%) — 일부 매도 + 타이트 트레일링
+  profit_trailing_stop_pct: 5.0    # 수익 구간 트레일링 스톱 (%) — 8%+ 수익 시 적용
   stop_loss_pct: -10.0             # 손절 기준 (%) — 지정학 리스크 기간 완화 (-5→-10)
   trailing_stop_pct: 10.0          # 트레일링 스톱 (고점 대비 %) — 손절과 비례 조정
   rsi_overbought: 75               # RSI 과매수 경고

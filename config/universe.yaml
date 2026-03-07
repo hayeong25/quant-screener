@@ -47,17 +47,17 @@ stability_filter:
 # 종합 스코어링 파라미터
 # =============================================================================
 scoring:
-  factor_weight: 0.40
-  trend_weight: 0.40
-  uptrend_ratio: 0.80           # TOP N 중 상승 추세 종목 비율
+  factor_weight: 0.55              # 팩터(밸류/품질/리스크) 중심 (기존 0.40)
+  trend_weight: 0.25               # 추세 비중 축소 (기존 0.40) — "이미 올라간" 종목 편향 제거
+  uptrend_ratio: 0.65              # 하락장 반등 후보 비중 확대 (35%) (기존 20%)
 
 # 추세 보너스/감점
 trend_bonuses:
-  above_ma200: 3.0              # 200MA 위: +above_ma200 - above_ma200_penalty
-  above_ma200_penalty: 1.5      # 200MA 아래: -above_ma200_penalty
-  golden_cross: 1.0
-  momentum_positive: 2.0        # 12M 모멘텀 양수: +momentum_positive - momentum_baseline
-  momentum_baseline: 1.0        # 12M 모멘텀 음수: -momentum_baseline
+  above_ma200: 1.5              # 200MA 위: 보너스 축소 (3.0→1.5) — 추세 추종 완화
+  above_ma200_penalty: 0.5      # 200MA 아래: 페널티 축소 (1.5→0.5) — 저평가 종목 기회
+  golden_cross: 0.5             # 골든크로스: 축소 (1.0→0.5)
+  momentum_positive: 1.0        # 12M 모멘텀 양수: 축소 (2.0→1.0) — 추세 과열 방지
+  momentum_baseline: 0.5        # 12M 모멘텀 음수: 축소 (1.0→0.5)
 
 # 섹터 센티멘트 가중치 (ETF 모멘텀 기반)
 sector_sentiment:
