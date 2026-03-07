@@ -417,6 +417,48 @@ class TestFetchKrInvestorFlow:
         assert "000002.KQ" in result.index
         assert "000003.KS" in result.index
 
+    def test_fetch_naver_investor_flow_parsing(self):
+        """네이버 금융 HTML 파싱이 올바르게 동작한다."""
+        from unittest.mock import MagicMock
+        from src.data.fetcher_kr import _fetch_naver_investor_flow
+
+        html = """<table class="type2"><tr>
+        <td>2026.03.06</td><td>50,000</td><td>100</td><td>200</td>
+        <td>300</td><td>1,500</td><td>-2,000</td></tr>
+        <tr><td>2026.03.05</td><td>49,000</td><td>100</td><td>200</td>
+        <td>300</td><td>-500</td><td>3,000</td></tr></table>"""
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.text = html
+
+        with patch("requests.get", return_value=mock_resp):
+            result = _fetch_naver_investor_flow("005930", days=2)
+        assert result is not None
+        assert result["days"] == 2
+        assert result["inst_net"] == 1000   # 1500 + (-500)
+        assert result["foreign_net"] == 1000  # -2000 + 3000
+
+    def test_fetch_naver_investor_flow_empty_page(self):
+        """네이버 금융에서 빈 페이지를 받으면 None을 반환한다."""
+        from unittest.mock import MagicMock
+        from src.data.fetcher_kr import _fetch_naver_investor_flow
+
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.text = "<html><body>No data</body></html>"
+
+        with patch("requests.get", return_value=mock_resp):
+            result = _fetch_naver_investor_flow("005930", days=5)
+        assert result is None
+
+    def test_fetch_naver_investor_flow_network_error(self):
+        """네이버 금융 네트워크 오류 시 None을 반환한다."""
+        from src.data.fetcher_kr import _fetch_naver_investor_flow
+
+        with patch("requests.get", side_effect=Exception("Connection timeout")):
+            result = _fetch_naver_investor_flow("005930", days=5)
+        assert result is None
+
     @patch("src.data.fetcher_kr._try_naver_flow", return_value=[])
     def test_pykrx_import_error_falls_back_to_naver(self, _mock_naver):
         """pykrx 미설치 + 네이버 fallback도 실패하면 빈 DataFrame."""
