@@ -135,27 +135,96 @@ def fetch_korean_universe(
     return tickers, name_map, sector_map
 
 
+def _fetch_naver_investor_flow(code: str, days: int = 20) -> dict | None:
+    """네이버 금융에서 개별 종목의 외국인/기관 순매매량(주)을 수집한다."""
+    import re
+    import requests
+    from bs4 import BeautifulSoup
+
+    headers = {"User-Agent": "Mozilla/5.0"}
+    foreign_sum = 0
+    inst_sum = 0
+    count = 0
+    pages_needed = max(1, (days + 9) // 10)  # 페이지당 약 10거래일
+
+    for page in range(1, pages_needed + 1):
+        url = f"https://finance.naver.com/item/frgn.naver?code={code}&page={page}"
+        try:
+            resp = requests.get(url, headers=headers, timeout=15)
+            if resp.status_code != 200:
+                break
+        except Exception:
+            break
+
+        soup = BeautifulSoup(resp.text, "html.parser")
+        for table in soup.find_all("table", class_="type2"):
+            for row in table.find_all("tr"):
+                cols = row.find_all("td")
+                if len(cols) < 7:
+                    continue
+                date_text = cols[0].get_text(strip=True)
+                if not re.match(r"\d{4}\.\d{2}\.\d{2}", date_text):
+                    continue
+                try:
+                    inst_text = cols[5].get_text(strip=True).replace(",", "")
+                    foreign_text = cols[6].get_text(strip=True).replace(",", "")
+                    inst_sum += int(inst_text) if inst_text else 0
+                    foreign_sum += int(foreign_text) if foreign_text else 0
+                    count += 1
+                except (ValueError, IndexError):
+                    continue
+                if count >= days:
+                    break
+            if count >= days:
+                break
+        if count >= days:
+            break
+
+    if count == 0:
+        return None
+    return {"foreign_net": foreign_sum, "inst_net": inst_sum, "days": count}
+
+
 def fetch_kr_investor_flow(tickers: list[str], days: int = 20) -> pd.DataFrame:
-    """pykrx를 사용하여 KR 종목의 외국인/기관 순매수 데이터를 수집한다.
+    """KR 종목의 외국인/기관 순매수 데이터를 수집한다.
+
+    1차: pykrx (KRX 직접 API, 금액 기준)
+    2차: 네이버 금융 스크래핑 (순매매주수 기준, pykrx 실패 시 fallback)
 
     Returns:
-        DataFrame with columns: foreign_net_flow, inst_net_flow (20일 누적 순매수 금액, 억원)
+        DataFrame with columns: foreign_net_flow, inst_net_flow
         Index: yfinance 티커 형식 (예: '005930.KS')
     """
+    # 1차: pykrx 시도
+    records = _try_pykrx_flow(tickers, days)
+
+    # 2차: pykrx 실패 시 네이버 금융 fallback
+    if not records:
+        logger.info("pykrx 수급 수집 실패 — 네이버 금융 fallback 시도 (%d종목)", len(tickers))
+        records = _try_naver_flow(tickers, days)
+
+    if not records:
+        return pd.DataFrame()
+
+    result = pd.DataFrame(records).set_index("ticker")
+    logger.info("KR 수급 데이터 수집 완료: %d종목 (%d일 누적)", len(result), days)
+    return result
+
+
+def _try_pykrx_flow(tickers: list[str], days: int) -> list[dict]:
+    """pykrx로 수급 데이터 수집을 시도한다."""
     try:
         from pykrx import stock as pykrx_stock
     except ImportError:
-        logger.warning("pykrx 미설치 — KR 수급 데이터 수집 불가 (pip install pykrx)")
-        return pd.DataFrame()
+        return []
 
     from datetime import datetime, timedelta
 
     end_date = datetime.now().strftime("%Y%m%d")
-    start_date = (datetime.now() - timedelta(days=days * 2)).strftime("%Y%m%d")  # 여유있게
+    start_date = (datetime.now() - timedelta(days=days * 2)).strftime("%Y%m%d")
 
     records = []
-    for i, tk in enumerate(tickers):
-        # yfinance 티커 → 종목코드
+    for i, tk in enumerate(tickers[:3]):  # 3종목만 프로브
         code = tk.replace(".KS", "").replace(".KQ", "")
         try:
             df = pykrx_stock.get_market_trading_value_by_date(
@@ -163,7 +232,32 @@ def fetch_kr_investor_flow(tickers: list[str], days: int = 20) -> pd.DataFrame:
             )
             if df is None or df.empty:
                 continue
-            # 최근 N 거래일
+            df = df.tail(days)
+            foreign_net = df["외국인합계"].sum() / 1e8 if "외국인합계" in df.columns else 0
+            inst_net = df["기관합계"].sum() / 1e8 if "기관합계" in df.columns else 0
+            records.append({
+                "ticker": tk,
+                "foreign_net_flow": round(foreign_net, 1),
+                "inst_net_flow": round(inst_net, 1),
+            })
+        except Exception:
+            continue
+        if (i + 1) % 50 == 0:
+            time.sleep(1.0)
+
+    # 프로브 실패 → pykrx API 사용 불가
+    if not records:
+        return []
+
+    # 프로브 성공 → 나머지 종목도 수집
+    for i, tk in enumerate(tickers[3:], start=3):
+        code = tk.replace(".KS", "").replace(".KQ", "")
+        try:
+            df = pykrx_stock.get_market_trading_value_by_date(
+                start_date, end_date, code
+            )
+            if df is None or df.empty:
+                continue
             df = df.tail(days)
             foreign_net = df["외국인합계"].sum() / 1e8 if "외국인합계" in df.columns else 0
             inst_net = df["기관합계"].sum() / 1e8 if "기관합계" in df.columns else 0
@@ -174,13 +268,30 @@ def fetch_kr_investor_flow(tickers: list[str], days: int = 20) -> pd.DataFrame:
             })
         except Exception as e:
             logger.warning("수급 데이터 수집 실패 (%s): %s", tk, e)
-        # pykrx rate limit 방어: 50건마다 1초 대기
         if (i + 1) % 50 == 0:
             time.sleep(1.0)
 
-    if not records:
-        return pd.DataFrame()
+    return records
 
-    result = pd.DataFrame(records).set_index("ticker")
-    logger.info("KR 수급 데이터 수집 완료: %d종목 (%d일 누적)", len(result), days)
-    return result
+
+def _try_naver_flow(tickers: list[str], days: int) -> list[dict]:
+    """네이버 금융에서 수급 데이터를 수집한다 (순매매주수 기준)."""
+    records = []
+    for i, tk in enumerate(tickers):
+        code = tk.replace(".KS", "").replace(".KQ", "")
+        try:
+            result = _fetch_naver_investor_flow(code, days=days)
+            if result is None:
+                continue
+            records.append({
+                "ticker": tk,
+                "foreign_net_flow": round(result["foreign_net"] / 1e4, 1),  # 만주 단위
+                "inst_net_flow": round(result["inst_net"] / 1e4, 1),
+            })
+        except Exception as e:
+            logger.debug("네이버 수급 수집 실패 (%s): %s", tk, e)
+        # rate limit: 30건마다 1초 대기
+        if (i + 1) % 30 == 0:
+            time.sleep(1.0)
+
+    return records

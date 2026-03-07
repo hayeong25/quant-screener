@@ -17,8 +17,15 @@ def compute_rsi(ts: pd.Series, period: int = 14) -> float:
     delta = ts.diff()
     gain = delta.where(delta > 0, 0.0).ewm(com=period - 1, min_periods=period).mean()
     loss = (-delta.where(delta < 0, 0.0)).ewm(com=period - 1, min_periods=period).mean()
-    _gv = float(gain.iloc[-1]) if pd.notna(gain.iloc[-1]) else 0.0
-    _lv = float(loss.iloc[-1]) if pd.notna(loss.iloc[-1]) else 0.0
+    _g_last = gain.iloc[-1]
+    _l_last = loss.iloc[-1]
+    # MultiIndex DataFrame에서 Series가 될 수 있으므로 스칼라 변환
+    if hasattr(_g_last, 'iloc'):
+        _g_last = _g_last.iloc[0]
+    if hasattr(_l_last, 'iloc'):
+        _l_last = _l_last.iloc[0]
+    _gv = float(_g_last) if pd.notna(_g_last) else 0.0
+    _lv = float(_l_last) if pd.notna(_l_last) else 0.0
     if abs(_gv) < 1e-10 and abs(_lv) < 1e-10:
         return 50.0  # 완전 횡보 — 중립
     if abs(_lv) < 1e-10:

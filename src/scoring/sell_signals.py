@@ -72,7 +72,8 @@ def _compute_dynamic_profit_targets(
             DEFAULT_CONFIG["profit_trailing_stop_pct"],
         )
 
-    daily_vol = float(daily_ret.std()) * 100  # 일간 변동성 (%)
+    _std_val = daily_ret.std()
+    daily_vol = (float(_std_val.iloc[0]) if hasattr(_std_val, 'iloc') else float(_std_val)) * 100
 
     # 10일/20일 수익률 분포
     ret_10d = ts.pct_change(periods=10, fill_method=None).dropna() * 100
@@ -83,10 +84,10 @@ def _compute_dynamic_profit_targets(
     pos_20d = ret_20d[ret_20d > 0]
 
     if len(pos_10d) >= 5 and len(pos_20d) >= 5:
-        # 10일 양의 수익률 중앙값 = 전형적 2주 상승폭
-        partial = float(pos_10d.median())
-        # 20일 양의 수익률 75% 분위 = 상위 랠리 수준
-        target = float(pos_20d.quantile(0.75))
+        _med = pos_10d.median()
+        partial = float(_med.iloc[0]) if hasattr(_med, 'iloc') else float(_med)
+        _q75 = pos_20d.quantile(0.75)
+        target = float(_q75.iloc[0]) if hasattr(_q75, 'iloc') else float(_q75)
     else:
         # 데이터 부족 → 변동성 기반 fallback
         weekly_range = daily_vol * (5 ** 0.5)

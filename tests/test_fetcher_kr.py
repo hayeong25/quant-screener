@@ -280,9 +280,10 @@ class TestFetchKrInvestorFlow:
         assert isinstance(result, pd.DataFrame)
         assert result.empty
 
+    @patch("src.data.fetcher_kr._try_naver_flow", return_value=[])
     @patch("pykrx.stock.get_market_trading_value_by_date")
-    def test_none_response_skipped(self, mock_get):
-        """pykrx가 None을 반환하면 해당 종목은 건너뛴다."""
+    def test_none_response_skipped(self, mock_get, _mock_naver):
+        """pykrx가 None을 반환하고 네이버도 실패하면 빈 결과."""
         mock_get.return_value = None
 
         from src.data.fetcher_kr import fetch_kr_investor_flow
@@ -290,15 +291,26 @@ class TestFetchKrInvestorFlow:
 
         assert result.empty
 
+    @patch("src.data.fetcher_kr._try_naver_flow", return_value=[])
     @patch("pykrx.stock.get_market_trading_value_by_date")
-    def test_empty_df_response_skipped(self, mock_get):
-        """pykrx가 빈 DataFrame을 반환하면 해당 종목은 건너뛴다."""
+    def test_empty_df_response_skipped(self, mock_get, _mock_naver):
+        """pykrx가 빈 DataFrame을 반환하고 네이버도 실패하면 빈 결과."""
         mock_get.return_value = pd.DataFrame()
 
         from src.data.fetcher_kr import fetch_kr_investor_flow
         result = fetch_kr_investor_flow(["005930.KS"], days=20)
 
         assert result.empty
+
+    @patch("src.data.fetcher_kr._try_pykrx_flow", return_value=[])
+    def test_naver_fallback_works(self, _mock_pykrx):
+        """pykrx 실패 시 네이버 금융 fallback이 작동한다."""
+        from src.data.fetcher_kr import fetch_kr_investor_flow
+        naver_records = [{"ticker": "005930.KS", "foreign_net_flow": -100.0, "inst_net_flow": 50.0}]
+        with patch("src.data.fetcher_kr._try_naver_flow", return_value=naver_records):
+            result = fetch_kr_investor_flow(["005930.KS"], days=20)
+        assert not result.empty
+        assert "005930.KS" in result.index
 
     @patch("pykrx.stock.get_market_trading_value_by_date")
     def test_missing_columns_defaults_to_zero(self, mock_get):
@@ -405,27 +417,22 @@ class TestFetchKrInvestorFlow:
         assert "000002.KQ" in result.index
         assert "000003.KS" in result.index
 
-    def test_pykrx_import_error_returns_empty(self):
-        """pykrx가 미설치 시 빈 DataFrame을 반환한다."""
-        import importlib
+    @patch("src.data.fetcher_kr._try_naver_flow", return_value=[])
+    def test_pykrx_import_error_falls_back_to_naver(self, _mock_naver):
+        """pykrx 미설치 + 네이버 fallback도 실패하면 빈 DataFrame."""
         import sys
 
-        # pykrx를 임시로 import 불가능하게 만듦
         original = sys.modules.get("pykrx", None)
         original_stock = sys.modules.get("pykrx.stock", None)
         sys.modules["pykrx"] = None  # type: ignore[assignment]
         sys.modules["pykrx.stock"] = None  # type: ignore[assignment]
 
         try:
-            # 모듈을 새로 로드해야 ImportError 감지
-            if "src.data.fetcher_kr" in sys.modules:
-                # fetch_kr_investor_flow 내부에서 from pykrx import stock 시도
-                from src.data.fetcher_kr import fetch_kr_investor_flow
-                result = fetch_kr_investor_flow(["005930.KS"])
-                assert isinstance(result, pd.DataFrame)
-                assert result.empty
+            from src.data.fetcher_kr import fetch_kr_investor_flow
+            result = fetch_kr_investor_flow(["005930.KS"])
+            assert isinstance(result, pd.DataFrame)
+            assert result.empty
         finally:
-            # 원래 상태 복구
             if original is not None:
                 sys.modules["pykrx"] = original
             else:
