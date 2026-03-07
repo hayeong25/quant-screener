@@ -40,14 +40,66 @@ class SellSignal:
 # ── 기본 설정 ──────────────────────────────────────────────────────────
 
 DEFAULT_CONFIG = {
-    "profit_target_pct": 15.0,       # 목표 수익률 (%) — 익절 전량 매도
-    "partial_profit_pct": 8.0,       # 부분 익절 기준 (%)
-    "profit_trailing_stop_pct": 5.0, # 수익 구간 트레일링 스톱 (%) — 기본보다 타이트
+    "profit_target_pct": 15.0,       # 목표 수익률 (%) — 동적 기준 fallback
+    "partial_profit_pct": 8.0,       # 부분 익절 기준 (%) — 동적 기준 fallback
+    "profit_trailing_stop_pct": 5.0, # 수익 구간 트레일링 스톱 (%) — 동적 기준 fallback
     "stop_loss_pct": -10.0,          # 손절 기준 (%) — settings.yaml 기본값과 일치
     "trailing_stop_pct": 10.0,       # 트레일링 스톱 (고점 대비 %) — settings.yaml 기본값과 일치
     "rsi_overbought": 75,            # RSI 과매수
     "max_hold_days": 90,             # 최대 보유 기간 (일)
+    "dynamic_profit_targets": True,  # 종목별 동적 익절 기준 사용
 }
+
+
+def _compute_dynamic_profit_targets(
+    ts: pd.Series,
+) -> tuple[float, float, float]:
+    """종목의 과거 변동 패턴을 분석하여 동적 익절/트레일링 기준을 산출한다.
+
+    알고리즘:
+      1. 10일 양의 수익률 중앙값 → 부분 익절 (전형적 2주 랠리)
+      2. 20일 양의 수익률 75% 분위 → 목표 수익률 (강한 1개월 랠리)
+      3. 일간 변동성 × 3 → 수익 구간 트레일링 스톱 (3σ 이상 하락만 감지)
+
+    Returns:
+        (partial_profit_pct, profit_target_pct, profit_trailing_stop_pct)
+    """
+    daily_ret = ts.pct_change(fill_method=None).dropna()
+    if len(daily_ret) < 40:
+        return (
+            DEFAULT_CONFIG["partial_profit_pct"],
+            DEFAULT_CONFIG["profit_target_pct"],
+            DEFAULT_CONFIG["profit_trailing_stop_pct"],
+        )
+
+    daily_vol = float(daily_ret.std()) * 100  # 일간 변동성 (%)
+
+    # 10일/20일 수익률 분포
+    ret_10d = ts.pct_change(periods=10, fill_method=None).dropna() * 100
+    ret_20d = ts.pct_change(periods=20, fill_method=None).dropna() * 100
+
+    # 양의 수익률만 추출 → 상승 구간의 전형적 크기
+    pos_10d = ret_10d[ret_10d > 0]
+    pos_20d = ret_20d[ret_20d > 0]
+
+    if len(pos_10d) >= 5 and len(pos_20d) >= 5:
+        # 10일 양의 수익률 중앙값 = 전형적 2주 상승폭
+        partial = float(pos_10d.median())
+        # 20일 양의 수익률 75% 분위 = 상위 랠리 수준
+        target = float(pos_20d.quantile(0.75))
+    else:
+        # 데이터 부족 → 변동성 기반 fallback
+        weekly_range = daily_vol * (5 ** 0.5)
+        partial = weekly_range * 2.5
+        target = weekly_range * 4.0
+
+    # 바운드 적용
+    partial = round(max(3.0, min(20.0, partial)), 1)
+    target = round(max(partial + 2.0, min(30.0, target)), 1)
+    # 수익 구간 트레일링 스톱: 일간 변동성의 3배 (정상 노이즈 범위 밖에서만 발동)
+    trailing = round(max(3.0, min(10.0, daily_vol * 3)), 1)
+
+    return partial, target, trailing
 
 
 def compute_sell_signals(
@@ -79,12 +131,27 @@ def compute_sell_signals(
         return SellSignal(action="보유", urgency=0, reasons=["데이터 부족"])
     pnl_pct = round((current / cost_price - 1) * 100, 6)
 
+    # ── 종목별 동적 익절 기준 산출 ──
+    if cfg.get("dynamic_profit_targets", True):
+        _dyn_partial, _dyn_target, _dyn_trailing = _compute_dynamic_profit_targets(ts)
+        cfg["partial_profit_pct"] = _dyn_partial
+        cfg["profit_target_pct"] = _dyn_target
+        cfg["profit_trailing_stop_pct"] = _dyn_trailing
+        logger.debug(
+            "동적 익절 기준: partial=%.1f%%, target=%.1f%%, trailing=%.1f%%",
+            _dyn_partial, _dyn_target, _dyn_trailing,
+        )
+
     # ── 1) 수익 실현 (Profit Target) ──
     if pnl_pct >= cfg["profit_target_pct"]:
-        reasons.append(f"🎯 목표 수익률 달성 ({pnl_pct:+.1f}%) → 전량 매도 권장")
+        reasons.append(
+            f"🎯 목표 수익률 달성 ({pnl_pct:+.1f}% ≥ 기준 {cfg['profit_target_pct']:.1f}%) → 전량 매도 권장"
+        )
         urgency += 4  # 단독으로 전량 매도 보장 (urgency >= 5)
     elif pnl_pct >= cfg["partial_profit_pct"]:
-        reasons.append(f"💰 부분 익절 구간 ({pnl_pct:+.1f}%) → 일부 매도 권장")
+        reasons.append(
+            f"💰 부분 익절 구간 ({pnl_pct:+.1f}% ≥ 기준 {cfg['partial_profit_pct']:.1f}%) → 일부 매도 권장"
+        )
         urgency += 3  # 단독으로 매도 알림 보장 (urgency >= 3)
 
     # ── 2) 손절 (Stop-Loss) — 즉시 전량 매도 ──

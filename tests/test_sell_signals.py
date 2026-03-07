@@ -45,9 +45,20 @@ class TestComputeSellSignals:
         assert any("목표 수익률" in r for r in result.reasons)
 
     def test_normal_hold(self):
+        # 동적 익절 비활성화 — 고정 기준(8%/15%)으로 "보유" 확인
+        ts = pd.Series(np.linspace(100, 103, 60))
+        result = compute_sell_signals(
+            ts, cost_price=100.0, hold_days=10,
+            config={"dynamic_profit_targets": False},
+        )
+        assert result.action in ["보유", "주의 관찰"]
+
+    def test_dynamic_profit_targets_low_vol(self):
+        """저변동성 종목: 동적 기준이 낮아져서 소폭 수익에도 알림."""
         ts = pd.Series(np.linspace(100, 103, 60))
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=10)
-        assert result.action in ["보유", "주의 관찰"]
+        # 저변동성 → 동적 partial ~3% → pnl +3% 도달 → 매도 시그널
+        assert result.urgency >= 3
 
     def test_pnl_pct_calculated(self):
         ts = pd.Series(np.linspace(100, 120, 60))
@@ -217,7 +228,8 @@ class TestTrailingStopEdgeCases:
     def test_hold_days_zero_caps_at_90_days(self):
         """hold_days=0이면 최대 90거래일로 제한한다 (수년 전 고점 방어)."""
         # 200일 전 고점 150 → 이후 120 유지 → 현재 115
-        # hold_days=0이면 최근 90일만 사용 → high=120, 115/120-1=-4.2% < 5%
+        # hold_days=0이면 최근 90일만 사용 → high=120, 115/120-1=-4.2% < 10%
+        # 동적 기준 비활성화 — 고정 trailing_stop 10% 기준 테스트
         prices = (
             list(np.linspace(100, 150, 50))    # day 0~49: 100→150
             + list(np.linspace(149, 120, 50))   # day 50~99: 149→120
@@ -225,8 +237,11 @@ class TestTrailingStopEdgeCases:
             + list(np.linspace(119, 115, 10))    # day 190~199: 119→115
         )
         ts = pd.Series(prices)
-        result = compute_sell_signals(ts, cost_price=100.0, hold_days=0)
-        # 최근 90일 내 고점 = ~120, current=115, drawdown=-4.2% → 5% 미달
+        result = compute_sell_signals(
+            ts, cost_price=100.0, hold_days=0,
+            config={"dynamic_profit_targets": False},
+        )
+        # 최근 90일 내 고점 = ~120, current=115, drawdown=-4.2% → 10% 미달
         has_trailing = any("트레일링 스톱" in r for r in result.reasons)
         assert not has_trailing, (
             f"90일 캡 적용 시 최근 고점(~120) 기준 -4.2%이므로 트레일링 미발동, "
@@ -294,15 +309,32 @@ class TestTrailingStopCalculationAccuracy:
         has_trailing = any("트레일링 스톱" in r for r in result.reasons)
         assert has_trailing
 
-    def test_partial_profit_zone_between_8_and_15(self):
-        """수익률 8~15% 구간에서 '부분 익절' 시그널만 발생."""
+    def test_partial_profit_zone_fixed_config(self):
+        """고정 기준: 수익률 8~15% 구간에서 '부분 익절' 시그널만 발생."""
         # cost=100, current=112 → pnl=+12% (partial=8% ~ target=15% 사이)
         ts = pd.Series(np.linspace(100, 112, 60))
-        result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
+        result = compute_sell_signals(
+            ts, cost_price=100.0, hold_days=30,
+            config={"dynamic_profit_targets": False},
+        )
         has_partial = any("부분 익절" in r for r in result.reasons)
         has_full = any("목표 수익률" in r for r in result.reasons)
         assert has_partial, f"Expected partial profit signal, got: {result.reasons}"
         assert not has_full, f"Should not trigger full target at 12%"
+
+    def test_dynamic_targets_adapt_to_volatility(self):
+        """동적 기준: 저변동성 종목은 낮은 기준, 고변동성은 높은 기준."""
+        from src.scoring.sell_signals import _compute_dynamic_profit_targets
+        # 저변동성 (일간 0.5% 이내 움직임)
+        ts_low = pd.Series(np.linspace(100, 103, 120))
+        p_low, t_low, tr_low = _compute_dynamic_profit_targets(ts_low)
+        # 고변동성 (큰 폭 움직임)
+        np.random.seed(42)
+        ts_high = pd.Series(100 * np.cumprod(1 + np.random.normal(0.001, 0.03, 120)))
+        p_high, t_high, tr_high = _compute_dynamic_profit_targets(ts_high)
+        # 고변동성 기준이 저변동성보다 높아야 함
+        assert p_high > p_low, f"High vol partial {p_high} should > low vol {p_low}"
+        assert t_high > t_low, f"High vol target {t_high} should > low vol {t_low}"
 
     def test_hold_days_exceeds_series_length_uses_full(self):
         """hold_days > len(ts)일 때 전체 시리즈 사용 (크래시 없음)."""
