@@ -32,8 +32,11 @@ logger = logging.getLogger(__name__)
 def _get_action_date(market: str = "US") -> str:
     """매매 실행 권장일을 반환한다 (장중이면 오늘, 아니면 다음 거래일).
 
+    exchange_calendars의 date_to_session(direction='next')을 사용하여
+    공휴일을 포함한 정확한 거래일을 반환한다.
+
     Returns:
-        "MM/DD(요일)" 형식 문자열 (예: "03/07(금)")
+        "MM/DD(요일)" 형식 문자열 (예: "03/09(월)")
     """
     from datetime import datetime, timedelta, timezone
 
@@ -45,24 +48,22 @@ def _get_action_date(market: str = "US") -> str:
         cal = ecals.get_calendar(cal_code)
     except Exception as e:
         logger.debug("exchange_calendars 로드 실패, 평일 기준 fallback: %s", e)
-        # fallback: 주말이면 월요일, 아니면 오늘
         now = datetime.now()
         d = now.date()
-        while d.weekday() >= 5:  # 토/일
+        while d.weekday() >= 5:
             d += timedelta(days=1)
         return f"{d.month:02d}/{d.day:02d}({_weekday_kr[d.weekday()]})"
 
     now_utc = datetime.now(timezone.utc)
     today = now_utc.date()
 
-    # 오늘이 거래일인지 확인
+    # 오늘이 거래일이고 장중이면 → 오늘
     try:
         _is_session = cal.is_session(pd.Timestamp(today))
     except Exception:
         _is_session = False
 
     if _is_session:
-        # 장중인지 확인 (장중이면 오늘 실행 가능)
         try:
             _is_open = cal.is_open_on_minute(pd.Timestamp(now_utc))
         except Exception:
@@ -70,24 +71,17 @@ def _get_action_date(market: str = "US") -> str:
 
         if _is_open:
             d = today
-        else:
-            # 장 마감 후: 다음 거래일
-            try:
-                _next = cal.next_session(pd.Timestamp(today))
-                d = _next.date()
-            except Exception:
-                d = today + timedelta(days=1)
-                while d.weekday() >= 5:
-                    d += timedelta(days=1)
-    else:
-        # 오늘 비거래일: 다음 거래일
-        try:
-            _next = cal.next_session(pd.Timestamp(today))
-            d = _next.date()
-        except Exception:
-            d = today + timedelta(days=1)
-            while d.weekday() >= 5:
-                d += timedelta(days=1)
+            return f"{d.month:02d}/{d.day:02d}({_weekday_kr[d.weekday()]})"
+
+    # 장 마감 후 또는 비거래일 → 다음 거래일 (공휴일 자동 건너뜀)
+    try:
+        _tomorrow = today + timedelta(days=1)
+        _next = cal.date_to_session(pd.Timestamp(_tomorrow), direction="next")
+        d = _next.date()
+    except Exception:
+        d = today + timedelta(days=1)
+        while d.weekday() >= 5:
+            d += timedelta(days=1)
 
     return f"{d.month:02d}/{d.day:02d}({_weekday_kr[d.weekday()]})"
 
