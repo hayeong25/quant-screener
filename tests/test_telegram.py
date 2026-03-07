@@ -341,6 +341,7 @@ class TestFetchHoldingsCombined:
              patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
              patch("yfinance.Ticker", side_effect=lambda tk: mock_fx_ticker if tk == "USDKRW=X" else mock_tk), \
              patch("src.notification.telegram.compute_holding_score", return_value=6), \
+             patch("src.notification.telegram._buy_timing_label", return_value="지금 매수"), \
              patch("src.notification.telegram.compute_sell_signals") as mock_sell:
             mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=5.0)
             agg, stop, sell_alerts = _fetch_holdings_combined("US")
@@ -380,7 +381,7 @@ class TestFetchHoldingsCombined:
         assert len(agg) == 0
 
     def test_sell_signal_high_urgency(self, tmp_path):
-        """sell urgency >= 1이면 매도 시그널 리스트에 포함."""
+        """sell urgency >= 5이면 즉시 매도 리스트에 포함."""
         _setup_holdings_yaml(
             tmp_path,
             "holdings:\n"
@@ -404,14 +405,14 @@ class TestFetchHoldingsCombined:
              patch("src.notification.telegram.compute_sell_signals") as mock_sell, \
              patch("src.notification.telegram.sell_urgency_label", return_value="위험"):
             mock_sell.return_value = MagicMock(
-                urgency=4, action="전량 매도", reasons=["손절 기준 도달", "RSI 과매도"],
+                urgency=5, action="전량 매도", reasons=["손절 기준 도달", "RSI 과매도"],
                 pnl_pct=-8.0,
             )
             agg, stop, sell_alerts = _fetch_holdings_combined("US")
 
         assert len(sell_alerts) == 1
         assert sell_alerts[0]["ticker"] == "SELL"
-        assert sell_alerts[0]["urgency"] == 4
+        assert sell_alerts[0]["urgency"] == 5
 
     def test_kr_market_fx_rate_is_one(self, tmp_path):
         """KR 시장에서는 fx=1.0 (USDKRW 환율 조회 안 함)."""
@@ -943,18 +944,12 @@ class TestEmptyTickersGuard:
 # ── 매도 시그널 action 표시 정확도 테스트 ──────────────────────────────────
 
 class TestSellAlertActionDisplay:
-    """매도 시그널 메시지에서 action(실제 권고)이 label(긴급도)보다 우선 표시됨을 검증.
+    """매도 시그널 메시지에서 urgency >= 5 항목만 '익절/손절 전량 매도'로 표시됨을 검증."""
 
-    urgency 완화 경로(반등 대기)에서 label="즉시 매도"가 아닌
-    action="보유 (반등 대기)"가 텔레그램 메시지에 표시되어야 한다.
-    """
-
-    def test_sell_message_shows_action_not_label(self, tmp_path):
-        """반등 대기 케이스: action='보유 (반등 대기)'가 메시지에 표시됨."""
-        import html as html_mod
+    def test_sell_message_shows_profit_loss_label(self, tmp_path):
+        """urgency >= 5 + pnl < 0 → '손절 전량 매도'가 메시지에 표시됨."""
         from src.notification.telegram import send_screening_alert
 
-        # 스크리닝 CSV 구성
         output_dir = tmp_path / "output"
         output_dir.mkdir()
         config_dir = tmp_path / "config"
@@ -970,8 +965,8 @@ class TestSellAlertActionDisplay:
         (config_dir / "my_holdings.yaml").write_text(
             textwrap.dedent("""\
                 holdings:
-                  - ticker: REBOUND
-                    name: 반등주식
+                  - ticker: LOSSER
+                    name: 손절종목
                     shares: 1
                     cost_krw: 100000
                     buy_usd: 100.0
@@ -979,20 +974,17 @@ class TestSellAlertActionDisplay:
         )
         (config_dir / "korean_names.yaml").write_text("{}", encoding="utf-8")
 
-        prices_df = _make_price_df(["REBOUND"], start=95.0, n=60, trend=-0.001)
+        prices_df = _make_price_df(["LOSSER"], start=95.0, n=60, trend=-0.001)
         mock_fx_ticker = MagicMock()
         mock_fx_ticker.history.return_value = pd.DataFrame({"Close": [1450.0]})
         mock_tk = MagicMock()
         mock_tk.info = {}
 
-        # urgency=7 + rebound_likely → action 완화 후 urgency=5
-        # sell_urgency_label(5) = "즉시 매도" — 이것이 메시지에 나오면 버그
-        # action = "보유 (반등 대기)" — 이것이 나와야 정상
-        rebound_sig = MagicMock()
-        rebound_sig.urgency = 5
-        rebound_sig.action = "보유 (반등 대기)"
-        rebound_sig.reasons = ["트레일링 스톱 (-5.1% from high)", "반등 예상 ~03/20"]
-        rebound_sig.pnl_pct = -5.0
+        sell_sig = MagicMock()
+        sell_sig.urgency = 6
+        sell_sig.action = "전량 매도"
+        sell_sig.reasons = ["손절 기준 도달 (-12.3%)"]
+        sell_sig.pnl_pct = -12.3
 
         sent_texts = []
 
@@ -1006,14 +998,12 @@ class TestSellAlertActionDisplay:
              patch("yfinance.download", return_value=_mock_yf_download(prices_df)), \
              patch("yfinance.Ticker", side_effect=lambda tk: mock_fx_ticker if tk == "USDKRW=X" else mock_tk), \
              patch("src.notification.telegram._fetch_etf_timings", return_value=[]), \
-             patch("src.notification.telegram.compute_sell_signals", return_value=rebound_sig), \
-             patch("src.notification.telegram.sell_urgency_label", return_value="즉시 매도"), \
+             patch("src.notification.telegram.compute_sell_signals", return_value=sell_sig), \
              patch("src.notification.telegram.compute_holding_score", return_value=0), \
              patch("src.notification.telegram._send_message", side_effect=mock_send):
             send_screening_alert("US")
 
         full_msg = "\n".join(sent_texts)
-        # action이 메시지에 표시되어야 함
-        assert "보유 (반등 대기)" in full_msg, "action이 메시지에 표시되지 않음"
-        # label("즉시 매도")은 action으로 대체되어야 함 — <b> 태그 내에 나오면 안 됨
-        assert "<b>즉시 매도</b>" not in full_msg, "label('즉시 매도')이 action 대신 표시됨 — 버그"
+        assert "손절 전량 매도" in full_msg, "손절 전량 매도가 메시지에 표시되지 않음"
+        assert "손절종목" in full_msg
+        assert "-12.3%" in full_msg

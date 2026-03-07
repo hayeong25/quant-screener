@@ -458,7 +458,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                 logger.debug("보유종목 %s buy_date 파싱 실패: %s", tk, e)
 
         sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg)
-        if sig.urgency >= 3:
+        if sig.urgency >= 5:
             sell_alerts.append({
                 "name": nm,
                 "ticker": tk,
@@ -477,7 +477,10 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             if s <= -3 or sig.urgency >= 5:
                 stop_loss_list.append(_esc)
         elif s >= 5:
-            aggressive_buy.append(_esc)
+            # 매수 타이밍이 "지금 매수"인 경우만 추천
+            _buy_timing = _buy_timing_label(ts)
+            if _buy_timing == "지금 매수":
+                aggressive_buy.append(_esc)
         elif s <= -3:
             stop_loss_list.append(_esc)
 
@@ -657,18 +660,17 @@ def send_screening_alert(market: str = "US") -> bool:
             lines.append("해당 종목 없음")
     if sell_alerts:
         lines.append("")
-        lines.append(f"⚠️ <b>4. 매도 시그널</b> (실행일: {action_date})")
+        lines.append(f"🚨 <b>4. 즉시 매도</b> ({action_date} 실행)")
         _sell_display = sell_alerts[:10]
         for sa in _sell_display:
             _esc_name = html_mod.escape(sa["name"])
             _esc_tk = html_mod.escape(sa.get("ticker", ""))
             _reasons = " / ".join(html_mod.escape(r) for r in (sa.get("reasons") or []))
-            _icon = "🔴" if sa["urgency"] >= 5 else "🟡" if sa["urgency"] >= 3 else "⚪"
-            # action이 우선: 반등 대기 등 urgency 완화 케이스를 label(긴급도)보다 정확하게 표시
-            _display_label = html_mod.escape(sa.get("action") or sa["label"])
+            _pnl = float(sa['pnl_pct']) if pd.notna(sa.get('pnl_pct')) else 0
+            _pnl_tag = "익절" if _pnl > 0 else "손절"
             lines.append(
-                f"{_icon} {_esc_name}({_esc_tk}) — "
-                f"<b>{_display_label}</b> ({(float(sa['pnl_pct']) if pd.notna(sa.get('pnl_pct')) else 0):+.1f}%)"
+                f"🔴 {_esc_name}({_esc_tk}) — "
+                f"<b>{_pnl_tag} 전량 매도</b> ({_pnl:+.1f}%)"
             )
             lines.append(f"   └ {_reasons}")
         if len(sell_alerts) > len(_sell_display):
