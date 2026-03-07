@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from .moving_averages import safe_ma_value, compute_ma_percentage, is_above_ma
+from .moving_averages import safe_ma_value, is_above_ma
 from .timing import compute_rsi, compute_macd_crossover, compute_bollinger
 
 logger = logging.getLogger(__name__)

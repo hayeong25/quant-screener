@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from .moving_averages import safe_ma_value, compute_ma_percentage, is_above_ma
+from .moving_averages import safe_ma_value, compute_ma_percentage
 
 
 # ── RSI 계산 ──────────────────────────────────────────────────────────
