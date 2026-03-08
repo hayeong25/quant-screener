@@ -279,8 +279,8 @@ def analyze_trades(krw_trades, usd_trades):
 
 def main():
     # ── PDF 파싱 ──
-    pdf1 = PROJECT_ROOT / "거래내역서_20241201~20251130.pdf"
-    pdf2 = PROJECT_ROOT / "거래내역서_20251201~20260225.pdf"
+    pdf1 = PROJECT_ROOT / "거래내역서_20240921-20250920.pdf"
+    pdf2 = PROJECT_ROOT / "거래내역서_20250921_20260308.pdf"
 
     pdf_password = os.environ.get("PDF_PASSWORD", "")
     if not pdf_password:

@@ -43,8 +43,8 @@ holdings:
 
   - ticker: "MRK"
     name: "머크"
-    shares: 0.570576
-    cost_krw: 96529
+    shares: 0.686483
+    cost_krw: 116291
     buy_date: "2026-02-06"
 
   - ticker: "MNST"
@@ -61,20 +61,20 @@ holdings:
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.290725
-    cost_krw: 584593
+    shares: 1.313132
+    cost_krw: 594359
     buy_date: "2025-12-01"
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 1.290487
-    cost_krw: 584593
+    shares: 1.312895
+    cost_krw: 594359
     buy_date: "2025-12-01"
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.73641
-    cost_krw: 3163069
+    shares: 8.762533
+    cost_krw: 3172835
     buy_date: "2025-12-01"
 
   - ticker: "CTRE"
@@ -171,8 +171,8 @@ holdings:
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 0.983728
-    cost_krw: 882076
+    shares: 0.994834
+    cost_krw: 891842
     buy_date: "2025-12-01"
 
   - ticker: "QYLD"
