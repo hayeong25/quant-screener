@@ -346,9 +346,10 @@ def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
 
 
 def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], list[dict]]:
-    """보유 종목 통합 분석 → (적극 추가 매수, 손절 검토, 매도 시그널).
+    """보유 종목 통합 분석 → (적극 추가 매수, _unused, 매도/손절 시그널).
 
     가격 데이터를 1회만 다운로드하여 추가 매수 평가와 매도 시그널을 동시에 분석한다.
+    두 번째 반환값(stop_loss_list)은 하위 호환을 위해 빈 리스트로 유지.
     """
     import yfinance as yf
 
@@ -410,8 +411,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             fx = 1450.0
 
     aggressive_buy = []
-    stop_loss_list = []
     sell_alerts = []
+    _seen_tickers: set[str] = set()  # sell_alerts 중복 방지
 
     for h in holdings:
         tk = h.get("ticker", "")
@@ -468,24 +469,45 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                 "pnl_pct": sig.pnl_pct,
                 "reasons": sig.reasons[:3],
             })
+            _seen_tickers.add(tk)
 
         # 추가 매수 평가 (매도 시그널 urgency >= 3이면 매수 추천 억제)
         s = _holding_score(ts, pnl_pct, fund_info)
-        _esc = f"{html_mod.escape(nm)}({html_mod.escape(tk)})"
         if sig.urgency >= 3:
             # 매도 시그널 활성 → 매수 추천 불가, 손절 검토로 전환
-            if s <= -3 or sig.urgency >= 5:
-                stop_loss_list.append(_esc)
+            if (s <= -3 or sig.urgency >= 5) and tk not in _seen_tickers:
+                sell_alerts.append({
+                    "name": nm,
+                    "ticker": tk,
+                    "action": "손절 검토",
+                    "urgency": sig.urgency,
+                    "label": sell_urgency_label(sig.urgency),
+                    "pnl_pct": sig.pnl_pct,
+                    "reasons": sig.reasons[:3],
+                })
+                _seen_tickers.add(tk)
         elif s >= 5:
             # 매수 타이밍이 "지금 매수"인 경우만 추천
             _buy_timing = _buy_timing_label(ts)
             if _buy_timing == "지금 매수":
-                aggressive_buy.append(_esc)
+                aggressive_buy.append(
+                    f"{html_mod.escape(nm)}({html_mod.escape(tk)})"
+                )
         elif s <= -3:
-            stop_loss_list.append(_esc)
+            if tk not in _seen_tickers:
+                sell_alerts.append({
+                    "name": nm,
+                    "ticker": tk,
+                    "action": "손절 검토",
+                    "urgency": max(sig.urgency, 1),
+                    "label": "손절 검토",
+                    "pnl_pct": pnl_pct,
+                    "reasons": sig.reasons[:3] if sig.reasons else ["보유 점수 낮음"],
+                })
+                _seen_tickers.add(tk)
 
     sell_alerts.sort(key=lambda x: -x["urgency"])
-    return aggressive_buy, stop_loss_list, sell_alerts
+    return aggressive_buy, [], sell_alerts
 
 
 def send_screening_alert(market: str = "US") -> bool:
@@ -638,29 +660,16 @@ def send_screening_alert(market: str = "US") -> bool:
 
     # 보유 종목 통합 분석 (가격 데이터 1회 다운로드)
     logger.info("보유 종목 통합 분석 중...")
-    agg_buy, stop, sell_alerts = _fetch_holdings_combined(market)
-    if agg_buy or stop:
-
+    agg_buy, _unused, sell_alerts = _fetch_holdings_combined(market)
+    if agg_buy:
         lines.append("")
-        lines.append("🟢 <b>3-1. 보유 종목</b> (적극 추가 매수)")
+        lines.append("🟢 <b>3. 보유 종목</b> (적극 추가 매수)")
+        for k, item in enumerate(agg_buy, 1):
+            lines.append(f"{k}. {item}")
 
-        if agg_buy:
-            for k, item in enumerate(agg_buy, 1):
-                lines.append(f"{k}. {item}")
-        else:
-            lines.append("해당 종목 없음")
-
-        lines.append("")
-        lines.append("🔴 <b>3-2. 보유 종목</b> (손절 검토)")
-
-        if stop:
-            for k, item in enumerate(stop, 1):
-                lines.append(f"{k}. {item}")
-        else:
-            lines.append("해당 종목 없음")
     if sell_alerts:
         lines.append("")
-        lines.append(f"🚨 <b>4. 즉시 매도</b> ({action_date} 실행)")
+        lines.append(f"🚨 <b>4. 매도/손절</b> ({action_date} 실행)")
         _sell_display = sell_alerts[:10]
         for sa in _sell_display:
             _esc_name = html_mod.escape(sa["name"])

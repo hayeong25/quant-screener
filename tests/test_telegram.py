@@ -376,8 +376,10 @@ class TestFetchHoldingsCombined:
             mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=-10.0)
             agg, stop, sell_alerts = _fetch_holdings_combined("US")
 
-        assert len(stop) == 1
-        assert "BadCorp" in stop[0]
+        assert len(stop) == 0  # stop_loss_list는 항상 빈 리스트 (sell_alerts로 통합)
+        assert len(sell_alerts) == 1
+        assert sell_alerts[0]["name"] == "BadCorp"
+        assert sell_alerts[0]["action"] == "손절 검토"
         assert len(agg) == 0
 
     def test_sell_signal_high_urgency(self, tmp_path):
