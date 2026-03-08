@@ -52,7 +52,7 @@ def _load_baseline_weights(config_dir: str, market: str = "US") -> dict:
 
     return {
         "category_weights": cat_weights,
-        "scoring_blend": {"factor_weight": 0.40, "trend_weight": 0.40},
+        "scoring_blend": {"factor_weight": 0.55, "trend_weight": 0.25},
     }
 
 

@@ -494,9 +494,9 @@ def comprehensive_scoring(
     _uni_all = _load_universe_cfg(_uni_cfg_path)
     _scoring_cfg = _uni_all.get("scoring", {})
     _trend_bonus_cfg = _uni_all.get("trend_bonuses", {})
-    factor_w = _scoring_cfg.get("factor_weight", 0.40)
-    trend_w = _scoring_cfg.get("trend_weight", 0.40)
-    _uptrend_ratio = _scoring_cfg.get("uptrend_ratio", 0.80)
+    factor_w = _scoring_cfg.get("factor_weight", 0.55)
+    trend_w = _scoring_cfg.get("trend_weight", 0.25)
+    _uptrend_ratio = _scoring_cfg.get("uptrend_ratio", 0.65)
     if adj_path.exists():
         try:
             with open(adj_path, encoding="utf-8") as f:
@@ -510,16 +510,16 @@ def comprehensive_scoring(
                 logger.info("최적화 가중치 적용: %s", cat_w)
             blend = current.get("scoring_blend", {})
             if blend:
-                factor_w = blend.get("factor_weight", 0.40)
-                trend_w = blend.get("trend_weight", 0.40)
+                factor_w = blend.get("factor_weight", 0.55)
+                trend_w = blend.get("trend_weight", 0.25)
         except Exception as e:
             logger.warning("최적화 가중치 로드 실패 (기본값 사용): %s", e)
 
     # scoring blend 가중치 합 검증 (비정상 시 경고 + 정규화)
     _blend_sum = factor_w + trend_w
     if abs(_blend_sum) < 1e-10:
-        logger.warning("scoring blend 합 0 — 기본값(0.40/0.40) 복원")
-        factor_w, trend_w = 0.40, 0.40
+        logger.warning("scoring blend 합 0 — 기본값(0.55/0.25) 복원")
+        factor_w, trend_w = 0.55, 0.25
     elif abs(_blend_sum - 0.80) > 0.15:
         logger.warning("scoring blend 합 %.2f (기대 0.80) — 비율 유지하며 0.80으로 정규화", _blend_sum)
         factor_w = factor_w / _blend_sum * 0.80
