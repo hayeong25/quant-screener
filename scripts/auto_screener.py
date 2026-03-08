@@ -1077,11 +1077,22 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             logger.info("KR 섹터 보완: %d종목 (FDR)", filled)
 
     # 5-1) 대안 데이터 수집 (센티먼트 팩터: 내부자/공매도/어닝/기관)
+    # 시간 절약: 기본 팩터 상위 300종목만 대상으로 수집 (전체 1500+ → 300)
     macro_signals = {}
     try:
         from src.data.fetcher_alt import fetch_all_alternative_data
+        # 사전 필터: value/quality 팩터 기반 상위 300종목 선별
+        _pre_score_cols = ["fcf_yield", "roic", "roe", "gross_margin"]
+        _available_pre = [c for c in _pre_score_cols if c in factor_df.columns]
+        if _available_pre:
+            _pre_rank = factor_df[_available_pre].rank(pct=True, na_option="bottom").mean(axis=1)
+            _alt_candidates = _pre_rank.nlargest(min(300, len(factor_df))).index.tolist()
+        else:
+            _alt_candidates = factor_df.index.tolist()[:300]
+        logger.info("대안 데이터 수집 대상: %d/%d종목 (사전 필터)", len(_alt_candidates), len(factor_df))
+
         alt_df, macro_signals = fetch_all_alternative_data(
-            factor_df.index.tolist(), market=market,
+            _alt_candidates, market=market,
         )
         if not alt_df.empty:
             for col in alt_df.columns:
