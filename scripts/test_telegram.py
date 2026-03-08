@@ -19,8 +19,8 @@ if not BOT_TOKEN or not CHAT_ID:
     print("  TELEGRAM_CHAT_ID=123456789")
     sys.exit(1)
 
-print(f"Bot Token: {BOT_TOKEN[:4]}...{BOT_TOKEN[-2:]}")
-print(f"Chat ID: {CHAT_ID}")
+print(f"Bot Token: {'설정됨' if BOT_TOKEN else '미설정'}")
+print(f"Chat ID: {'설정됨' if CHAT_ID else '미설정'}")
 print()
 print("테스트 메시지 전송 중...")
 

@@ -86,7 +86,7 @@ def register():
 
         print(f"등록 중: {task['name']} — {task['desc']}")
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, shell=True)
+            result = subprocess.run(cmd, capture_output=True, text=True)
             if result.returncode == 0:
                 print(f"  ✓ 성공")
             else:
@@ -100,7 +100,7 @@ def register():
         try:
             result = subprocess.run(
                 ["schtasks", "/query", "/tn", task["name"]],
-                capture_output=True, text=True, shell=True,
+                capture_output=True, text=True,
             )
             status = "등록됨" if result.returncode == 0 else "미등록"
         except (FileNotFoundError, OSError):
