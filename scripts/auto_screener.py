@@ -1274,7 +1274,16 @@ def _run_hourly_loop(
     except Exception as _cal_err:
         logger.warning("%s 캘린더 조회 오류: %s — 계속 시도", calendar_code, _cal_err)
 
-    was_open = False
+    # 장 마감 후 시작해도 파이프라인을 즉시 실행하도록 판정
+    # 오늘이 거래일이고 현재 장이 닫혀 있으면 → 이미 장이 열렸다가 닫힌 것으로 간주
+    _now_utc = datetime.now(timezone.utc)
+    try:
+        _currently_open = cal.is_open_on_minute(_now_utc)
+    except Exception:
+        _currently_open = False
+
+    # 오늘 세션이 존재하고 현재 장이 닫혀 있으면 → 장 마감 후로 간주
+    was_open = (not _currently_open)  # 거래일인데 장이 닫혀 있으면 이미 열렸다가 닫힌 것
     run_count = 0
     fail_count = 0
     _cal_errors = 0  # 연속 캘린더 오류 횟수
@@ -1282,6 +1291,10 @@ def _run_hourly_loop(
     _max_after_hours = 12 * 3600  # 장 마감 후 최대 12시간 운영
     _wait_start = time.time()
     _close_time: float | None = None  # 장 마감 시점 기록
+
+    if was_open and not _currently_open:
+        _close_time = time.time()  # 이미 마감된 상태에서 시작 → 즉시 마감 타이머 시작
+        logger.info("%s 장 마감 상태에서 시작 — 2시간 간격 모드 즉시 활성화", market)
 
     while True:
         now_utc = datetime.now(timezone.utc)
@@ -1382,19 +1395,22 @@ def main():
 
     (PROJECT_ROOT / "output").mkdir(parents=True, exist_ok=True)
     from logging.handlers import RotatingFileHandler
+    _handlers: list[logging.Handler] = [
+        RotatingFileHandler(
+            PROJECT_ROOT / "output" / "auto_screener.log",
+            maxBytes=5 * 1024 * 1024,  # 5MB
+            backupCount=3,
+            encoding="utf-8",
+        ),
+    ]
+    # pythonw.exe에서는 sys.stderr=None이므로 StreamHandler 추가 시 크래시 방지
+    if sys.stderr is not None:
+        _handlers.append(logging.StreamHandler())
     logging.basicConfig(
         level=getattr(logging, args.log_level),
         format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
         datefmt="%H:%M:%S",
-        handlers=[
-            logging.StreamHandler(),
-            RotatingFileHandler(
-                PROJECT_ROOT / "output" / "auto_screener.log",
-                maxBytes=5 * 1024 * 1024,  # 5MB
-                backupCount=3,
-                encoding="utf-8",
-            ),
-        ],
+        handlers=_handlers,
     )
 
     # yfinance/peewee 내부 로그 노이즈 억제 (JSON parse 에러 등)
