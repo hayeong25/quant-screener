@@ -1225,7 +1225,7 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
 
 
 # =========================================================================
-# 7. 장중 1시간마다 전체 파이프라인 실행 (US/KR 공용)
+# 7. 장중 1시간 / 장후 2시간 간격 파이프라인 실행 (US/KR 공용)
 # =========================================================================
 def _resolve_session_date(calendar_code: str) -> pd.Timestamp:
     """거래소 코드에 맞는 오늘 날짜를 반환한다.
@@ -1244,9 +1244,10 @@ def _run_hourly_loop(
     market: str,
     calendar_code: str,
 ) -> None:
-    """장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다.
+    """장중 1시간 / 장 마감 후 2시간 간격으로 전체 파이프라인+텔레그램을 실행한다.
 
-    장 마감 이후 자동 종료. 휴장일이면 즉시 종료 (무한 대기 방지).
+    휴장일이면 즉시 종료 (무한 대기 방지).
+    장 마감 후에는 2시간 간격으로 계속 실행하며, 다음 개장 시 1시간 간격으로 복귀.
 
     Args:
         config_dir: 설정 파일 디렉토리 경로
@@ -1256,14 +1257,18 @@ def _run_hourly_loop(
     """
     import exchange_calendars as ecals
 
+    INTERVAL_OPEN = 3600       # 장중 1시간
+    INTERVAL_CLOSED = 7200     # 장 마감 후 2시간
+
     cal = ecals.get_calendar(calendar_code)
-    logger.info("%s 장중 파이프라인 스케줄러 시작 (%s, 1시간 간격)", market, calendar_code)
+    logger.info("%s 파이프라인 스케줄러 시작 (%s, 장중 1시간 / 장후 2시간 간격)",
+                market, calendar_code)
 
     # 휴장일 조기 종료
     _session_date = _resolve_session_date(calendar_code)
     try:
         if not cal.is_session(_session_date):
-            logger.info("오늘(%s)은 %s 휴장일 — 장중 스케줄러 즉시 종료",
+            logger.info("오늘(%s)은 %s 휴장일 — 스케줄러 즉시 종료",
                         _session_date.strftime("%Y-%m-%d"), calendar_code)
             return
     except Exception as _cal_err:
@@ -1273,8 +1278,10 @@ def _run_hourly_loop(
     run_count = 0
     fail_count = 0
     _cal_errors = 0  # 연속 캘린더 오류 횟수
-    _max_wait = 8 * 3600  # 최대 8시간 대기 (안전 가드)
+    _max_wait = 8 * 3600  # 최대 8시간 대기 (안전 가드 — 개장 전 대기 한정)
+    _max_after_hours = 12 * 3600  # 장 마감 후 최대 12시간 운영
     _wait_start = time.time()
+    _close_time: float | None = None  # 장 마감 시점 기록
 
     while True:
         now_utc = datetime.now(timezone.utc)
@@ -1288,8 +1295,10 @@ def _run_hourly_loop(
                 logger.error("캘린더 연속 오류 %d회 — 스케줄러 종료", _cal_errors)
                 break
             _is_open = True
+
         if _is_open:
             was_open = True
+            _close_time = None  # 장 재개 시 리셋
             run_count += 1
             _start = time.time()
             success = run_pipeline(config_dir, top_n=top_n, market=market)
@@ -1300,30 +1309,54 @@ def _run_hourly_loop(
                 fail_count += 1
                 logger.error("%s 장중 파이프라인 실패 (#%d, 실패 %d회, %.1f초)",
                              market, run_count, fail_count, _elapsed)
-            _remaining = 3600 - (time.time() - _start)
+            _remaining = INTERVAL_OPEN - (time.time() - _start)
             _sleep = max(60, _remaining)  # 최소 60초 보장 (rate limit 폭주 방지)
-            logger.info("다음 실행: %.0f초 후", _sleep)
+            logger.info("다음 실행: %.0f초 후 (장중)", _sleep)
             time.sleep(_sleep)
         else:
             if was_open:
-                logger.info("%s 장 마감 — 장중 스케줄러 종료 (실행 %d회, 실패 %d회)",
-                            calendar_code, run_count, fail_count)
-                break
-            # 장 개장 전 대기 — 최대 대기 시간 초과 시 종료 (안전 가드)
-            if time.time() - _wait_start > _max_wait:
-                logger.warning("%s 개장 대기 %d시간 초과 — 스케줄러 종료",
-                               calendar_code, _max_wait // 3600)
-                break
-            time.sleep(60)
+                # 장 마감 후 2시간 간격으로 계속 실행
+                if _close_time is None:
+                    _close_time = time.time()
+                    logger.info("%s 장 마감 — 2시간 간격 모드로 전환 (실행 %d회, 실패 %d회)",
+                                calendar_code, run_count, fail_count)
+
+                # 장 마감 후 최대 운영 시간 초과 시 종료
+                if time.time() - _close_time > _max_after_hours:
+                    logger.info("%s 장 마감 후 %d시간 초과 — 스케줄러 종료 (총 실행 %d회, 실패 %d회)",
+                                calendar_code, _max_after_hours // 3600, run_count, fail_count)
+                    break
+
+                run_count += 1
+                _start = time.time()
+                success = run_pipeline(config_dir, top_n=top_n, market=market)
+                _elapsed = time.time() - _start
+                if success:
+                    logger.info("%s 장후 파이프라인 완료 (실행 #%d, %.1f초)", market, run_count, _elapsed)
+                else:
+                    fail_count += 1
+                    logger.error("%s 장후 파이프라인 실패 (#%d, 실패 %d회, %.1f초)",
+                                 market, run_count, fail_count, _elapsed)
+                _remaining = INTERVAL_CLOSED - (time.time() - _start)
+                _sleep = max(60, _remaining)
+                logger.info("다음 실행: %.0f초 후 (장후 2시간 간격)", _sleep)
+                time.sleep(_sleep)
+            else:
+                # 장 개장 전 대기 — 최대 대기 시간 초과 시 종료 (안전 가드)
+                if time.time() - _wait_start > _max_wait:
+                    logger.warning("%s 개장 대기 %d시간 초과 — 스케줄러 종료",
+                                   calendar_code, _max_wait // 3600)
+                    break
+                time.sleep(60)
 
 
 def run_kr_hourly(config_dir: str, top_n: int = 30) -> None:
-    """KRX 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다."""
+    """KRX 장중 1시간 / 장후 2시간 간격으로 파이프라인+텔레그램을 실행한다."""
     _run_hourly_loop(config_dir, top_n, market="KR", calendar_code="XKRX")
 
 
 def run_us_hourly(config_dir: str, top_n: int = 30) -> None:
-    """NYSE 장 운영 시간 동안 1시간마다 전체 파이프라인+텔레그램을 실행한다."""
+    """NYSE 장중 1시간 / 장후 2시간 간격으로 파이프라인+텔레그램을 실행한다."""
     _run_hourly_loop(config_dir, top_n, market="US", calendar_code="XNYS")
 
 
@@ -1334,8 +1367,8 @@ def main():
     parser = argparse.ArgumentParser(description="자동 스크리닝 스케줄러")
     parser.add_argument("--once", action="store_true", help="1회만 실행 후 종료")
     parser.add_argument("--market", choices=["US", "KR"], default="US", help="시장 선택 (US/KR)")
-    parser.add_argument("--kr-hourly", action="store_true", help="KRX 장중 1시간마다 전체 파이프라인 실행")
-    parser.add_argument("--us-hourly", action="store_true", help="NYSE 장중 1시간마다 전체 파이프라인 실행")
+    parser.add_argument("--kr-hourly", action="store_true", help="KRX 장중 1시간/장후 2시간 간격 파이프라인 실행")
+    parser.add_argument("--us-hourly", action="store_true", help="NYSE 장중 1시간/장후 2시간 간격 파이프라인 실행")
     parser.add_argument("--interval", type=float, default=24.0, help="실행 간격 (시간, 기본 24)")
     parser.add_argument("--top-n", type=int, default=30, help="TOP N 종목 수 (기본 30, 최소 5)")
     parser.add_argument("--config-dir", default=str(PROJECT_ROOT / "config"))
