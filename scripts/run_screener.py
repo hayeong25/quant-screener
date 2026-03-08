@@ -205,7 +205,7 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
     logger.info("재무 데이터 수집 시작: %d개 종목", total)
 
     # 배치 처리: yfinance Tickers 객체를 활용
-    batch_size = 80
+    batch_size = 150
     for i in range(0, total, batch_size):
         batch = tickers[i : i + batch_size]
         batch_num = i // batch_size + 1
@@ -407,7 +407,7 @@ def _fill_kr_valuation(
 
     filled_pe = 0
     filled_pb = 0
-    batch_size = 80
+    batch_size = 150
     _consecutive_empty = 0  # rate limit 감지용
     for i in range(0, len(valid_kr), batch_size):
         batch = valid_kr[i:i + batch_size]

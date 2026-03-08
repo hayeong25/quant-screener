@@ -328,7 +328,112 @@ def fetch_macro_signals() -> dict:
     return result
 
 
-# ─── 6) 통합 수집 (파이프라인용) ─────────────────────────────────────
+# ─── 6) 통합 수집 (파이프라인용) — 1회 패스 최적화 ─────────────────────
+
+def _fetch_all_signals_single_pass(tickers: list[str]) -> pd.DataFrame:
+    """모든 센티먼트 시그널을 티커당 1회 Ticker 객체로 통합 수집한다.
+
+    기존 4개 함수(insider/short/earnings/institutional)를 1회 패스로 통합하여
+    API 호출 횟수를 ~4배 절감한다.
+    """
+    import yfinance as yf
+
+    results = {}
+    cutoff = datetime.now() - timedelta(days=90)
+    now = datetime.now()
+
+    for i in range(0, len(tickers), _BATCH_SIZE):
+        batch = tickers[i:i + _BATCH_SIZE]
+        for tk in batch:
+            row = {
+                "insider_net_buy_ratio": np.nan,
+                "short_pct_float": np.nan,
+                "earnings_surprise_pct": np.nan,
+                "earnings_proximity": np.nan,
+                "institutional_pct": np.nan,
+            }
+            try:
+                t = yf.Ticker(tk)
+                info = _safe_ticker_info(t)
+
+                # ── 공매도 비율 ──
+                spf = info.get("shortPercentOfFloat")
+                if spf is not None:
+                    row["short_pct_float"] = round(float(spf) * 100, 2)
+
+                # ── 기관 보유율 ──
+                inst_pct = info.get("heldPercentInstitutions")
+                if inst_pct is not None:
+                    row["institutional_pct"] = round(float(inst_pct) * 100, 2)
+
+                # ── 어닝 서프라이즈 ──
+                eq_growth = info.get("earningsQuarterlyGrowth")
+                if eq_growth is not None:
+                    row["earnings_surprise_pct"] = round(float(eq_growth) * 100, 2)
+
+                # ── 실적 발표 근접도 ──
+                try:
+                    cal = t.calendar
+                    if isinstance(cal, dict):
+                        ed = cal.get("Earnings Date")
+                        if ed:
+                            next_date = pd.Timestamp(ed[0]) if isinstance(ed, list) else pd.Timestamp(ed)
+                            row["earnings_proximity"] = (next_date - pd.Timestamp(now)).days
+                    elif isinstance(cal, pd.DataFrame) and not cal.empty:
+                        ed = cal.iloc[0, 0] if cal.shape[1] > 0 else None
+                        if ed is not None:
+                            row["earnings_proximity"] = (pd.Timestamp(ed) - pd.Timestamp(now)).days
+                except Exception:
+                    pass
+
+                # ── 내부자 거래 ──
+                try:
+                    txns = t.insider_transactions
+                    if txns is not None and isinstance(txns, pd.DataFrame) and not txns.empty:
+                        # 날짜 필터
+                        date_col = None
+                        for c in ["Start Date", "startDate"]:
+                            if c in txns.columns:
+                                date_col = c
+                                break
+                        if date_col:
+                            txns["_date"] = pd.to_datetime(txns[date_col], errors="coerce")
+                            recent = txns[txns["_date"] >= cutoff]
+                            if not recent.empty:
+                                text_col = None
+                                for c in ["Text", "Transaction", "transaction", "text"]:
+                                    if c in recent.columns:
+                                        text_col = c
+                                        break
+                                if text_col:
+                                    txn_text = recent[text_col].str.lower().fillna("")
+                                    buys = txn_text.str.contains("purchase|buy|acquisition", regex=True).sum()
+                                    sells = txn_text.str.contains("sale|sell|dispos", regex=True).sum()
+                                    total = buys + sells
+                                    if total > 0:
+                                        row["insider_net_buy_ratio"] = round(float((buys - sells) / total), 4)
+                                    else:
+                                        row["insider_net_buy_ratio"] = 0.0
+                except Exception:
+                    pass
+
+            except Exception as e:
+                logger.debug("alt signals %s 실패: %s", tk, e)
+
+            results[tk] = row
+
+        if i + _BATCH_SIZE < len(tickers):
+            time.sleep(_BATCH_DELAY)
+
+    df = pd.DataFrame.from_dict(results, orient="index")
+    logger.info("통합 센티먼트 수집: insider %d, short %d, earnings %d, institutional %d / %d종목",
+                df["insider_net_buy_ratio"].notna().sum(),
+                df["short_pct_float"].notna().sum(),
+                df["earnings_surprise_pct"].notna().sum(),
+                df["institutional_pct"].notna().sum(),
+                len(tickers))
+    return df
+
 
 def fetch_all_alternative_data(
     tickers: list[str],
@@ -345,7 +450,7 @@ def fetch_all_alternative_data(
         - alt_factors_df: DataFrame(index=ticker) with sentiment factor columns
         - macro_signals: dict with macro indicator values
     """
-    logger.info("=== 대안 데이터 수집 시작 (%d종목) ===", len(tickers))
+    logger.info("=== 대안 데이터 수집 시작 (%d종목, 통합 1-패스) ===", len(tickers))
     start = time.time()
 
     # KR 종목은 yfinance 대안 데이터가 제한적 → 스킵
@@ -353,44 +458,15 @@ def fetch_all_alternative_data(
         logger.info("KR 시장: 대안 데이터 수집 스킵 (yfinance 제한)")
         return pd.DataFrame(index=tickers), {}
 
-    dfs = []
-
-    # 1) 내부자 거래
+    # 통합 1-패스: 티커당 Ticker 객체 1회만 생성 (기존 4회 → 1회)
     try:
-        insider = fetch_insider_signals(tickers)
-        dfs.append(insider)
-    except Exception as e:
-        logger.warning("내부자 거래 수집 실패: %s", e)
-
-    # 2) 공매도 비율
-    try:
-        short = fetch_short_interest(tickers)
-        dfs.append(short)
-    except Exception as e:
-        logger.warning("공매도 비율 수집 실패: %s", e)
-
-    # 3) 어닝 시그널
-    try:
-        earnings = fetch_earnings_signals(tickers)
-        dfs.append(earnings)
-    except Exception as e:
-        logger.warning("어닝 시그널 수집 실패: %s", e)
-
-    # 4) 기관 보유율
-    try:
-        inst = fetch_institutional_signals(tickers)
-        dfs.append(inst)
-    except Exception as e:
-        logger.warning("기관 보유율 수집 실패: %s", e)
-
-    # 통합
-    if dfs:
-        alt_df = pd.concat(dfs, axis=1)
+        alt_df = _fetch_all_signals_single_pass(tickers)
         alt_df = alt_df.reindex(tickers)
-    else:
+    except Exception as e:
+        logger.warning("통합 센티먼트 수집 실패: %s", e)
         alt_df = pd.DataFrame(index=tickers)
 
-    # 5) 매크로 시그널
+    # 매크로 시그널
     macro = {}
     try:
         macro = fetch_macro_signals()
