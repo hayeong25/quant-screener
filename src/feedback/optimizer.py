@@ -27,7 +27,7 @@ TRAIN_RATIO = 0.7           # train/validate 분할
 MIN_IMPROVEMENT = 0.5       # 최소 개선 (%) — 0.1→0.5: 노이즈 기반 최적화 방지
 TOP_N = 30                  # TOP N 선택
 
-CATEGORY_NAMES = ["risk", "quality", "value", "momentum", "growth"]
+CATEGORY_NAMES = ["risk", "quality", "value", "momentum", "growth", "sentiment"]
 MAX_HISTORY_ENTRIES = 365  # 이력 최대 보관 수 (무한 성장 방지)
 
 
@@ -220,10 +220,14 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         logger.info("horizon별 학습 데이터 부족 — 건너뜀")
         return
 
-    # 카테고리 점수 컬럼
-    score_cols = [f"score_{c}" for c in CATEGORY_NAMES]
-    required_cols = score_cols + ["excess_return_pct", "rec_date"]
-    for col in required_cols:
+    # 카테고리 점수 컬럼 — 존재하는 카테고리만 사용 (새 카테고리 도입 과도기 대응)
+    _all_score_cols = [f"score_{c}" for c in CATEGORY_NAMES]
+    score_cols = [c for c in _all_score_cols if c in train.columns]
+    _active_cats = [c.replace("score_", "") for c in score_cols]
+    if len(score_cols) < 3:
+        logger.warning("점수 컬럼 %d개뿐 — %s 최적화 건너뜀", len(score_cols), market)
+        return
+    for col in ["excess_return_pct", "rec_date"]:
         if col not in train.columns:
             logger.warning("컬럼 %s 없음 — %s 최적화 건너뜀", col, market)
             return
@@ -239,7 +243,7 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
 
     def _evaluate_single(raw_params: np.ndarray, np_data: dict) -> float:
         """사전 계산된 numpy 배열로 초과수익률 계산 — DataFrame.copy() 없음."""
-        cat_w = _softmax(raw_params[:5])
+        cat_w = _softmax(raw_params[:len(_active_cats)])
         reconstructed = np_data["scores"] @ cat_w
 
         total_excess = 0.0
@@ -275,15 +279,16 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
             blended_excess += excess * (blend_w / p_total)
 
         # 정규화 페널티 (baseline과의 거리)
-        cat_w = _softmax(raw_params[:5])
-        baseline_arr = np.array([baseline_cat.get(c, 0.2) for c in CATEGORY_NAMES])
+        cat_w = _softmax(raw_params[:len(_active_cats)])
+        baseline_arr = np.array([baseline_cat.get(c, 0.2) for c in _active_cats])
         penalty = LAMBDA_REG * np.sum((cat_w - baseline_arr) ** 2)
 
         return -(blended_excess - penalty)  # 최소화 → 부호 반전
 
-    # 초기값: 현재 baseline
-    x0 = np.zeros(5)
-    for i, c in enumerate(CATEGORY_NAMES):
+    # 초기값: 현재 baseline (활성 카테고리 수에 맞게 동적)
+    n_cats = len(_active_cats)
+    x0 = np.zeros(n_cats)
+    for i, c in enumerate(_active_cats):
         x0[i] = np.log(max(baseline_cat.get(c, 0.2), 0.01))
 
     # DataFrame → numpy 사전 변환 (minimize 루프 내 .copy() 제거)
@@ -298,8 +303,8 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         _save_log(weights_path, baseline, baseline_cat, 0.0, len(window_data), accepted=False)
         return
 
-    opt_cat_w = _softmax(result.x[:5])
-    new_cat_weights = {c: float(round(opt_cat_w[i], 4)) for i, c in enumerate(CATEGORY_NAMES)}
+    opt_cat_w = _softmax(result.x[:n_cats])
+    new_cat_weights = {c: float(round(opt_cat_w[i], 4)) for i, c in enumerate(_active_cats)}
 
     # 변동 제한
     new_cat_weights = _clamp_weights(new_cat_weights, baseline_cat, MAX_WEIGHT_CHANGE)
@@ -311,7 +316,7 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
         return
     np_val = {h: _precompute_numpy(df) for h, df in windowed_validate.items()}
     old_val_score = -_evaluate_weights(x0, np_val)
-    new_x = np.array([np.log(max(new_cat_weights[c], 0.01)) for c in CATEGORY_NAMES])
+    new_x = np.array([np.log(max(new_cat_weights[c], 0.01)) for c in _active_cats])
     new_val_score = -_evaluate_weights(new_x, np_val)
 
     improvement = new_val_score - old_val_score

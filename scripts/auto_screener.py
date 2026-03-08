@@ -531,19 +531,25 @@ def comprehensive_scoring(
         adj = _regime.adjustments
         _mom_boost = adj.get("momentum_boost", 1.0)
         _risk_mult = adj.get("risk_weight", 1.0)
-        if abs(_mom_boost - 1.0) > 1e-10 or abs(_risk_mult - 1.0) > 1e-10:
+        _val_boost = adj.get("value_boost", 1.0)
+        _need_adjust = (abs(_mom_boost - 1.0) > 1e-10
+                        or abs(_risk_mult - 1.0) > 1e-10
+                        or abs(_val_boost - 1.0) > 1e-10)
+        if _need_adjust:
             for cat in registry.categories:
                 if cat.name == "momentum":
                     cat.weight *= _mom_boost
                 elif cat.name == "risk":
                     cat.weight *= _risk_mult
+                elif cat.name == "value":
+                    cat.weight *= _val_boost
             # 카테고리 가중치 합계 재정규화 (1.0으로)
             _cat_total = sum(c.weight for c in registry.categories)
             if _cat_total > 0:
                 for cat in registry.categories:
                     cat.weight /= _cat_total
-            logger.info("레짐 가중치 조정: momentum×%.1f, risk×%.1f (%s)",
-                        _mom_boost, _risk_mult, _regime.label)
+            logger.info("레짐 가중치 조정: momentum×%.1f, risk×%.1f, value×%.1f (%s)",
+                        _mom_boost, _risk_mult, _val_boost, _regime.label)
 
     scorer = CompositeScorer(registry)
     scoring_names = registry.all_factor_names()
@@ -618,6 +624,23 @@ def comprehensive_scoring(
         & (combined["smoothness"] < _max_smooth)
         & (rsi.fillna(50) <= _max_rsi)
     )
+
+    # 컨빅션 필터: N개 이상의 카테고리에서 상위 50%인 종목만 통과
+    _min_conviction = 2  # 기본값
+    if _regime is not None:
+        _min_conviction = _regime.adjustments.get("min_conviction", 2)
+    _score_cols_for_conv = [c for c in scored.columns if c.startswith("score_")]
+    if _score_cols_for_conv and _min_conviction > 1:
+        _conv_count = pd.Series(0, index=combined.index)
+        for sc in _score_cols_for_conv:
+            _sc_vals = scored.loc[combined.index, sc]
+            _sc_median = _sc_vals.median()
+            _conv_count += (_sc_vals >= _sc_median).astype(int)
+        combined["conviction_count"] = _conv_count
+        mask = mask & (_conv_count >= _min_conviction)
+        logger.info("컨빅션 필터: 최소 %d개 카테고리 상위 50%% → %d종목 통과",
+                     _min_conviction, mask.sum())
+
     filtered = combined[mask].sort_values("final_score", ascending=False)
 
     # TOP N 선별 — 상승 추세 + 하락 중 반등 전망 혼합
@@ -1053,6 +1076,20 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         if filled:
             logger.info("KR 섹터 보완: %d종목 (FDR)", filled)
 
+    # 5-1) 대안 데이터 수집 (센티먼트 팩터: 내부자/공매도/어닝/기관)
+    macro_signals = {}
+    try:
+        from src.data.fetcher_alt import fetch_all_alternative_data
+        alt_df, macro_signals = fetch_all_alternative_data(
+            factor_df.index.tolist(), market=market,
+        )
+        if not alt_df.empty:
+            for col in alt_df.columns:
+                factor_df[col] = alt_df[col].reindex(factor_df.index)
+            logger.info("대안 데이터 팩터 추가: %s", list(alt_df.columns))
+    except Exception as e:
+        logger.warning("대안 데이터 수집 오류 (무시): %s", e)
+
     # 6) 추세 분석
     _trend_fallback_cols = ["r_squared", "trend_return", "smoothness",
                             "pos_months", "above_ma200", "golden_cross"]
@@ -1074,12 +1111,12 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             index=close.columns,
         )
 
-    # 6-1) 시장 레짐 감지
+    # 6-1) 시장 레짐 감지 (매크로 시그널 포함)
     regime_info = None
     try:
         from src.scoring.regime import detect_regime, fetch_vix
         _vix = fetch_vix("1y") if market == "US" else None
-        regime_info = detect_regime(spy, _vix)
+        regime_info = detect_regime(spy, _vix, macro_signals=macro_signals)
         logger.info("시장 레짐: %s (확신도 %.0f%%)", regime_info.label, regime_info.confidence * 100)
         for _rk, _rv in regime_info.signals.items():
             logger.info("  %s: %s", _rk, _rv)
@@ -1122,6 +1159,12 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             "confidence": round(regime_info.confidence, 3),
             "signals": regime_info.signals,
             "adjustments": regime_info.adjustments,
+        }
+    if macro_signals:
+        meta["macro"] = {
+            k: (round(v, 4) if isinstance(v, float) else v)
+            for k, v in macro_signals.items()
+            if not (isinstance(v, float) and np.isnan(v))
         }
 
     if not _validate_and_save_results(screening, portfolio, factor_df, trend,

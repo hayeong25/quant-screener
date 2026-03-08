@@ -34,23 +34,29 @@ REGIME_ADJUSTMENTS = {
     "bull": {
         "momentum_boost": 1.2,      # 모멘텀 팩터 가중 ↑
         "risk_weight": 0.8,         # 리스크 팩터 가중 ↓
+        "value_boost": 1.0,         # 밸류 팩터 유지
         "cash_ratio": 0.0,          # 현금 비중
         "top_n_multiplier": 1.0,    # TOP N 유지
         "stop_loss_pct": -15.0,     # 넉넉한 손절
+        "min_conviction": 2,        # 최소 컨빅션 카테고리 수
     },
     "sideways": {
-        "momentum_boost": 1.0,
-        "risk_weight": 1.0,
-        "cash_ratio": 0.1,          # 10% 현금
-        "top_n_multiplier": 0.8,    # TOP N 축소
-        "stop_loss_pct": -12.0,
+        "momentum_boost": 0.8,      # 모멘텀 약화
+        "risk_weight": 1.2,         # 리스크 가중
+        "value_boost": 1.3,         # 밸류 강화
+        "cash_ratio": 0.15,         # 15% 현금 (0.10→0.15)
+        "top_n_multiplier": 0.6,    # TOP N 축소 (0.8→0.6)
+        "stop_loss_pct": -10.0,     # 손절 타이트 (12→10)
+        "min_conviction": 3,        # 최소 3개 카테고리 합의
     },
     "bear": {
-        "momentum_boost": 0.7,      # 모멘텀 팩터 가중 ↓
-        "risk_weight": 1.5,         # 리스크 팩터 가중 ↑
-        "cash_ratio": 0.3,          # 30% 현금
-        "top_n_multiplier": 0.5,    # TOP N 대폭 축소
-        "stop_loss_pct": -8.0,      # 타이트한 손절
+        "momentum_boost": 0.5,      # 모멘텀 대폭 축소 (0.7→0.5)
+        "risk_weight": 2.0,         # 리스크 대폭 강화 (1.5→2.0)
+        "value_boost": 1.5,         # 밸류 강화 (저평가 방어주 선호)
+        "cash_ratio": 0.50,         # 50% 현금 (0.30→0.50)
+        "top_n_multiplier": 0.33,   # TOP 10만 (0.5→0.33)
+        "stop_loss_pct": -5.0,      # 매우 타이트 (8→5)
+        "min_conviction": 4,        # 최소 4개 카테고리 합의 필요
     },
 }
 
@@ -59,6 +65,7 @@ def detect_regime(
     benchmark_prices: pd.Series,
     vix_prices: pd.Series | None = None,
     breadth_data: pd.DataFrame | None = None,
+    macro_signals: dict | None = None,
 ) -> MarketRegime:
     """시장 레짐을 감지한다.
 
@@ -66,6 +73,7 @@ def detect_regime(
         benchmark_prices: SPY 또는 KOSPI 일별 종가 (최소 200일)
         vix_prices: VIX 일별 종가 (선택)
         breadth_data: 시장 폭 데이터 (선택) — advance/decline 등
+        macro_signals: 매크로 시그널 dict (선택) — yield curve, macro score 등
 
     Returns:
         MarketRegime
@@ -207,11 +215,28 @@ def detect_regime(
         else:
             signals["낙폭"] = f"양호 ({dd_pct:+.1f}%)"
 
-    # ── 레짐 판정 ──
+    # ── 7) 매크로 시그널 (가중치: 2) ──
+    if macro_signals:
+        yc_signal = macro_signals.get("yield_curve_signal", "unknown")
+        if yc_signal == "inverted":
+            signals["수익률곡선"] = f"역전 ({macro_signals.get('yield_curve_spread', 0):.2f}%)"
+            bull_score -= 2
+        elif yc_signal == "flat":
+            signals["수익률곡선"] = f"평탄 ({macro_signals.get('yield_curve_spread', 0):.2f}%)"
+            bull_score -= 1
+        elif yc_signal == "positive":
+            signals["수익률곡선"] = f"정상 ({macro_signals.get('yield_curve_spread', 0):.2f}%)"
+            bull_score += 1
+
+        macro_breadth = macro_signals.get("market_breadth_score", 0)
+        if abs(macro_breadth) > 0.3:
+            signals["매크로종합"] = f"{macro_breadth:+.2f}"
+
+    # ── 레짐 판정 (임계값 강화: ±2로 조정) ──
     if bull_score >= 3:
         regime = "bull"
         label = "상승장"
-    elif bull_score <= -3:
+    elif bull_score <= -2:
         regime = "bear"
         label = "하락장"
     else:

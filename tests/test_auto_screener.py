@@ -343,9 +343,9 @@ class TestRegimeWeightAdjustment:
         # 하락장에서 TOP N 축소 (0.5×15=7~8)
         assert len(result_bear) <= 10
 
-        # 하락장 현금 비중 적용: 총 비중 < 1.0 (cash_ratio=0.3 → 투자 70%)
+        # 하락장 현금 비중 적용: 총 비중 < 1.0 (cash_ratio=0.5 → 투자 50%)
         total_weight = portfolio_bear["weight"].sum()
-        assert total_weight < 0.75  # 약 0.7
+        assert total_weight < 0.75  # 현금 확보
 
     def test_bull_regime_no_cash_reserve(self):
         """상승장에서는 현금 비중 없이 전체 투자."""

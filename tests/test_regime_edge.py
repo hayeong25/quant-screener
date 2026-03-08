@@ -117,8 +117,8 @@ class TestSidewaysDetection:
     def test_sideways_adjustments(self):
         """횡보장 조정 계수 확인."""
         adj = REGIME_ADJUSTMENTS["sideways"]
-        assert adj["momentum_boost"] == 1.0
-        assert adj["cash_ratio"] == 0.1
+        assert adj["momentum_boost"] == 0.8
+        assert adj["cash_ratio"] == 0.15
 
 
 # ── Missing VIX data fallback ─────────────────────────────────────────
@@ -927,8 +927,8 @@ class TestSidewaysErrorAdjustments:
         ts = pd.Series(range(10), dtype=float)
         result = detect_regime(ts)
         assert result.adjustments == REGIME_ADJUSTMENTS["sideways"]
-        assert result.adjustments["cash_ratio"] == 0.1
-        assert result.adjustments["top_n_multiplier"] == 0.8
+        assert result.adjustments["cash_ratio"] == 0.15
+        assert result.adjustments["top_n_multiplier"] == 0.6
 
     def test_all_nan_uses_sideways_adjustments(self):
         """전체 NaN 입력 → sideways 조정값 반환."""

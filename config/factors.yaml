@@ -1,6 +1,13 @@
 # =============================================================================
-# 팩터 정의 및 가중치 (27 팩터, 5 카테고리)
+# 팩터 정의 및 가중치 (31 팩터, 6 카테고리)
 # =============================================================================
+# 2026-03-08 적중률 분석 기반 가중치 재조정:
+# - value: 0.20→0.30 (r=+0.25, 유일하게 강한 예측력)
+# - risk:  0.15→0.20 (r=+0.13, 하락장 방어 효과)
+# - quality: 0.25→0.20 (약한 양의 상관)
+# - momentum: 0.20→0.10 (r≈0, 사실상 무용)
+# - growth: 0.20→0.05 (r≈0, 무용)
+# - sentiment: NEW→0.15 (내부자/공매도/어닝/기관 — 새 데이터 소스)
 
 # 정규화 설정
 normalization:
@@ -18,7 +25,7 @@ normalization:
 
 categories:
   value:
-    weight: 0.20                   # 5팩터, 개별 비중 분산
+    weight: 0.30                   # 가장 강한 예측력 (r=+0.25)
     factors:
       - name: "ev_to_ebitda"
         weight: 0.25
@@ -37,7 +44,7 @@ categories:
         direction: "asc"           # 적자 기업도 평가 가능
 
   momentum:
-    weight: 0.20                   # 5팩터로 확장
+    weight: 0.10                   # 예측력 약함 → 축소 (0.20→0.10)
     factors:
       - name: "price_momentum_12_1"
         weight: 0.30
@@ -56,7 +63,7 @@ categories:
         direction: "desc"          # 거래량 증가 = 가격 확인
 
   quality:
-    weight: 0.25                   # 가장 일관된 알파 팩터 (7팩터)
+    weight: 0.20                   # 약한 양의 상관 (0.25→0.20)
     factors:
       - name: "roic"
         weight: 0.20
@@ -81,7 +88,7 @@ categories:
         direction: "desc"
 
   growth:
-    weight: 0.20                   # 기존 과소평가 보정 (15% → 20%)
+    weight: 0.05                   # 예측력 없음 → 최소화 (0.20→0.05)
     factors:
       - name: "revenue_growth_yoy"
         weight: 0.20
@@ -103,7 +110,7 @@ categories:
         direction: "asc"           # 낮을수록 매수 추천 (1=Strong Buy)
 
   risk:
-    weight: 0.15                   # 하방 보호 강화 (10% → 15%, 4팩터)
+    weight: 0.20                   # 하락장 방어 강화 (0.15→0.20)
     factors:
       - name: "beta"
         weight: 0.25
@@ -117,3 +124,19 @@ categories:
       - name: "downside_volatility"
         weight: 0.25
         direction: "asc"           # 하방 변동성
+
+  sentiment:
+    weight: 0.15                   # 새 카테고리: 시장 센티먼트
+    factors:
+      - name: "insider_net_buy_ratio"
+        weight: 0.30
+        direction: "desc"          # 내부자 순매수가 높을수록 좋음
+      - name: "short_pct_float"
+        weight: 0.25
+        direction: "asc"           # 공매도 비율 낮을수록 좋음
+      - name: "earnings_surprise_pct"
+        weight: 0.25
+        direction: "desc"          # 어닝 서프라이즈 높을수록 좋음
+      - name: "institutional_pct"
+        weight: 0.20
+        direction: "desc"          # 기관 보유율 높을수록 좋음 (스마트 머니)

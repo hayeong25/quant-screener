@@ -71,6 +71,10 @@ tax_rates:
   us_corporate: 0.21
   kr_corporate: 0.25
 
+# 컨빅션 필터 (다수 카테고리 합의 시에만 추천)
+conviction:
+  min_categories_above_median: 3   # 최소 N개 카테고리에서 상위 50% 이상
+
 # 포트폴리오 제약
 portfolio:
   max_position: 0.05            # 개별 종목 최대 비중

@@ -1,11 +1,12 @@
 # =============================================================================
-# 안정형 투자 팩터 가중치 (Conservative Profile) — 24 팩터
+# 안정형 투자 팩터 가중치 (Conservative Profile) — 28 팩터, 6 카테고리
 # =============================================================================
 # 핵심 원칙:
 #   - 리스크 최소화 (낮은 변동성, 낮은 베타, 작은 MDD)
 #   - 고품질 기업 우선 (높은 수익성, 낮은 부채)
 #   - 급등주 회피 (모멘텀 비중 축소, 과열 필터링)
 #   - 적정 가치 (합리적 밸류에이션)
+#   - 센티먼트 검증 (내부자/공매도/어닝/기관)
 # =============================================================================
 
 normalization:
@@ -18,7 +19,7 @@ normalization:
 
 categories:
   risk:
-    weight: 0.30                       # 안정성 최우선
+    weight: 0.25                       # 안정성 최우선 (0.30→0.25, sentiment 도입분 조정)
     factors:
       - name: "beta"
         weight: 0.25
@@ -34,7 +35,7 @@ categories:
         direction: "asc"               # 하방 변동성
 
   quality:
-    weight: 0.30                       # 우량 기업 선호
+    weight: 0.25                       # 우량 기업 선호 (0.30→0.25)
     factors:
       - name: "roic"
         weight: 0.20
@@ -59,7 +60,7 @@ categories:
         direction: "desc"
 
   value:
-    weight: 0.25                       # 데이터 분석: 가장 높은 예측력 (상관계수 0.25)
+    weight: 0.25                       # 데이터 분석: 가장 높은 예측력 (r=+0.25)
     factors:
       - name: "ev_to_ebitda"
         weight: 0.25
@@ -78,7 +79,7 @@ categories:
         direction: "asc"
 
   momentum:
-    weight: 0.05                       # 급등주 회피 (데이터: 예측력 0, 최소화)
+    weight: 0.05                       # 급등주 회피 (예측력 0)
     factors:
       - name: "price_momentum_12_1"
         weight: 0.30
@@ -97,7 +98,7 @@ categories:
         direction: "desc"
 
   growth:
-    weight: 0.10                       # 성장보다 안정
+    weight: 0.05                       # 성장보다 안정 (0.10→0.05)
     factors:
       - name: "revenue_growth_yoy"
         weight: 0.20
@@ -117,3 +118,19 @@ categories:
       - name: "analyst_consensus"
         weight: 0.10
         direction: "asc"
+
+  sentiment:
+    weight: 0.15                       # 새 카테고리: 시장 센티먼트
+    factors:
+      - name: "insider_net_buy_ratio"
+        weight: 0.30
+        direction: "desc"              # 내부자 순매수 높을수록 좋음
+      - name: "short_pct_float"
+        weight: 0.25
+        direction: "asc"               # 공매도 비율 낮을수록 좋음
+      - name: "earnings_surprise_pct"
+        weight: 0.25
+        direction: "desc"              # 어닝 서프라이즈 높을수록 좋음
+      - name: "institutional_pct"
+        weight: 0.20
+        direction: "desc"              # 기관 보유율 높을수록 좋음 (스마트 머니)

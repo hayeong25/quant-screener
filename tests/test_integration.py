@@ -1066,8 +1066,8 @@ class TestRegimeTimingClamp:
         )
         regime = detect_regime(prices, vix_prices=vix)
         assert regime.regime == "bear"
-        assert regime.adjustments["risk_weight"] == 1.5
-        assert regime.adjustments["momentum_boost"] == 0.7
+        assert regime.adjustments["risk_weight"] == 2.0
+        assert regime.adjustments["momentum_boost"] == 0.5
 
     def test_timing_score_clamped_at_3(self):
         """timing score가 -3 ~ +3 범위로 클램핑되는지 확인."""

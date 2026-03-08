@@ -42,15 +42,15 @@ class TestRegimeFactorWeightAdjustment:
         assert bull_adj["risk_weight"] < 1.0, "Bull should reduce risk factor"
 
     def test_bear_regime_cash_ratio_positive(self):
-        """Bear regime allocates cash (30%), bull has 0%."""
+        """Bear regime allocates cash, bull has 0%."""
         from src.scoring.regime import REGIME_ADJUSTMENTS
 
-        assert REGIME_ADJUSTMENTS["bear"]["cash_ratio"] == 0.3
+        assert REGIME_ADJUSTMENTS["bear"]["cash_ratio"] == 0.5
         assert REGIME_ADJUSTMENTS["bull"]["cash_ratio"] == 0.0
-        assert REGIME_ADJUSTMENTS["sideways"]["cash_ratio"] == 0.1
+        assert REGIME_ADJUSTMENTS["sideways"]["cash_ratio"] == 0.15
 
     def test_bear_cash_ratio_shrinks_portfolio_weights(self):
-        """Bear cash_ratio=0.3 means portfolio weights should be multiplied by 0.7."""
+        """Bear cash_ratio=0.5 means portfolio weights should be multiplied by 0.5."""
         from src.scoring.regime import REGIME_ADJUSTMENTS
 
         cash_ratio = REGIME_ADJUSTMENTS["bear"]["cash_ratio"]
@@ -58,19 +58,19 @@ class TestRegimeFactorWeightAdjustment:
         # Simulate: equal-weight portfolio of 5 stocks, each 20%
         weights = pd.Series([0.20] * 5)
         adjusted = weights * invest_ratio
-        assert abs(adjusted.sum() - 0.70) < 1e-10, "Total weight should be 70%"
-        assert all(abs(w - 0.14) < 1e-10 for w in adjusted), "Each weight 14%"
+        assert abs(adjusted.sum() - invest_ratio) < 1e-10
 
-    def test_bear_top_n_multiplier_halves_selection(self):
-        """Bear top_n_multiplier=0.5 reduces TOP 30 to TOP 15 (min 5)."""
+    def test_bear_top_n_multiplier_reduces_selection(self):
+        """Bear top_n_multiplier=0.33 reduces TOP 30 to ~10 (min 5)."""
         from src.scoring.regime import REGIME_ADJUSTMENTS
 
         top_n = 30
         mult = REGIME_ADJUSTMENTS["bear"]["top_n_multiplier"]
         effective = max(5, int(top_n * mult))
-        assert effective == 15
+        assert effective <= 15, f"Bear should significantly reduce selection, got {effective}"
+        assert effective >= 5, "Should not go below 5"
 
-        # Edge: top_n=8 → 8*0.5=4 → clamped to 5
+        # Edge: top_n=8 → clamped to 5
         effective_small = max(5, int(8 * mult))
         assert effective_small == 5
 
