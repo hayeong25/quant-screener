@@ -694,43 +694,54 @@ def comprehensive_scoring(
 # =========================================================================
 # 5. 전체 파이프라인 1회 실행
 # =========================================================================
-def run_pipeline(config_dir: str, top_n: int = 30, market: str = "US") -> None:
-    """전체 파이프라인을 1회 실행한다."""
-    _universe_cfg_cache.clear()  # 매 실행마다 config 변경 반영
-    output_dir = Path(config_dir).parent / "output"
-    lock = _PipelineLock(output_dir, market)
-    if not lock.acquire():
-        return
-    try:
-        _run_pipeline_inner(config_dir, top_n, market)
-    finally:
-        lock.release()
+def run_pipeline(
+    config_dir: str, top_n: int = 30, market: str = "US",
+    max_retries: int = 5, retry_delay: float = 120,
+) -> bool:
+    """전체 파이프라인을 실행한다. 실패 시 성공할 때까지 재시도한다.
 
+    Args:
+        max_retries: 최대 재시도 횟수 (기본 5회).
+        retry_delay: 재시도 간격 초 (기본 120초). 시도마다 1.5배 증가.
 
-def _check_stale_data(output_dir: Path, market: str, threshold_hours: int = 48) -> None:
-    """마지막 성공 실행 이후 시간을 확인하여 stale 경고를 발송한다."""
-    meta_path = output_dir / f"meta_{market}.json"
-    if not meta_path.exists():
-        return
-    try:
-        age_hours = (time.time() - meta_path.stat().st_mtime) / 3600
-        if age_hours > threshold_hours:
+    Returns:
+        True if pipeline succeeded, False otherwise.
+    """
+    for attempt in range(1, max_retries + 1):
+        _universe_cfg_cache.clear()  # 매 실행마다 config 변경 반영
+        output_dir = Path(config_dir).parent / "output"
+        lock = _PipelineLock(output_dir, market)
+        if not lock.acquire():
+            return False
+        try:
+            success = _run_pipeline_inner(config_dir, top_n, market)
+        except Exception as e:
+            logger.error("파이프라인 예외 (시도 %d/%d): %s", attempt, max_retries, e, exc_info=True)
+            success = False
+        finally:
+            lock.release()
+
+        if success:
+            return True
+
+        if attempt < max_retries:
+            delay = retry_delay * (1.5 ** (attempt - 1))
             logger.warning(
-                "데이터 신선도 경고: %s 시장 마지막 성공 파이프라인이 %.0f시간 전 "
-                "(기준: %d시간) — 연속 실패 또는 스케줄러 중단 가능",
-                market, age_hours, threshold_hours,
+                "[%s] 파이프라인 실패 (시도 %d/%d) — %.0f초 후 재시도",
+                market, attempt, max_retries, delay,
             )
+            time.sleep(delay)
+        else:
+            logger.error("[%s] 파이프라인 %d회 시도 모두 실패", market, max_retries)
             try:
                 from src.notification.telegram import send_error_alert
-                send_error_alert(
-                    market,
-                    f"데이터 신선도 경고: {market} 시장 마지막 성공 실행이 {age_hours:.0f}시간 전입니다. "
-                    f"스케줄러 상태를 확인해 주세요.",
-                )
-            except Exception as _te:
-                logger.debug("stale 경고 텔레그램 전송 실패: %s", _te)
-    except OSError:
-        pass
+                send_error_alert(market, f"파이프라인 {max_retries}회 연속 실패. 수동 확인 필요.")
+            except Exception as te:
+                logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
+
+    return False
+
+
 
 
 def _download_prices_with_retry(
@@ -921,16 +932,13 @@ def _run_feedback_loop(
         logger.warning("텔레그램 알림 오류 (무시): %s", e)
 
 
-def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") -> None:
-    """파이프라인 내부 구현 (락 획득 후 호출)."""
+def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") -> bool:
+    """파이프라인 내부 구현 (락 획득 후 호출). 성공 시 True 반환."""
     from scripts.run_screener import calculate_factors, apply_universe_filter
 
     start = time.time()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     logger.info("=== 파이프라인 시작: %s [%s] ===", timestamp, market)
-
-    # 0) 데이터 신선도 검사 (연속 실패 감지)
-    _check_stale_data(PROJECT_ROOT / "output", market)
 
     # 1) 섹터 전망 분석
     if market == "KR":
@@ -951,12 +959,12 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
 
     if not tickers:
         logger.error("유니버스 0종목 — 파이프라인 중단 (데이터 소스 미준비 가능)")
-        return
+        return False
 
     # 3) 가격 데이터
     _raw = _download_prices_with_retry(tickers)
     if _raw.empty:
-        return
+        return False
     close = _raw["Close"]
     volume = _raw["Volume"]
     # 단일 ticker → Series 반환 시 DataFrame으로 변환
@@ -978,7 +986,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
 
     if close.empty:
         logger.error("유효한 가격 데이터 0종목 — 파이프라인 중단")
-        return
+        return False
 
     # 데이터 신선도 검증: 마지막 거래일이 3일 이상 오래되면 경고
     _last_date = close.index[-1]
@@ -996,7 +1004,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False, timeout=30)
     if _bm_raw.empty:
         logger.error("벤치마크(%s) 다운로드 실패", benchmark_ticker)
-        return
+        return False
     spy = _bm_raw["Close"]
     if isinstance(spy, pd.DataFrame):
         spy = spy.iloc[:, 0]
@@ -1118,7 +1126,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
 
     if not _validate_and_save_results(screening, portfolio, factor_df, trend,
                                        output_dir, suffix, meta, market):
-        return
+        return False
 
     # 9) 피드백 루프 (이력 저장 → 적중률 → 가중치 → 텔레그램)
     elapsed = time.time() - start
@@ -1136,6 +1144,8 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     except Exception as e:
         logger.debug("출력 파일 정리 오류 (무시): %s", e)
 
+    return True
+
 
 # =========================================================================
 # 6. 스케줄러
@@ -1146,15 +1156,7 @@ def run_scheduler(config_dir: str, interval_hours: float, top_n: int, market: st
 
     while True:
         _loop_start = time.time()
-        try:
-            run_pipeline(config_dir, top_n=top_n, market=market)
-        except Exception as e:
-            logger.error("파이프라인 실행 중 오류: %s", e, exc_info=True)
-            try:
-                from src.notification.telegram import send_error_alert
-                send_error_alert(market, f"{type(e).__name__}: {e}")
-            except Exception as te:
-                logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
+        run_pipeline(config_dir, top_n=top_n, market=market)
 
         # 실행 시간을 감안하여 남은 시간만 sleep (드리프트 방지)
         _elapsed = time.time() - _loop_start
@@ -1236,19 +1238,14 @@ def _run_hourly_loop(
             was_open = True
             run_count += 1
             _start = time.time()
-            try:
-                run_pipeline(config_dir, top_n=top_n, market=market)
-                _elapsed = time.time() - _start
+            success = run_pipeline(config_dir, top_n=top_n, market=market)
+            _elapsed = time.time() - _start
+            if success:
                 logger.info("%s 장중 파이프라인 완료 (실행 #%d, %.1f초)", market, run_count, _elapsed)
-            except Exception as e:
+            else:
                 fail_count += 1
-                logger.error("%s 장중 파이프라인 오류 (#%d, 실패 %d회): %s",
-                             market, run_count, fail_count, e, exc_info=True)
-                try:
-                    from src.notification.telegram import send_error_alert
-                    send_error_alert(market, f"{type(e).__name__}: {e}")
-                except Exception as te:
-                    logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
+                logger.error("%s 장중 파이프라인 실패 (#%d, 실패 %d회, %.1f초)",
+                             market, run_count, fail_count, _elapsed)
             _remaining = 3600 - (time.time() - _start)
             _sleep = max(60, _remaining)  # 최소 60초 보장 (rate limit 폭주 방지)
             logger.info("다음 실행: %.0f초 후", _sleep)

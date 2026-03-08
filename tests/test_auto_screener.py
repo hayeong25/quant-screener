@@ -285,39 +285,6 @@ class TestHistoryTrimming:
         assert len(result) == 1
 
 
-class TestStaleDataCheck:
-    """_check_stale_data: 데이터 신선도 경고."""
-
-    def test_no_meta_file_no_error(self, tmp_path):
-        """meta 파일이 없으면 조용히 통과."""
-        from scripts.auto_screener import _check_stale_data
-        _check_stale_data(tmp_path, "US")  # 예외 없이 반환
-
-    def test_fresh_meta_no_warning(self, tmp_path, caplog):
-        """최근 meta 파일은 경고하지 않는다."""
-        import json
-        from scripts.auto_screener import _check_stale_data
-        meta_path = tmp_path / "meta_US.json"
-        meta_path.write_text(json.dumps({"last_updated": "2026-02-28"}), encoding="utf-8")
-        with caplog.at_level(logging.WARNING):
-            _check_stale_data(tmp_path, "US")
-        assert "신선도 경고" not in caplog.text
-
-    def test_stale_meta_warns(self, tmp_path, caplog):
-        """48시간 넘은 meta 파일은 경고한다."""
-        import json
-        import os
-        from scripts.auto_screener import _check_stale_data
-        meta_path = tmp_path / "meta_US.json"
-        meta_path.write_text(json.dumps({"last_updated": "2026-01-01"}), encoding="utf-8")
-        # 파일 mtime을 3일 전으로 설정
-        old_time = time.time() - 72 * 3600
-        os.utime(meta_path, (old_time, old_time))
-        with caplog.at_level(logging.WARNING):
-            _check_stale_data(tmp_path, "US")
-        assert "신선도 경고" in caplog.text
-
-
 # ---------------------------------------------------------------------------
 # Tests: Regime factor weight adjustment
 # ---------------------------------------------------------------------------
