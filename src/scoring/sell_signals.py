@@ -404,11 +404,13 @@ def compute_sell_signals(
 
     # ── 판정 ── (반등 가능성 반영)
     # 익절 시그널(수익 실현)은 반등 대기로 전환하지 않음 — 수익 확정이 목표
+    # 건전성 체크리스트 발동 시에도 반등 대기 전환 금지 — 체크리스트 의도 보존
     _is_profit_sell = pnl_pct >= cfg["partial_profit_pct"]
+    _checklist_active = checklist_data is not None and _cl_hits > 0 if checklist_data is not None else False
 
     if urgency >= 5:
-        if _rebound_likely and not _is_profit_sell and pnl_pct > cfg["stop_loss_pct"]:
-            # 매도 시그널 강하지만 반등 구조 건재 + 손절 미도달 + 손실 구간
+        if _rebound_likely and not _is_profit_sell and not _checklist_active and pnl_pct > cfg["stop_loss_pct"]:
+            # 매도 시그널 강하지만 반등 구조 건재 + 손절 미도달 + 체크리스트 미발동
             action = "보유 (반등 대기)"
             # 긴급도 완화: "보유(반등 대기)" action은 urgency 최대 4로 제한
             # (urgency >= 5는 sell_urgency_label="즉시 매도"이므로 action과 모순 방지)
@@ -417,7 +419,7 @@ def compute_sell_signals(
         else:
             action = "전량 매도"
     elif urgency >= 3:
-        if _rebound_likely and not _is_profit_sell:
+        if _rebound_likely and not _is_profit_sell and not _checklist_active:
             action = "보유 (반등 대기)"
             urgency = max(urgency - 1, 1)
             reasons.append(f"반등 예상 ~{_rebound_date}")
