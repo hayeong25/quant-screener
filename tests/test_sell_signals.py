@@ -100,17 +100,17 @@ class TestComputeSellSignals:
         prices = [100.0] * 52 + list(np.linspace(100, 89, 8))
         ts = pd.Series(prices)
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
-        # PnL = (89/100-1)*100 = -11.0% → 손절 기준(-10%) 확실히 초과
+        # PnL = (89/100-1)*100 = -11.0% → 손절 기준(-7%) 확실히 초과
         assert result.urgency >= 5, f"At -11%, urgency should >= 5, got {result.urgency}"
         has_stop_loss = any("손절 기준" in r for r in result.reasons)
         assert has_stop_loss, f"At -11%, stop loss should trigger: {result.reasons}"
 
     def test_just_above_stop_loss(self):
-        """손절 기준 미달(-9.9%)에서는 손절 시그널이 발생하면 안 된다."""
-        ts = pd.Series(np.linspace(100, 90.1, 60))  # ~-9.9%
+        """손절 기준 미달(-6.5%)에서는 손절 시그널이 발생하면 안 된다."""
+        ts = pd.Series(np.linspace(100, 93.5, 60))  # ~-6.5%
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
-        has_stop_loss = any("손절 기준" in r for r in result.reasons)
-        assert not has_stop_loss, f"At -9.9%, stop loss should not trigger: {result.reasons}"
+        has_stop_loss = any("손절 기준 도달" in r for r in result.reasons)
+        assert not has_stop_loss, f"At -6.5%, stop loss should not trigger: {result.reasons}"
 
 
 class TestConsecutiveDown:
@@ -295,8 +295,8 @@ class TestTrailingStopCalculationAccuracy:
         """stop_loss_price = cost_price * (1 + stop_loss_pct/100)."""
         ts = pd.Series(np.linspace(100, 103, 60))
         result = compute_sell_signals(ts, cost_price=100.0)
-        # stop_loss_price = 100 * (1 + (-10)/100) = 90.0 (settings.yaml 기본값)
-        assert result.stop_loss_price == pytest.approx(90.0)
+        # stop_loss_price = 100 * (1 + (-7)/100) = 93.0 (settings.yaml 기본값)
+        assert result.stop_loss_price == pytest.approx(93.0)
 
     def test_trailing_stop_with_custom_config(self):
         """커스텀 trailing_stop_pct=10%로 설정 시 계산."""

@@ -401,6 +401,39 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         logger.warning("보유종목 가격 다운로드 실패 (%s): %s", market, e)
         return [], [], []
 
+    # 건전성 체크리스트용 데이터 로드 (screening, factors, trend)
+    _market_code = "KR" if market == "KR" else "US"
+    _output_dir = PROJECT_ROOT / "output"
+    _screening_tickers: set[str] | None = None
+    _factors_map: dict[str, dict] = {}
+    _trend_map: dict[str, dict] = {}
+    try:
+        _scr_files = sorted(_output_dir.glob(f"screening_{_market_code}_*.csv"), reverse=True)
+        if _scr_files:
+            _scr_df = pd.read_csv(_scr_files[0], encoding="utf-8")
+            _tcol = "ticker" if "ticker" in _scr_df.columns else _scr_df.columns[0]
+            _screening_tickers = set(_scr_df[_tcol].astype(str).tolist())
+    except Exception as e:
+        logger.debug("체크리스트 screening 로드 실패: %s", e)
+    try:
+        _fac_files = sorted(_output_dir.glob(f"factors_{_market_code}_*.csv"), reverse=True)
+        if _fac_files:
+            _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8")
+            _tcol = "ticker" if "ticker" in _fac_df.columns else _fac_df.columns[0]
+            for _, _row in _fac_df.iterrows():
+                _factors_map[str(_row[_tcol])] = _row.to_dict()
+    except Exception as e:
+        logger.debug("체크리스트 factors 로드 실패: %s", e)
+    try:
+        _trend_files = sorted(_output_dir.glob(f"trend_analysis_{_market_code}_*.csv"), reverse=True)
+        if _trend_files:
+            _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8")
+            _tcol = "ticker" if "ticker" in _trend_df.columns else _trend_df.columns[0]
+            for _, _row in _trend_df.iterrows():
+                _trend_map[str(_row[_tcol])] = _row.to_dict()
+    except Exception as e:
+        logger.debug("체크리스트 trend 로드 실패: %s", e)
+
     if market == "KR":
         fx = 1.0
     else:
@@ -458,7 +491,18 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             except Exception as e:
                 logger.debug("보유종목 %s buy_date 파싱 실패: %s", tk, e)
 
-        sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg)
+        # 건전성 체크리스트 데이터 조립
+        _cl_data: dict = {"ticker": tk, "screening_tickers": _screening_tickers}
+        _fac_row = _factors_map.get(tk, {})
+        _trend_row = _trend_map.get(tk, {})
+        _eps_val = _fac_row.get("eps_growth_yoy")
+        if _eps_val is not None:
+            _cl_data["eps_growth_yoy"] = _eps_val
+        _ma200_val = _trend_row.get("above_ma200")
+        if _ma200_val is not None:
+            _cl_data["above_ma200"] = bool(_ma200_val)
+
+        sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg, checklist_data=_cl_data)
         if sig.urgency >= 5:
             sell_alerts.append({
                 "name": nm,

@@ -388,28 +388,28 @@ class TestRegimeStopLossInSellSignals:
         return pd.Series(prices, index=idx)
 
     def test_bear_regime_tighter_stop_triggers_earlier(self):
-        """bear 레짐(-8%) vs 기본(-10%)에서 매도 시그널 차이."""
+        """bear 레짐(-5%) vs 기본(-7%)에서 매도 시그널 차이."""
         from src.scoring.sell_signals import compute_sell_signals
 
         cost = 100.0
-        # 현재가 91 → pnl = -9%
-        prices = [100] * 30 + [91]
+        # 현재가 94 → pnl = -6%
+        prices = [100] * 30 + [94]
         ts = self._make_ts(prices)
 
-        # 기본 설정 (-10%): -9% > -10% → 손절 미발동
+        # 기본 설정 (-7%): -6% > -7% → 손절 미발동
         sig_default = compute_sell_signals(ts, cost)
-        stop_default = any("손절" in r for r in sig_default.reasons)
+        stop_default = any("손절 기준 도달" in r for r in sig_default.reasons)
 
-        # bear 레짐 (-8%): -9% < -8% → 손절 발동
-        sig_bear = compute_sell_signals(ts, cost, config={"stop_loss_pct": -8.0})
-        stop_bear = any("손절" in r for r in sig_bear.reasons)
+        # bear 레짐 (-5%): -6% < -5% → 손절 발동
+        sig_bear = compute_sell_signals(ts, cost, config={"stop_loss_pct": -5.0})
+        stop_bear = any("손절 기준 도달" in r for r in sig_bear.reasons)
 
         assert not stop_default
         assert stop_bear
         assert sig_bear.urgency > sig_default.urgency
 
     def test_bull_regime_looser_stop(self):
-        """bull 레짐(-15%)에서 -12% 손실도 손절 미발동."""
+        """bull 레짐(-15%)에서 -12% 손실도 손절 기준 도달 미발동."""
         from src.scoring.sell_signals import compute_sell_signals
 
         cost = 100.0
@@ -417,9 +417,9 @@ class TestRegimeStopLossInSellSignals:
         ts = self._make_ts(prices)
 
         sig_bull = compute_sell_signals(ts, cost, config={"stop_loss_pct": -15.0})
-        stop_bull = any("손절" in r for r in sig_bull.reasons)
+        stop_bull = any("손절 기준 도달" in r for r in sig_bull.reasons)
 
-        assert not stop_bull  # -12% > -15% → 미발동
+        assert not stop_bull  # -12% > -15% → 손절 기준 도달 미발동
 
     def test_config_override_preserves_other_defaults(self):
         """config에 stop_loss_pct만 전달해도 다른 기본값 유지."""

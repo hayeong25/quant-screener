@@ -43,7 +43,7 @@ DEFAULT_CONFIG = {
     "profit_target_pct": 15.0,       # 목표 수익률 (%) — 동적 기준 fallback
     "partial_profit_pct": 8.0,       # 부분 익절 기준 (%) — 동적 기준 fallback
     "profit_trailing_stop_pct": 5.0, # 수익 구간 트레일링 스톱 (%) — 동적 기준 fallback
-    "stop_loss_pct": -10.0,          # 손절 기준 (%) — settings.yaml 기본값과 일치
+    "stop_loss_pct": -7.0,           # 손절 기준 (%) — settings.yaml 기본값과 일치
     "trailing_stop_pct": 10.0,       # 트레일링 스톱 (고점 대비 %) — settings.yaml 기본값과 일치
     "rsi_overbought": 75,            # RSI 과매수
     "max_hold_days": 90,             # 최대 보유 기간 (일)
@@ -108,6 +108,7 @@ def compute_sell_signals(
     cost_price: float,
     hold_days: int = 0,
     config: dict | None = None,
+    checklist_data: dict | None = None,
 ) -> SellSignal:
     """보유 종목에 대한 매도 시그널을 분석한다.
 
@@ -116,6 +117,11 @@ def compute_sell_signals(
         cost_price: 매수 평균 단가
         hold_days: 보유 일수
         config: 매도 기준 설정 (None이면 기본값)
+        checklist_data: 건전성 체크리스트 데이터 (None이면 체크리스트 미적용)
+            - ticker: 종목 티커
+            - screening_tickers: 최신 스크리닝 추천 종목 리스트
+            - eps_growth_yoy: EPS 성장률 (%, 음수면 감소)
+            - above_ma200: 200일 이평선 위 여부 (bool)
 
     Returns:
         SellSignal
@@ -289,6 +295,67 @@ def compute_sell_signals(
         elif pnl_pct < 5:
             reasons.append(f"장기 보유 ({hold_days}일), 수익 미미 ({pnl_pct:+.1f}%)")
             urgency += 1
+
+    # ── 9) 건전성 체크리스트 (5항목, 1개라도 해당 시 매도 시그널) ──
+    # checklist_data가 명시적으로 전달된 경우에만 활성화
+    if checklist_data is not None:
+        _cl = checklist_data
+        _cl_ticker = _cl.get("ticker", "")
+        _cl_hits = 0
+
+        # 체크 ①: 시스템 추천 제외 (최신 스크리닝에 없음)
+        _screening_tickers = _cl.get("screening_tickers")
+        if _screening_tickers is not None and _cl_ticker:
+            if _cl_ticker not in _screening_tickers:
+                reasons.append("⚠ 시스템 추천 제외 (스크리닝 미포함)")
+                urgency += 3
+                _cl_hits += 1
+
+        # 체크 ②: 200일 이평선 이탈
+        _cl_above_ma200 = _cl.get("above_ma200")
+        if _cl_above_ma200 is not None:
+            if not _cl_above_ma200:
+                reasons.append("⚠ 200일 이평선 이탈")
+                urgency += 3
+                _cl_hits += 1
+
+        # 체크 ③: 실적 악화 (EPS 성장률 음수)
+        _cl_eps = _cl.get("eps_growth_yoy")
+        if _cl_eps is not None and pd.notna(_cl_eps):
+            if float(_cl_eps) < 0:
+                reasons.append(f"⚠ 실적 악화 (EPS {float(_cl_eps):+.1f}%)")
+                urgency += 3
+                _cl_hits += 1
+
+        # 체크 ④: RSI 과매도 + 반등 없음 (RSI < 35 & 최근 3일 연속 하락)
+        if len(ts) >= 20:
+            _cl_rsi = compute_rsi(ts)
+            if _cl_rsi < 35:
+                _still_falling = True
+                if len(ts) >= 4:
+                    for _ri in range(1, min(4, len(ts))):
+                        _cur_p = ts.iloc[-_ri]
+                        _prev_p = ts.iloc[-_ri - 1]
+                        if pd.notna(_cur_p) and pd.notna(_prev_p) and float(_cur_p) >= float(_prev_p):
+                            _still_falling = False
+                            break
+                if _still_falling:
+                    reasons.append(f"⚠ RSI 과매도 반등 없음 (RSI {_cl_rsi:.0f}, 연속 하락)")
+                    urgency += 3
+                    _cl_hits += 1
+
+        # 체크 ⑤: 손절선 근접 (손절 기준의 70% 이상 손실)
+        _stop_threshold = cfg["stop_loss_pct"] * 0.7  # e.g., -7% × 0.7 = -4.9%
+        if pnl_pct <= _stop_threshold:
+            reasons.append(f"⚠ 손절선 근접 ({pnl_pct:+.1f}%, 기준 {cfg['stop_loss_pct']:.0f}%)")
+            urgency += 3
+            _cl_hits += 1
+
+        if _cl_hits > 0:
+            logger.info(
+                "건전성 체크리스트 %s: %d/5 항목 해당 → urgency=%d",
+                _cl_ticker or "?", _cl_hits, urgency,
+            )
 
     # ── 반등 가능성 평가 ──
     # 골든크로스 + MA200 위 = 장기 상승 구조 건재 → 단기 하락은 반등 가능

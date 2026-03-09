@@ -906,7 +906,52 @@ if my_holdings:
         except Exception as e:
             logger.debug("레짐 meta 로드 실패: %s", e)
 
-    _hold_stop_loss = _hold_sell_cfg.get("stop_loss_pct", -10.0)
+    _hold_stop_loss = _hold_sell_cfg.get("stop_loss_pct", -7.0)
+
+    # 건전성 체크리스트용 데이터 로드 (screening, factors, trend)
+    _output_dir = ROOT / "output"
+    _dash_screening_tickers: set[str] | None = None
+    _dash_factors_map: dict[str, dict] = {}
+    _dash_trend_map: dict[str, dict] = {}
+    try:
+        _scr_files = sorted(_output_dir.glob(f"screening_{_market_code}_*.csv"), reverse=True)
+        if _scr_files:
+            _scr_df = pd.read_csv(_scr_files[0], encoding="utf-8")
+            _tcol = "ticker" if "ticker" in _scr_df.columns else _scr_df.columns[0]
+            _dash_screening_tickers = set(_scr_df[_tcol].astype(str).tolist())
+    except Exception as e:
+        logger.debug("체크리스트 screening 로드 실패: %s", e)
+    try:
+        _fac_files = sorted(_output_dir.glob(f"factors_{_market_code}_*.csv"), reverse=True)
+        if _fac_files:
+            _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8")
+            _tcol = "ticker" if "ticker" in _fac_df.columns else _fac_df.columns[0]
+            for _, _row in _fac_df.iterrows():
+                _dash_factors_map[str(_row[_tcol])] = _row.to_dict()
+    except Exception as e:
+        logger.debug("체크리스트 factors 로드 실패: %s", e)
+    try:
+        _trend_files = sorted(_output_dir.glob(f"trend_analysis_{_market_code}_*.csv"), reverse=True)
+        if _trend_files:
+            _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8")
+            _tcol = "ticker" if "ticker" in _trend_df.columns else _trend_df.columns[0]
+            for _, _row in _trend_df.iterrows():
+                _dash_trend_map[str(_row[_tcol])] = _row.to_dict()
+    except Exception as e:
+        logger.debug("체크리스트 trend 로드 실패: %s", e)
+
+    def _build_checklist_data(ticker: str) -> dict:
+        """종목별 건전성 체크리스트 데이터 조립."""
+        _cl: dict = {"ticker": ticker, "screening_tickers": _dash_screening_tickers}
+        _frow = _dash_factors_map.get(ticker, {})
+        _trow = _dash_trend_map.get(ticker, {})
+        _eps = _frow.get("eps_growth_yoy")
+        if _eps is not None:
+            _cl["eps_growth_yoy"] = _eps
+        _ma200 = _trow.get("above_ma200")
+        if _ma200 is not None:
+            _cl["above_ma200"] = bool(_ma200)
+        return _cl
 
     # 보유 종목 평가 — 공유 모듈 사용
     def _holding_assess(ts, pnl_pct, fund_info):
@@ -971,7 +1016,7 @@ if my_holdings:
                                     _hd = (pd.Timestamp.now() - pd.Timestamp(h["buy_date"])).days
                                 except Exception as e:
                                     logger.debug("보유종목 %s buy_date 파싱 실패: %s", tk, e)
-                            _sell_check = compute_sell_signals(ts, _cpu_h, hold_days=_hd, config=_hold_sell_cfg)
+                            _sell_check = compute_sell_signals(ts, _cpu_h, hold_days=_hd, config=_hold_sell_cfg, checklist_data=_build_checklist_data(tk))
                             if _sell_check.urgency >= 5:
                                 add_buy = "추가 매수 비추"
                                 stop_loss = "즉시 매도"
@@ -1230,7 +1275,7 @@ if my_holdings:
                         _hold_days = (pd.Timestamp.now() - _buy_dt).days
                     except Exception as e:
                         logger.debug("보유일 계산 실패 (%s): %s", h.get("ticker"), e)
-                _sig = compute_sell_signals(_sell_ts, _cost_per_unit, hold_days=_hold_days, config=_sell_cfg)
+                _sig = compute_sell_signals(_sell_ts, _cost_per_unit, hold_days=_hold_days, config=_sell_cfg, checklist_data=_build_checklist_data(_tk))
                 _kr_name = get_korean_name(_tk, h.get("name", _tk))
                 _pnl = _sig.pnl_pct
                 _sell_rows.append({
