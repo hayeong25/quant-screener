@@ -296,35 +296,35 @@ def compute_sell_signals(
             reasons.append(f"장기 보유 ({hold_days}일), 수익 미미 ({pnl_pct:+.1f}%)")
             urgency += 1
 
-    # ── 9) 건전성 체크리스트 (5항목, 1개라도 해당 시 매도 시그널) ──
+    # ── 9) 건전성 체크리스트 (5항목) ──
+    # 1개 해당: 주의 관찰 (+1/항목)
+    # 2개 이상 해당: 매도 시그널 (+3/항목, 즉 urgency 6+ → 전량 매도)
     # checklist_data가 명시적으로 전달된 경우에만 활성화
+    _cl_hits = 0
     if checklist_data is not None:
         _cl = checklist_data
         _cl_ticker = _cl.get("ticker", "")
-        _cl_hits = 0
+        _cl_reasons: list[str] = []
 
         # 체크 ①: 시스템 추천 제외 (최신 스크리닝에 없음)
         _screening_tickers = _cl.get("screening_tickers")
         if _screening_tickers is not None and _cl_ticker:
             if _cl_ticker not in _screening_tickers:
-                reasons.append("⚠ 시스템 추천 제외 (스크리닝 미포함)")
-                urgency += 3
+                _cl_reasons.append("⚠ 시스템 추천 제외 (스크리닝 미포함)")
                 _cl_hits += 1
 
         # 체크 ②: 200일 이평선 이탈
         _cl_above_ma200 = _cl.get("above_ma200")
         if _cl_above_ma200 is not None:
             if not _cl_above_ma200:
-                reasons.append("⚠ 200일 이평선 이탈")
-                urgency += 3
+                _cl_reasons.append("⚠ 200일 이평선 이탈")
                 _cl_hits += 1
 
         # 체크 ③: 실적 악화 (EPS 성장률 음수)
         _cl_eps = _cl.get("eps_growth_yoy")
         if _cl_eps is not None and pd.notna(_cl_eps):
             if float(_cl_eps) < 0:
-                reasons.append(f"⚠ 실적 악화 (EPS {float(_cl_eps):+.1f}%)")
-                urgency += 3
+                _cl_reasons.append(f"⚠ 실적 악화 (EPS {float(_cl_eps):+.1f}%)")
                 _cl_hits += 1
 
         # 체크 ④: RSI 과매도 + 반등 없음 (RSI < 35 & 최근 3일 연속 하락)
@@ -340,16 +340,24 @@ def compute_sell_signals(
                             _still_falling = False
                             break
                 if _still_falling:
-                    reasons.append(f"⚠ RSI 과매도 반등 없음 (RSI {_cl_rsi:.0f}, 연속 하락)")
-                    urgency += 3
+                    _cl_reasons.append(f"⚠ RSI 과매도 반등 없음 (RSI {_cl_rsi:.0f}, 연속 하락)")
                     _cl_hits += 1
 
         # 체크 ⑤: 손절선 근접 (손절 기준의 70% 이상 손실)
         _stop_threshold = cfg["stop_loss_pct"] * 0.7  # e.g., -7% × 0.7 = -4.9%
         if pnl_pct <= _stop_threshold:
-            reasons.append(f"⚠ 손절선 근접 ({pnl_pct:+.1f}%, 기준 {cfg['stop_loss_pct']:.0f}%)")
-            urgency += 3
+            _cl_reasons.append(f"⚠ 손절선 근접 ({pnl_pct:+.1f}%, 기준 {cfg['stop_loss_pct']:.0f}%)")
             _cl_hits += 1
+
+        # urgency 산정: 2개 이상 → 매도 시그널 (항목당 +3), 1개 → 주의 (항목당 +1)
+        if _cl_hits >= 2:
+            for _r in _cl_reasons:
+                reasons.append(_r)
+                urgency += 3
+        elif _cl_hits == 1:
+            for _r in _cl_reasons:
+                reasons.append(_r)
+                urgency += 1
 
         if _cl_hits > 0:
             logger.info(
