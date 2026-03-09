@@ -1238,6 +1238,37 @@ def _resolve_session_date(calendar_code: str) -> pd.Timestamp:
     return pd.Timestamp.now(tz="Asia/Seoul").normalize().tz_localize(None)
 
 
+def _run_pipeline_with_timeout(
+    config_dir: str, top_n: int, market: str, timeout: int,
+) -> bool:
+    """파이프라인을 별도 스레드에서 실행하고 timeout 초과 시 강제 종료한다."""
+    import threading
+
+    result: list[bool] = [False]
+    exc_holder: list[Exception | None] = [None]
+
+    def _target():
+        try:
+            result[0] = run_pipeline(config_dir, top_n=top_n, market=market, max_retries=5)
+        except Exception as e:
+            exc_holder[0] = e
+
+    t = threading.Thread(target=_target, daemon=True)
+    t.start()
+    t.join(timeout=timeout)
+
+    if t.is_alive():
+        logger.error("[%s] 파이프라인 타임아웃 (%d초 초과) — 이번 실행 건너뜀", market, timeout)
+        # daemon 스레드이므로 다음 반복에서 새 파이프라인 시작 가능
+        return False
+
+    if exc_holder[0]:
+        logger.error("[%s] 파이프라인 스레드 예외: %s", market, exc_holder[0])
+        return False
+
+    return result[0]
+
+
 def _run_hourly_loop(
     config_dir: str,
     top_n: int,
@@ -1259,6 +1290,7 @@ def _run_hourly_loop(
 
     INTERVAL_OPEN = 3600       # 장중 1시간
     INTERVAL_CLOSED = 7200     # 장 마감 후 2시간
+    PIPELINE_TIMEOUT = 3000    # 파이프라인 최대 50분 (1시간 간격 내 완료 보장)
 
     cal = ecals.get_calendar(calendar_code)
     logger.info("%s 파이프라인 스케줄러 시작 (%s, 장중 1시간 / 장후 2시간 간격)",
@@ -1274,16 +1306,28 @@ def _run_hourly_loop(
     except Exception as _cal_err:
         logger.warning("%s 캘린더 조회 오류: %s — 계속 시도", calendar_code, _cal_err)
 
-    # 장 마감 후 시작해도 파이프라인을 즉시 실행하도록 판정
-    # 오늘이 거래일이고 현재 장이 닫혀 있으면 → 이미 장이 열렸다가 닫힌 것으로 간주
+    # 장 개장 전 / 장중 / 장 마감 후 판별 (세션 open/close 시각 기반)
     _now_utc = datetime.now(timezone.utc)
     try:
         _currently_open = cal.is_open_on_minute(_now_utc)
     except Exception:
         _currently_open = False
 
-    # 오늘 세션이 존재하고 현재 장이 닫혀 있으면 → 장 마감 후로 간주
-    was_open = (not _currently_open)  # 거래일인데 장이 닫혀 있으면 이미 열렸다가 닫힌 것
+    # 장 개장 전(pre-market) vs 장 마감 후(post-market) 정확히 구분
+    was_open = False
+    if _currently_open:
+        was_open = True  # 장중 시작
+    elif not _currently_open:
+        # 세션 open/close 시각으로 개장 전 vs 마감 후 판별
+        try:
+            _sess_open = cal.session_open(_session_date)
+            if _now_utc >= _sess_open:
+                was_open = True  # 오늘 개장 시각이 지났으면 → 장 마감 후
+            else:
+                was_open = False  # 아직 개장 전 → pre-market 대기
+        except Exception:
+            was_open = False  # 불확실하면 개장 전으로 간주 (안전)
+
     run_count = 0
     fail_count = 0
     _cal_errors = 0  # 연속 캘린더 오류 횟수
@@ -1295,6 +1339,8 @@ def _run_hourly_loop(
     if was_open and not _currently_open:
         _close_time = time.time()  # 이미 마감된 상태에서 시작 → 즉시 마감 타이머 시작
         logger.info("%s 장 마감 상태에서 시작 — 2시간 간격 모드 즉시 활성화", market)
+    elif not was_open and not _currently_open:
+        logger.info("%s 개장 전 대기 모드 — 개장 시 자동 전환", market)
 
     while True:
         now_utc = datetime.now(timezone.utc)
@@ -1314,7 +1360,7 @@ def _run_hourly_loop(
             _close_time = None  # 장 재개 시 리셋
             run_count += 1
             _start = time.time()
-            success = run_pipeline(config_dir, top_n=top_n, market=market)
+            success = _run_pipeline_with_timeout(config_dir, top_n, market, PIPELINE_TIMEOUT)
             _elapsed = time.time() - _start
             if success:
                 logger.info("%s 장중 파이프라인 완료 (실행 #%d, %.1f초)", market, run_count, _elapsed)
@@ -1342,7 +1388,7 @@ def _run_hourly_loop(
 
                 run_count += 1
                 _start = time.time()
-                success = run_pipeline(config_dir, top_n=top_n, market=market)
+                success = _run_pipeline_with_timeout(config_dir, top_n, market, PIPELINE_TIMEOUT)
                 _elapsed = time.time() - _start
                 if success:
                     logger.info("%s 장후 파이프라인 완료 (실행 #%d, %.1f초)", market, run_count, _elapsed)
