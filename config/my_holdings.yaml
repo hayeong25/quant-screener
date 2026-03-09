@@ -118,16 +118,6 @@ holdings:
     shares: 1.0
     cost_krw: 82700
 
-  - ticker: "DGRO"
-    name: "아이셰어즈 배당성장주 ETF"
-    shares: 1.0
-    cost_krw: 103894
-
-  - ticker: "DGRW"
-    name: "위즈덤트리 퀄리티 배당 성장 ETF"
-    shares: 1.0
-    cost_krw: 130865
-
   - ticker: "DVY"
     name: "아이셰어즈 고배당 ETF"
     shares: 1.0
@@ -165,22 +155,12 @@ holdings:
     buy_date: "2026-02-19"
     buy_usd: 17.53
 
-  - ticker: "RDVY"
-    name: "퍼스트트러스트 배당성장주 ETF"
-    shares: 2.0
-    cost_krw: 201964
-
   - ticker: "RTX"
     name: "RTX"
     shares: 1.0
     cost_krw: 285429
     buy_date: "2026-02-19"
     buy_usd: 197.94
-
-  - ticker: "VIG"
-    name: "뱅가드 미국 배당성장주 ETF"
-    shares: 1.0
-    cost_krw: 319692
 
   - ticker: "VOO"
     name: "뱅가드 S&P 500 ETF"
