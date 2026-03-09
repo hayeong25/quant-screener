@@ -29,11 +29,6 @@ holdings:
     shares: 1.0
     cost_krw: 132071
 
-  - ticker: "MLM"
-    name: "마틴 마리에타 머티리얼스"
-    shares: 1.0
-    cost_krw: 947349
-
   - ticker: "MCY"
     name: "머큐리 제너럴"
     shares: 3.0
@@ -43,8 +38,8 @@ holdings:
 
   - ticker: "MRK"
     name: "머크"
-    shares: 0.686483
-    cost_krw: 116291
+    shares: 0.744227
+    cost_krw: 126111
     buy_date: "2026-02-06"
 
   - ticker: "MNST"
@@ -54,27 +49,27 @@ holdings:
 
   - ticker: "MLI"
     name: "뮬러 인더스트리스"
-    shares: 7.0
-    cost_krw: 1187333
+    shares: 8.0
+    cost_krw: 1353052
     buy_date: "2026-02-19"
     buy_usd: 118.47
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.313132
-    cost_krw: 594359
+    shares: 1.335655
+    cost_krw: 604193
     buy_date: "2025-12-01"
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 1.312895
-    cost_krw: 594359
+    shares: 1.335419
+    cost_krw: 604193
     buy_date: "2025-12-01"
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.762533
-    cost_krw: 3172835
+    shares: 8.788678
+    cost_krw: 3182669
     buy_date: "2025-12-01"
 
   - ticker: "CTRE"
@@ -84,8 +79,8 @@ holdings:
 
   - ticker: "WTS"
     name: "와츠 워터 테크놀로지스"
-    shares: 1.0
-    cost_krw: 453127
+    shares: 2.0
+    cost_krw: 897452
 
   - ticker: "WWD"
     name: "우드워드"
@@ -94,17 +89,10 @@ holdings:
 
   - ticker: "INCY"
     name: "인사이트"
-    shares: 2.0
-    cost_krw: 290338
+    shares: 3.0
+    cost_krw: 430946
     buy_date: "2026-02-19"
     buy_usd: 100.39
-
-  - ticker: "LLY"
-    name: "일라이 릴리"
-    shares: 1.0
-    cost_krw: 1620363
-    buy_date: "2025-12-01"
-    buy_usd: 1099.67
 
   - ticker: "GD"
     name: "제너럴 다이내믹스"
@@ -145,11 +133,6 @@ holdings:
     shares: 1.0
     cost_krw: 218367
 
-  - ticker: "WILC"
-    name: "G 윌리 푸드"
-    shares: 1.0
-    cost_krw: 38019
-
   - ticker: "JEPQ"
     name: "JP모건 나스닥 프리미엄 인컴 ETF"
     shares: 2.0
@@ -166,13 +149,13 @@ holdings:
 
   - ticker: "NOBL"
     name: "프로셰어즈 배당귀족 ETF"
-    shares: 1.0
-    cost_krw: 165359
+    shares: 2.0
+    cost_krw: 325946
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 0.994834
-    cost_krw: 891842
+    shares: 1.006075
+    cost_krw: 901676
     buy_date: "2025-12-01"
 
   - ticker: "QYLD"
@@ -184,8 +167,8 @@ holdings:
 
   - ticker: "RDVY"
     name: "퍼스트트러스트 배당성장주 ETF"
-    shares: 1.0
-    cost_krw: 100851
+    shares: 2.0
+    cost_krw: 201964
 
   - ticker: "RTX"
     name: "RTX"
