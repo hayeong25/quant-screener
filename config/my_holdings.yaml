@@ -33,8 +33,8 @@ holdings:
 
   - ticker: "MRK"
     name: "머크"
-    shares: 0.057448
-    cost_krw: 10078
+    shares: 0.115135
+    cost_krw: 19989
     buy_date: "2026-02-06"
 
   - ticker: "MNST"
@@ -56,14 +56,14 @@ holdings:
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.379419
-    cost_krw: 624152
+    shares: 0.379419
+    cost_krw: 171678
     buy_date: "2025-12-01"
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 1.379237
-    cost_krw: 624152
+    shares: 0.379237
+    cost_krw: 171618
     buy_date: "2025-12-01"
 
   - ticker: "AAPL"
@@ -71,11 +71,6 @@ holdings:
     shares: 8.84044
     cost_krw: 3202628
     buy_date: "2025-12-01"
-
-  - ticker: "WTS"
-    name: "와츠 워터 테크놀로지스"
-    shares: 1.0
-    cost_krw: 447431
 
   - ticker: "WWD"
     name: "우드워드"
@@ -105,16 +100,6 @@ holdings:
     name: "빅토리셰어즈 모닝스타 배당주 ETF"
     shares: 1.0
     cost_krw: 105441
-
-  - ticker: "CNX"
-    name: "CNX 리소시스"
-    shares: 1.0
-    cost_krw: 59274
-
-  - ticker: "DVY"
-    name: "아이셰어즈 고배당 ETF"
-    shares: 1.0
-    cost_krw: 222074
 
   - ticker: "FDL"
     name: "퍼스트트러스트 모닝스타 배당주 ETF"
