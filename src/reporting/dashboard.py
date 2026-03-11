@@ -1087,7 +1087,7 @@ st.markdown("---")
 # =========================================================================
 _trade_csv = ROOT / "output" / "trade_history.csv"
 if _trade_csv.exists():
-    st.subheader("거래 캘린더")
+    st.subheader("매도 캘린더 (익절/손절)")
 
     @st.cache_data(ttl=3600)
     def _load_trades() -> pd.DataFrame:
@@ -1095,11 +1095,39 @@ if _trade_csv.exists():
         tdf["date"] = pd.to_datetime(tdf["date"])
         return tdf
 
-    _trades = _load_trades()
+    @st.cache_data(ttl=3600)
+    def _calc_sell_pnl(tdf: pd.DataFrame) -> pd.DataFrame:
+        """매도 거래에 평균 매수단가 대비 손익 계산."""
+        sells = tdf[tdf["type"] == "매도"].copy()
+        if sells.empty:
+            sells["avg_buy_price"] = []
+            sells["pnl_pct"] = []
+            sells["pnl_type"] = []
+            return sells
+        # 매수 내역으로 종목별 평균 매수단가 계산 (가중평균)
+        buys = tdf[tdf["type"] == "매수"].copy()
+        avg_cost = {}
+        if not buys.empty:
+            for code, grp in buys.groupby("code"):
+                total_amt = grp["amount_krw"].sum()
+                total_qty = grp["qty"].sum()
+                avg_cost[code] = total_amt / total_qty if total_qty > 0 else 0
+        sells["avg_buy_price"] = sells["code"].map(avg_cost).fillna(0)
+        sells["pnl_pct"] = sells.apply(
+            lambda r: ((r["price_krw"] - r["avg_buy_price"]) / r["avg_buy_price"] * 100)
+            if r["avg_buy_price"] > 0 else 0.0, axis=1
+        )
+        sells["pnl_type"] = sells["pnl_pct"].apply(
+            lambda x: "익절" if x >= 0 else "손절"
+        )
+        return sells
 
-    if not _trades.empty:
-        _min_month = _trades["date"].min().to_period("M")
-        _max_month = _trades["date"].max().to_period("M")
+    _trades = _load_trades()
+    _sells = _calc_sell_pnl(_trades)
+
+    if not _sells.empty:
+        _min_month = _sells["date"].min().to_period("M")
+        _max_month = _sells["date"].max().to_period("M")
         _all_months = pd.period_range(_min_month, _max_month, freq="M")
         _month_labels = [str(m) for m in _all_months]
 
@@ -1132,25 +1160,26 @@ if _trade_csv.exists():
                 st.rerun()
 
         _sel_period = _cur_period
-        _month_trades = _trades[_trades["date"].dt.to_period("M") == _sel_period].copy()
+        _month_sells = _sells[_sells["date"].dt.to_period("M") == _sel_period].copy()
 
         # ── 월별 요약 메트릭 ──
-        _buy_total = _month_trades.loc[_month_trades["type"] == "매수", "amount_krw"].sum()
-        _sell_total = _month_trades.loc[_month_trades["type"] == "매도", "amount_krw"].sum()
-        _net = _sell_total - _buy_total
-        _buy_cnt = len(_month_trades[_month_trades["type"] == "매수"])
-        _sell_cnt = len(_month_trades[_month_trades["type"] == "매도"])
+        _sell_total = _month_sells["amount_krw"].sum()
+        _profit_sells = _month_sells[_month_sells["pnl_type"] == "익절"]
+        _loss_sells = _month_sells[_month_sells["pnl_type"] == "손절"]
+        _avg_pnl = _month_sells["pnl_pct"].mean() if not _month_sells.empty else 0.0
 
         _mc1, _mc2, _mc3, _mc4 = st.columns(4)
         with _mc1:
-            st.metric("매수 금액", f"{_buy_total:,.0f}원", help=f"{_buy_cnt}건")
+            st.metric("매도 금액", f"{_sell_total:,.0f}원", help=f"{len(_month_sells)}건")
         with _mc2:
-            st.metric("매도 금액", f"{_sell_total:,.0f}원", help=f"{_sell_cnt}건")
+            st.metric("익절", f"{len(_profit_sells)}건",
+                       delta=f"{_profit_sells['amount_krw'].sum():,.0f}원")
         with _mc3:
-            st.metric("순 현금흐름", f"{_net:,.0f}원",
-                       delta=f"{'유입' if _net >= 0 else '유출'}")
+            st.metric("손절", f"{len(_loss_sells)}건",
+                       delta=f"-{_loss_sells['amount_krw'].sum():,.0f}원",
+                       delta_color="inverse")
         with _mc4:
-            st.metric("총 거래", f"{len(_month_trades)}건")
+            st.metric("평균 수익률", f"{_avg_pnl:+.1f}%")
 
         # ── 캘린더 그리드 ──
         import calendar as _cal_mod
@@ -1160,9 +1189,9 @@ if _trade_csv.exists():
         _first_weekday, _days_in_month = _cal_mod.monthrange(_year, _month)
         _first_weekday = (_first_weekday + 1) % 7  # 일요일=0
 
-        # 날짜별 거래 그룹
+        # 날짜별 매도 그룹
         _daily = {}
-        for _, _r in _month_trades.iterrows():
+        for _, _r in _month_sells.iterrows():
             _d = _r["date"].day
             if _d not in _daily:
                 _daily[_d] = []
@@ -1193,32 +1222,21 @@ if _trade_csv.exists():
                         _day_str = str(_day)
 
                         if _day_trades:
-                            _buy_items = [t for t in _day_trades if t["type"] == "매수"]
-                            _sell_items = [t for t in _day_trades if t["type"] == "매도"]
                             _cell_lines = [f"**{_day_str}**"]
 
-                            for _t in _buy_items[:3]:
-                                _amt = _t["amount_krw"]
+                            for _t in _day_trades[:4]:
+                                _pnl = _t["pnl_pct"]
+                                _color = "#4CAF50" if _pnl >= 0 else "#F44336"
+                                _icon = "△" if _pnl >= 0 else "▽"
+                                _label = "익절" if _pnl >= 0 else "손절"
                                 _cell_lines.append(
-                                    f"<span style='color:#2196F3;font-size:11px'>"
-                                    f"▲ {_t['name'][:6]} {_amt:,.0f}</span>"
+                                    f"<span style='color:{_color};font-size:11px'>"
+                                    f"{_icon} {_t['name'][:6]} {_pnl:+.1f}%</span>"
                                 )
-                            if len(_buy_items) > 3:
+                            if len(_day_trades) > 4:
                                 _cell_lines.append(
-                                    f"<span style='color:#2196F3;font-size:11px'>"
-                                    f"...외 {len(_buy_items)-3}건</span>"
-                                )
-
-                            for _t in _sell_items[:3]:
-                                _amt = _t["amount_krw"]
-                                _cell_lines.append(
-                                    f"<span style='color:#F44336;font-size:11px'>"
-                                    f"▼ {_t['name'][:6]} {_amt:,.0f}</span>"
-                                )
-                            if len(_sell_items) > 3:
-                                _cell_lines.append(
-                                    f"<span style='color:#F44336;font-size:11px'>"
-                                    f"...외 {len(_sell_items)-3}건</span>"
+                                    f"<span style='font-size:11px;color:gray'>"
+                                    f"...외 {len(_day_trades)-4}건</span>"
                                 )
 
                             st.markdown("<br>".join(_cell_lines), unsafe_allow_html=True)
@@ -1228,29 +1246,35 @@ if _trade_csv.exists():
                         _day += 1
                 _cell_idx += 1
 
-        # ── 해당 월 상세 거래 내역 테이블 ──
-        if not _month_trades.empty:
+        # ── 해당 월 상세 매도 내역 테이블 ──
+        if not _month_sells.empty:
             st.markdown("---")
-            _detail = _month_trades[["date", "type", "name", "code", "currency",
-                                     "qty", "amount_krw", "price_krw", "fee"]].copy()
+            _detail = _month_sells[["date", "name", "code",
+                                     "qty", "price_krw", "avg_buy_price",
+                                     "amount_krw", "pnl_pct", "pnl_type"]].copy()
             _detail["date"] = _detail["date"].dt.strftime("%m/%d")
-            _detail.columns = ["날짜", "구분", "종목명", "코드", "통화",
-                               "수량", "거래대금", "단가", "수수료"]
+            _detail["avg_buy_price"] = _detail["avg_buy_price"].apply(lambda x: f"{x:,.0f}")
+            _detail["price_krw"] = _detail["price_krw"].apply(lambda x: f"{x:,.0f}")
+            _detail["amount_krw"] = _detail["amount_krw"].apply(lambda x: f"{x:,.0f}")
+            _detail["pnl_pct"] = _detail["pnl_pct"].apply(lambda x: f"{x:+.1f}%")
+            _detail.columns = ["날짜", "종목명", "코드",
+                               "수량", "매도단가", "평균매수단가",
+                               "매도금액", "수익률", "구분"]
             st.dataframe(_detail, width="stretch", hide_index=True,
                         height=min(600, 35 + len(_detail) * 35 + 2))
 
-        # ── 월별 추이 차트 ──
+        # ── 월별 익절/손절 추이 차트 ──
         st.markdown("---")
-        _monthly_agg = _trades.copy()
+        _monthly_agg = _sells.copy()
         _monthly_agg["month"] = _monthly_agg["date"].dt.to_period("M").astype(str)
-        _buy_monthly = _monthly_agg[_monthly_agg["type"] == "매수"].groupby("month")["amount_krw"].sum()
-        _sell_monthly = _monthly_agg[_monthly_agg["type"] == "매도"].groupby("month")["amount_krw"].sum()
+        _profit_monthly = _monthly_agg[_monthly_agg["pnl_type"] == "익절"].groupby("month")["amount_krw"].sum()
+        _loss_monthly = _monthly_agg[_monthly_agg["pnl_type"] == "손절"].groupby("month")["amount_krw"].sum()
         _chart_df = pd.DataFrame({
-            "매수": _buy_monthly,
-            "매도": _sell_monthly,
+            "익절": _profit_monthly,
+            "손절": _loss_monthly,
         }).fillna(0)
         _chart_df.index.name = "월"
-        st.bar_chart(_chart_df, color=["#2196F3", "#F44336"])
+        st.bar_chart(_chart_df, color=["#4CAF50", "#F44336"])
 
 st.markdown("---")
 
