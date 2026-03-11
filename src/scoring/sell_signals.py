@@ -452,6 +452,178 @@ def compute_sell_signals(
     )
 
 
+def analyze_followup_sell(
+    ts: pd.Series,
+    cost_price: float,
+    prev_signal_date: str,
+    prev_pnl_pct: float,
+    prev_reasons: list[str],
+    config: dict | None = None,
+) -> dict:
+    """미실행 매도 종목의 후속 분석 — 즉시 매도 vs 반등 대기 판단.
+
+    이전 실행에서 매도 시그널이 발생했으나 사용자가 매도하지 못한 종목을
+    재분석하여 현재 시점의 조언을 제공한다.
+
+    Returns:
+        dict: {
+            "advice": "즉시 매도" | "반등 후 매도",
+            "advice_detail": str,  # 상세 설명
+            "current_pnl_pct": float,
+            "pnl_change": float,  # 이전 대비 손익 변화 (pp)
+            "rebound_target_date": str,  # 반등 후 매도인 경우 예상 매도 시점
+        }
+    """
+    from datetime import datetime as _dt, timedelta as _td
+
+    cfg = {**DEFAULT_CONFIG, **(config or {})}
+
+    if len(ts) < 5 or pd.isna(cost_price) or cost_price <= 0:
+        return {
+            "advice": "즉시 매도",
+            "advice_detail": "데이터 부족 — 리스크 관리 차원 즉시 매도 권장",
+            "current_pnl_pct": 0.0,
+            "pnl_change": 0.0,
+            "rebound_target_date": "",
+        }
+
+    current = float(ts.iloc[-1])
+    pnl_pct = round((current / cost_price - 1) * 100, 2)
+    pnl_change = round(pnl_pct - prev_pnl_pct, 2)
+
+    # ── 즉시 매도 조건 ──
+    # 1) 손절 기준 이하 → 무조건 즉시 매도
+    if pnl_pct <= cfg["stop_loss_pct"]:
+        return {
+            "advice": "즉시 매도",
+            "advice_detail": f"손절 기준 도달 ({pnl_pct:+.1f}%) — 추가 하락 방지 위해 즉시 매도",
+            "current_pnl_pct": pnl_pct,
+            "pnl_change": pnl_change,
+            "rebound_target_date": "",
+        }
+
+    # 2) 이전보다 손익 악화 + 연속 하락 → 즉시 매도
+    consecutive_down = 0
+    for i in range(1, min(6, len(ts))):
+        cur_p, prev_p = ts.iloc[-i], ts.iloc[-i - 1]
+        if pd.notna(cur_p) and pd.notna(prev_p) and float(cur_p) < float(prev_p):
+            consecutive_down += 1
+        else:
+            break
+
+    if pnl_change < -2.0 and consecutive_down >= 2:
+        return {
+            "advice": "즉시 매도",
+            "advice_detail": (
+                f"이전 시그널 대비 {pnl_change:+.1f}pp 추가 하락, "
+                f"연속 {consecutive_down}일 하락 — 하락 추세 지속 중"
+            ),
+            "current_pnl_pct": pnl_pct,
+            "pnl_change": pnl_change,
+            "rebound_target_date": "",
+        }
+
+    # 3) MA50 < MA200 (데스크로스 상태) + 손실 중 → 즉시 매도
+    if len(ts) >= 200 and pnl_pct < 0:
+        _ma50 = ts.rolling(50).mean().iloc[-1]
+        _ma200 = ts.rolling(200).mean().iloc[-1]
+        if pd.notna(_ma50) and pd.notna(_ma200) and float(_ma50) < float(_ma200):
+            return {
+                "advice": "즉시 매도",
+                "advice_detail": (
+                    f"데스크로스 (MA50<MA200) + 손실 {pnl_pct:+.1f}% — "
+                    f"장기 하락 추세 확인, 즉시 매도 권장"
+                ),
+                "current_pnl_pct": pnl_pct,
+                "pnl_change": pnl_change,
+                "rebound_target_date": "",
+            }
+
+    # ── 반등 가능성 분석 ──
+    _rsi = compute_rsi(ts) if len(ts) >= 20 else 50
+    _oversold = _rsi < 35
+
+    # 골든크로스/MA200 위 여부
+    _above_ma200 = False
+    _has_golden_cross = False
+    if len(ts) >= 200:
+        _ma50_s = ts.rolling(50).mean()
+        _ma200_s = ts.rolling(200).mean()
+        _ma50_v = float(_ma50_s.iloc[-1]) if pd.notna(_ma50_s.iloc[-1]) else None
+        _ma200_v = float(_ma200_s.iloc[-1]) if pd.notna(_ma200_s.iloc[-1]) else None
+        _has_golden_cross = (_ma50_v is not None and _ma200_v is not None and _ma50_v > _ma200_v)
+        _above_ma200 = (_ma200_v is not None and current > _ma200_v)
+    elif len(ts) >= 50:
+        _ma50_raw = ts.rolling(50).mean().iloc[-1]
+        _ma50_v = float(_ma50_raw) if pd.notna(_ma50_raw) else None
+        _above_ma200 = (_ma50_v is not None and current > _ma50_v)
+
+    # 반등 판정
+    rebound_signals = []
+    if _oversold:
+        rebound_signals.append(f"RSI 과매도({_rsi:.0f})")
+    if _has_golden_cross:
+        rebound_signals.append("골든크로스 유지")
+    if _above_ma200:
+        rebound_signals.append("200일선 위")
+    if pnl_change > 0:
+        rebound_signals.append(f"전일 대비 +{pnl_change:.1f}pp 회복")
+    if consecutive_down == 0 and len(ts) >= 2:
+        if float(ts.iloc[-1]) >= float(ts.iloc[-2]):
+            rebound_signals.append("당일 반등")
+
+    # 반등 근거가 2개 이상이면 반등 후 매도 권장
+    if len(rebound_signals) >= 2:
+        # 예상 반등일 산출
+        high_recent = float(ts.iloc[-min(90, len(ts)):].max())
+        dd_pct = abs((current / high_recent - 1) * 100) if high_recent > 0 else 0
+        if _oversold:
+            est_days = 5
+        elif dd_pct < 5:
+            est_days = 7
+        elif dd_pct < 10:
+            est_days = 14
+        elif dd_pct < 20:
+            est_days = 21
+        else:
+            est_days = 30
+        target_date = (_dt.now() + _td(days=est_days)).strftime("%m/%d")
+        return {
+            "advice": "반등 후 매도",
+            "advice_detail": (
+                f"반등 근거: {', '.join(rebound_signals)} — "
+                f"~{target_date}경 매도 권장 (급락 시 즉시 손절)"
+            ),
+            "current_pnl_pct": pnl_pct,
+            "pnl_change": pnl_change,
+            "rebound_target_date": target_date,
+        }
+
+    # 반등 근거 1개 → 조건부 (손실 크면 즉시 매도, 작으면 단기 관망)
+    if len(rebound_signals) == 1 and pnl_pct > -5:
+        est_days = 7
+        target_date = (_dt.now() + _td(days=est_days)).strftime("%m/%d")
+        return {
+            "advice": "반등 후 매도",
+            "advice_detail": (
+                f"소폭 반등 가능 ({rebound_signals[0]}) — "
+                f"~{target_date}까지 관망, 추가 하락 시 즉시 손절"
+            ),
+            "current_pnl_pct": pnl_pct,
+            "pnl_change": pnl_change,
+            "rebound_target_date": target_date,
+        }
+
+    # 기본: 즉시 매도
+    return {
+        "advice": "즉시 매도",
+        "advice_detail": f"반등 근거 부족 ({pnl_pct:+.1f}%) — 추가 손실 방지 위해 즉시 매도 권장",
+        "current_pnl_pct": pnl_pct,
+        "pnl_change": pnl_change,
+        "rebound_target_date": "",
+    }
+
+
 def sell_urgency_label(urgency: int) -> str:
     """매도 긴급도를 한글 라벨로 변환.
 

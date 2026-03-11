@@ -24,11 +24,6 @@ fx_source: "naver"
 price_source: "naver_yf"
 
 holdings:
-  - ticker: "DCI"
-    name: "도널드슨"
-    shares: 1.0
-    cost_krw: 132071
-
   - ticker: "MCY"
     name: "머큐리 제너럴"
     shares: 3.0
@@ -38,14 +33,14 @@ holdings:
 
   - ticker: "MRK"
     name: "머크"
-    shares: 0.744227
-    cost_krw: 126111
+    shares: 0.057448
+    cost_krw: 10078
     buy_date: "2026-02-06"
 
   - ticker: "MNST"
     name: "몬스터 베버리지"
-    shares: 1.0
-    cost_krw: 117877
+    shares: 3.0
+    cost_krw: 336854
 
   - ticker: "MLI"
     name: "뮬러 인더스트리스"
@@ -54,33 +49,33 @@ holdings:
     buy_date: "2026-02-19"
     buy_usd: 118.47
 
+  - ticker: "BRC"
+    name: "브래디"
+    shares: 1.0
+    cost_krw: 125996
+
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 1.335655
-    cost_krw: 604193
+    shares: 1.379419
+    cost_krw: 624152
     buy_date: "2025-12-01"
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 1.335419
-    cost_krw: 604193
+    shares: 1.379237
+    cost_krw: 624152
     buy_date: "2025-12-01"
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.788678
-    cost_krw: 3182669
+    shares: 8.84044
+    cost_krw: 3202628
     buy_date: "2025-12-01"
-
-  - ticker: "CTRE"
-    name: "케어트러스트 리츠"
-    shares: 1.0
-    cost_krw: 57642
 
   - ticker: "WTS"
     name: "와츠 워터 테크놀로지스"
-    shares: 2.0
-    cost_krw: 897452
+    shares: 1.0
+    cost_krw: 447431
 
   - ticker: "WWD"
     name: "우드워드"
@@ -89,8 +84,8 @@ holdings:
 
   - ticker: "INCY"
     name: "인사이트"
-    shares: 3.0
-    cost_krw: 430946
+    shares: 4.0
+    cost_krw: 572468
     buy_date: "2026-02-19"
     buy_usd: 100.39
 
@@ -101,41 +96,35 @@ holdings:
     buy_date: "2026-02-19"
     buy_usd: 346.19
 
-  - ticker: "CMI"
-    name: "커민스"
+  - ticker: "CTRE"
+    name: "케어트러스트 리츠"
     shares: 1.0
-    cost_krw: 793919
+    cost_krw: 57642
 
-  - ticker: "FHI"
-    name: "페더레이티드 헤르메스"
+  - ticker: "CDC"
+    name: "빅토리셰어즈 모닝스타 배당주 ETF"
     shares: 1.0
-    cost_krw: 80469
-    buy_date: "2026-02-19"
-    buy_usd: 55.75
+    cost_krw: 105441
 
-  - ticker: "FEIM"
-    name: "프리퀀시 일렉트로닉스"
+  - ticker: "CNX"
+    name: "CNX 리소시스"
     shares: 1.0
-    cost_krw: 82700
+    cost_krw: 59274
 
   - ticker: "DVY"
     name: "아이셰어즈 고배당 ETF"
     shares: 1.0
-    cost_krw: 218367
+    cost_krw: 222074
 
-  - ticker: "JEPQ"
-    name: "JP모건 나스닥 프리미엄 인컴 ETF"
-    shares: 2.0
-    cost_krw: 163793
-    buy_date: "2026-02-19"
-    buy_usd: 57.45
-
-  - ticker: "LHX"
-    name: "L3 해리스"
+  - ticker: "FDL"
+    name: "퍼스트트러스트 모닝스타 배당주 ETF"
     shares: 1.0
-    cost_krw: 498694
-    buy_date: "2026-02-19"
-    buy_usd: 345.50
+    cost_krw: 73430
+
+  - ticker: "HDV"
+    name: "아이셰어즈 지속 가능 고배당 ETF"
+    shares: 1.0
+    cost_krw: 199647
 
   - ticker: "NOBL"
     name: "프로셰어즈 배당귀족 ETF"
@@ -144,16 +133,9 @@ holdings:
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
-    shares: 1.006075
-    cost_krw: 901676
+    shares: 1.028186
+    cost_krw: 921649
     buy_date: "2025-12-01"
-
-  - ticker: "QYLD"
-    name: "글로벌엑스 나스닥100 커버드콜 ETF"
-    shares: 3.0
-    cost_krw: 75908
-    buy_date: "2026-02-19"
-    buy_usd: 17.53
 
   - ticker: "RTX"
     name: "RTX"
@@ -164,8 +146,8 @@ holdings:
 
   - ticker: "VOO"
     name: "뱅가드 S&P 500 ETF"
-    shares: 1.0
-    cost_krw: 892349
+    shares: 2.0
+    cost_krw: 1802734
 
 # 한국 보유 종목
 # ticker: yfinance 기준 (.KS/.KQ 접미사 포함)
@@ -173,7 +155,7 @@ holdings:
 # cost_krw: 투자 원금 (원화)
 # buy_date: (선택) 매수일 (YYYY-MM-DD)
 holdings_kr:
-  - ticker: "360750.KS"
-    name: "TIGER 미국 S&P 500"
+  - ticker: "251350.KS"
+    name: "KODEX MSCI 선진국"
     shares: 1.0
-    cost_krw: 24765
+    cost_krw: 36530

@@ -255,7 +255,7 @@ class TestFetchHoldingsCombined:
         """my_holdings.yaml 파일이 없으면 빈 리스트 반환."""
         # config 디렉토리 없음
         with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
-            agg, stop, sell = _fetch_holdings_combined("US")
+            agg, stop, sell, _followup = _fetch_holdings_combined("US")
         assert agg == []
         assert stop == []
         assert sell == []
@@ -265,7 +265,7 @@ class TestFetchHoldingsCombined:
         _setup_holdings_yaml(tmp_path, "holdings: []\n")
 
         with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
-            agg, stop, sell = _fetch_holdings_combined("US")
+            agg, stop, sell, _followup = _fetch_holdings_combined("US")
         assert agg == []
         assert stop == []
         assert sell == []
@@ -278,7 +278,7 @@ class TestFetchHoldingsCombined:
         )
 
         with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
-            agg, stop, sell = _fetch_holdings_combined("KR")
+            agg, stop, sell, _followup = _fetch_holdings_combined("KR")
         assert agg == []
         assert stop == []
         assert sell == []
@@ -312,7 +312,7 @@ class TestFetchHoldingsCombined:
              patch("src.notification.telegram.compute_holding_score", return_value=3), \
              patch("src.notification.telegram.compute_sell_signals") as mock_sell:
             mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=0)
-            agg, stop, sell = _fetch_holdings_combined("US")
+            agg, stop, sell, _followup = _fetch_holdings_combined("US")
 
         # MISSING은 prices.columns에 없으므로 건너뜀 — 에러 없이 완료
         assert isinstance(agg, list)
@@ -344,7 +344,7 @@ class TestFetchHoldingsCombined:
              patch("src.notification.telegram._buy_timing_label", return_value="지금 매수"), \
              patch("src.notification.telegram.compute_sell_signals") as mock_sell:
             mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=5.0)
-            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+            agg, stop, sell_alerts, _followup = _fetch_holdings_combined("US")
 
         assert len(agg) == 1
         assert "Apple" in agg[0]
@@ -374,7 +374,7 @@ class TestFetchHoldingsCombined:
              patch("src.notification.telegram.compute_holding_score", return_value=-4), \
              patch("src.notification.telegram.compute_sell_signals") as mock_sell:
             mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=-10.0)
-            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+            agg, stop, sell_alerts, _followup = _fetch_holdings_combined("US")
 
         assert len(stop) == 0  # stop_loss_list는 항상 빈 리스트 (sell_alerts로 통합)
         assert len(sell_alerts) == 1
@@ -410,7 +410,7 @@ class TestFetchHoldingsCombined:
                 urgency=5, action="전량 매도", reasons=["손절 기준 도달", "RSI 과매도"],
                 pnl_pct=-8.0,
             )
-            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+            agg, stop, sell_alerts, _followup = _fetch_holdings_combined("US")
 
         assert len(sell_alerts) == 1
         assert sell_alerts[0]["ticker"] == "SELL"
@@ -438,7 +438,7 @@ class TestFetchHoldingsCombined:
              patch("src.notification.telegram.compute_holding_score", return_value=3), \
              patch("src.notification.telegram.compute_sell_signals") as mock_sell:
             mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=5.0)
-            agg, stop, sell_alerts = _fetch_holdings_combined("KR")
+            agg, stop, sell_alerts, _followup = _fetch_holdings_combined("KR")
 
             # USDKRW=X 조회를 하지 않아야 함
             for call in mock_ticker_cls.call_args_list:
@@ -470,7 +470,7 @@ class TestFetchHoldingsCombined:
              patch("src.notification.telegram.compute_sell_signals") as mock_sell:
             mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=0.5)
             # 에러 없이 정상 완료해야 함 (fallback 1450 사용)
-            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+            agg, stop, sell_alerts, _followup = _fetch_holdings_combined("US")
 
         assert isinstance(agg, list)
 
@@ -487,7 +487,7 @@ class TestFetchHoldingsCombined:
 
         with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
              patch("yfinance.download", side_effect=Exception("API error")):
-            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+            agg, stop, sell_alerts, _followup = _fetch_holdings_combined("US")
 
         assert agg == []
         assert stop == []
@@ -517,7 +517,7 @@ class TestFetchHoldingsCombined:
              patch("src.notification.telegram.compute_holding_score", return_value=0) as mock_hold, \
              patch("src.notification.telegram.compute_sell_signals") as mock_sell:
             mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=0.0)
-            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+            agg, stop, sell_alerts, _followup = _fetch_holdings_combined("US")
 
         # cost_krw=0 → cost_per_share=current → pnl~0
         mock_hold.assert_called_once()
@@ -538,7 +538,7 @@ class TestFetchHoldingsCombined:
             encoding="utf-8",
         )
         with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
-            agg, stop, sell = _fetch_holdings_combined("US")
+            agg, stop, sell, _followup = _fetch_holdings_combined("US")
         # YAMLError가 전파되지 않고 빈 결과를 반환해야 함
         assert agg == []
         assert stop == []
@@ -569,7 +569,7 @@ class TestFetchHoldingsCombined:
             mock_sell.return_value = MagicMock(urgency=0, action="보유", reasons=[], pnl_pct=0.0)
             # TypeError는 개별 종목에서 발생할 수 있으나 전체 함수는 정상 반환
             try:
-                agg, stop, sell = _fetch_holdings_combined("US")
+                agg, stop, sell, _followup = _fetch_holdings_combined("US")
                 assert isinstance(agg, list)
                 assert isinstance(stop, list)
                 assert isinstance(sell, list)
@@ -683,7 +683,7 @@ class TestSendScreeningAlert:
              patch("src.notification.telegram.CHAT_ID", "123"), \
              patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
              patch("src.notification.telegram._fetch_etf_timings", return_value=[]), \
-             patch("src.notification.telegram._fetch_holdings_combined", return_value=([], [], [])), \
+             patch("src.notification.telegram._fetch_holdings_combined", return_value=([], [], [], [])), \
              patch("yfinance.download", return_value=MagicMock(**{"__getitem__.return_value": pd.DataFrame()})), \
              patch("src.notification.telegram._send_message", side_effect=mock_send):
             send_screening_alert("US")
@@ -721,7 +721,7 @@ class TestSendScreeningAlert:
              patch("src.notification.telegram.CHAT_ID", "123"), \
              patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
              patch("src.notification.telegram._fetch_etf_timings", return_value=[]), \
-             patch("src.notification.telegram._fetch_holdings_combined", return_value=([], [], [])), \
+             patch("src.notification.telegram._fetch_holdings_combined", return_value=([], [], [], [])), \
              patch("yfinance.download", return_value=MagicMock(**{"__getitem__.return_value": pd.DataFrame()})), \
              patch("src.notification.telegram._send_message", side_effect=mock_send):
             send_screening_alert("US")
@@ -937,7 +937,7 @@ class TestEmptyTickersGuard:
         _setup_holdings_yaml(tmp_path, "holdings: []")
 
         with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
-            agg, stop, sell_alerts = _fetch_holdings_combined("US")
+            agg, stop, sell_alerts, _followup = _fetch_holdings_combined("US")
         assert agg == []
         assert stop == []
         assert sell_alerts == []

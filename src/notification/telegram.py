@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import compute_holding_score
 from src.scoring.etf_scoring import compute_etf_score, compute_kr_etf_div_beta
-from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
+from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label, analyze_followup_sell
 
 logger = logging.getLogger(__name__)
 
@@ -345,17 +345,18 @@ def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
     return compute_holding_score(ts, pnl_pct, fund_info)
 
 
-def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], list[dict]]:
-    """보유 종목 통합 분석 → (적극 추가 매수, _unused, 매도/손절 시그널).
+def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], list[dict], list[dict]]:
+    """보유 종목 통합 분석 → (적극 추가 매수, _unused, 매도/손절 시그널, 미실행 매도 후속 분석).
 
     가격 데이터를 1회만 다운로드하여 추가 매수 평가와 매도 시그널을 동시에 분석한다.
     두 번째 반환값(stop_loss_list)은 하위 호환을 위해 빈 리스트로 유지.
+    네 번째 반환값: 이전 실행에서 매도 시그널이 발생했으나 미실행된 종목의 후속 분석.
     """
     import yfinance as yf
 
     holdings_path = PROJECT_ROOT / "config" / "my_holdings.yaml"
     if not holdings_path.exists():
-        return [], [], []
+        return [], [], [], []
 
     _key = "holdings_kr" if market == "KR" else "holdings"
     try:
@@ -363,9 +364,20 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             holdings = (yaml.safe_load(f) or {}).get(_key, [])
     except Exception as e:
         logger.warning("my_holdings.yaml 파싱 실패 — 보유 종목 분석 건너뜀: %s", e)
-        return [], [], []
+        return [], [], [], []
     if not holdings:
-        return [], [], []
+        return [], [], [], []
+
+    # ── 이전 pending_sells 로드 ──
+    _pending_path = PROJECT_ROOT / "output" / f"pending_sells_{market}.json"
+    _prev_pending: list[dict] = []
+    if _pending_path.exists():
+        try:
+            with open(_pending_path, encoding="utf-8") as f:
+                _prev_pending = json.load(f)
+        except Exception as e:
+            logger.debug("pending_sells 로드 실패: %s", e)
+    _prev_pending_map: dict[str, dict] = {p["ticker"]: p for p in _prev_pending if "ticker" in p}
 
     # 매도 설정 로드
     settings_path = PROJECT_ROOT / "config" / "settings.yaml"
@@ -392,14 +404,14 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
 
     tickers = [h.get("ticker", "") for h in holdings if h.get("ticker")]
     if not tickers:
-        return [], [], []
+        return [], [], [], []
     try:
         prices = yf.download(tickers, period="1y", auto_adjust=True, progress=False, timeout=30)["Close"]
         if isinstance(prices, pd.Series):
             prices = prices.to_frame(name=tickers[0])
     except Exception as e:
         logger.warning("보유종목 가격 다운로드 실패 (%s): %s", market, e)
-        return [], [], []
+        return [], [], [], []
 
     # 건전성 체크리스트용 데이터 로드 (screening, factors, trend)
     _market_code = "KR" if market == "KR" else "US"
@@ -551,7 +563,87 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                 _seen_tickers.add(tk)
 
     sell_alerts.sort(key=lambda x: -x["urgency"])
-    return aggressive_buy, [], sell_alerts
+
+    # ── 미실행 매도 후속 분석 ──
+    # 이전 실행에서 전량 매도 시그널이 발생했으나 아직 보유 중인 종목 분석
+    followup_alerts: list[dict] = []
+    _current_sell_tickers = {sa["ticker"] for sa in sell_alerts}
+    _holding_tickers = {h.get("ticker", "") for h in holdings}
+
+    from datetime import datetime as _dt
+    for _prev_tk, _prev_data in _prev_pending_map.items():
+        # 아직 보유 중인 종목만 (매도 완료한 종목은 제외)
+        if _prev_tk not in _holding_tickers:
+            continue
+        # 가격 데이터 확인
+        if _prev_tk not in prices.columns:
+            continue
+        _ts = prices[_prev_tk].dropna()
+        if len(_ts) < 5:
+            continue
+
+        # 원래 보유 종목에서 cost 정보 추출
+        _h_match = next((h for h in holdings if h.get("ticker") == _prev_tk), None)
+        if not _h_match:
+            continue
+        _buy_usd = _h_match.get("buy_usd")
+        _shares = _h_match.get("shares", 0)
+        _cost_krw = _h_match.get("cost_krw", 0)
+        if _buy_usd is not None:
+            _cost_per = float(_buy_usd)
+        elif _shares > 0 and fx > 0 and _cost_krw > 0:
+            _cost_per = _cost_krw / _shares / fx
+        else:
+            _cost_per = float(_ts.iloc[-1])
+
+        _fu = analyze_followup_sell(
+            _ts,
+            _cost_per,
+            prev_signal_date=_prev_data.get("date", ""),
+            prev_pnl_pct=float(_prev_data.get("pnl_pct", 0)),
+            prev_reasons=_prev_data.get("reasons", []),
+            config=sell_cfg,
+        )
+        followup_alerts.append({
+            "ticker": _prev_tk,
+            "name": _prev_data.get("name", _prev_tk),
+            "prev_date": _prev_data.get("date", ""),
+            "prev_action": _prev_data.get("action", "전량 매도"),
+            "prev_pnl_pct": _prev_data.get("pnl_pct", 0),
+            **_fu,
+        })
+
+    # ── 현재 sell_alerts를 pending_sells로 저장 ──
+    # 전량 매도 / 손절 검토 등 urgency >= 3인 시그널만 저장
+    _today_str = _dt.now().strftime("%Y-%m-%d")
+    _new_pending = []
+    for sa in sell_alerts:
+        if sa.get("urgency", 0) >= 3:
+            _new_pending.append({
+                "ticker": sa["ticker"],
+                "name": sa["name"],
+                "action": sa["action"],
+                "urgency": sa["urgency"],
+                "pnl_pct": sa.get("pnl_pct", 0),
+                "reasons": sa.get("reasons", []),
+                "date": _today_str,
+            })
+    # 이전 pending에서 아직 보유 중이고 현재 sell_alerts에 없는 종목도 유지
+    for _prev_tk, _prev_data in _prev_pending_map.items():
+        if _prev_tk in _holding_tickers and _prev_tk not in _current_sell_tickers:
+            _new_pending.append(_prev_data)
+
+    try:
+        import tempfile
+        _fd, _tmp = tempfile.mkstemp(dir=str(PROJECT_ROOT / "output"), suffix=".json")
+        with os.fdopen(_fd, "w", encoding="utf-8") as f:
+            json.dump(_new_pending, f, ensure_ascii=False, indent=2)
+        os.replace(_tmp, str(_pending_path))
+        logger.debug("pending_sells 저장: %d건", len(_new_pending))
+    except Exception as e:
+        logger.debug("pending_sells 저장 실패: %s", e)
+
+    return aggressive_buy, [], sell_alerts, followup_alerts
 
 
 def send_screening_alert(market: str = "US") -> bool:
@@ -704,7 +796,7 @@ def send_screening_alert(market: str = "US") -> bool:
 
     # 보유 종목 통합 분석 (가격 데이터 1회 다운로드)
     logger.info("보유 종목 통합 분석 중...")
-    agg_buy, _unused, sell_alerts = _fetch_holdings_combined(market)
+    agg_buy, _unused, sell_alerts, followup_alerts = _fetch_holdings_combined(market)
     if agg_buy:
         lines.append("")
         lines.append("🟢 <b>3. 보유 종목</b> (적극 추가 매수)")
@@ -733,6 +825,37 @@ def send_screening_alert(market: str = "US") -> bool:
             )
         if len(sell_alerts) > len(_sell_display):
             lines.append(f"   ... 외 {len(sell_alerts) - len(_sell_display)}건")
+
+    # ── 5. 미실행 매도 후속 분석 ──
+    if followup_alerts:
+        lines.append("")
+        lines.append(f"🔔 <b>5. 미실행 매도 후속 분석</b>")
+        for fu in followup_alerts[:10]:
+            _esc_name = html_mod.escape(fu["name"])
+            _esc_tk = html_mod.escape(fu["ticker"])
+            _prev_date = fu.get("prev_date", "")
+            _cur_pnl = float(fu.get("current_pnl_pct", 0))
+            _pnl_chg = float(fu.get("pnl_change", 0))
+            _advice = fu.get("advice", "즉시 매도")
+            _detail = fu.get("advice_detail", "")
+
+            if _advice == "즉시 매도":
+                _icon = "🔴"
+                _advice_label = "즉시 매도"
+            else:
+                _icon = "🟡"
+                _target = fu.get("rebound_target_date", "")
+                _advice_label = f"~{_target} 매도 권장" if _target else "반등 후 매도"
+
+            lines.append(
+                f"{_icon} {_esc_name}({_esc_tk}) — "
+                f"<b>{_advice_label}</b> ({_cur_pnl:+.1f}%, "
+                f"전회 대비 {_pnl_chg:+.1f}pp)"
+            )
+            if _detail:
+                lines.append(f"   → {html_mod.escape(_detail)}")
+        if len(followup_alerts) > 10:
+            lines.append(f"   ... 외 {len(followup_alerts) - 10}건")
 
     msg = "\n".join(lines)
     logger.info("텔레그램 알림 전송 중... (%d자)", len(msg))

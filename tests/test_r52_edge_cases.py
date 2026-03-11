@@ -254,7 +254,7 @@ class TestTelegramScreeningCsvGuard:
         with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
              patch("src.notification.telegram._fetch_etf_timings", return_value=[]), \
              patch("src.notification.telegram._fetch_holdings_combined",
-                   return_value=([], [], [])), \
+                   return_value=([], [], [], [])), \
              patch("yfinance.download", side_effect=Exception("no network")), \
              patch("src.notification.telegram._split_and_send", return_value=True):
             result = send_screening_alert("US")
