@@ -263,8 +263,12 @@ def fetch_macro_signals() -> dict:
             tnx_close = tnx["Close"].iloc[:, 0] if isinstance(tnx["Close"], pd.DataFrame) else tnx["Close"]
             irx_close = irx["Close"].iloc[:, 0] if isinstance(irx["Close"], pd.DataFrame) else irx["Close"]
 
-            y10 = float(tnx_close.dropna().iloc[-1])
-            y3m = float(irx_close.dropna().iloc[-1])
+            _tnx_valid = tnx_close.dropna()
+            _irx_valid = irx_close.dropna()
+            if _tnx_valid.empty or _irx_valid.empty:
+                raise ValueError("수익률 곡선 데이터 부족 (TNX/IRX 전부 NaN)")
+            y10 = float(_tnx_valid.iloc[-1])
+            y3m = float(_irx_valid.iloc[-1])
             spread = y10 - y3m
             result["yield_curve_spread"] = round(spread, 2)
 
@@ -287,6 +291,8 @@ def fetch_macro_signals() -> dict:
         if not vix.empty:
             vix_close = vix["Close"].iloc[:, 0] if isinstance(vix["Close"], pd.DataFrame) else vix["Close"]
             vix_close = vix_close.dropna()
+            if vix_close.empty:
+                raise ValueError("VIX 데이터 부족 (전부 NaN)")
             current_vix = float(vix_close.iloc[-1])
             result["vix_level"] = round(current_vix, 2)
 

@@ -1378,12 +1378,12 @@ def _run_hourly_loop(
                 if _close_time is None:
                     _close_time = time.time()
                     logger.info("%s 장 마감 — 2시간 간격 모드로 전환 (실행 %d회, 실패 %d회)",
-                                calendar_code, run_count, fail_count)
+                                market, run_count, fail_count)
 
                 # 장 마감 후 최대 운영 시간 초과 시 종료
                 if time.time() - _close_time > _max_after_hours:
                     logger.info("%s 장 마감 후 %d시간 초과 — 스케줄러 종료 (총 실행 %d회, 실패 %d회)",
-                                calendar_code, _max_after_hours // 3600, run_count, fail_count)
+                                market, _max_after_hours // 3600, run_count, fail_count)
                     break
 
                 run_count += 1
@@ -1404,7 +1404,7 @@ def _run_hourly_loop(
                 # 장 개장 전 대기 — 최대 대기 시간 초과 시 종료 (안전 가드)
                 if time.time() - _wait_start > _max_wait:
                     logger.warning("%s 개장 대기 %d시간 초과 — 스케줄러 종료",
-                                   calendar_code, _max_wait // 3600)
+                                   market, _max_wait // 3600)
                     break
                 time.sleep(60)
 

@@ -206,3 +206,73 @@ class TestOptimizerActiveCats:
         active = [c for c in all_cols if c in available]
         assert len(active) == 5  # sentiment 제외
         assert "score_sentiment" not in active
+
+
+class TestMacroSignalsNaNDefense:
+    """매크로 시그널 수집 시 전부 NaN 데이터 방어 테스트."""
+
+    def test_yield_curve_all_nan_raises_inside_try(self):
+        """TNX/IRX 데이터가 전부 NaN이면 ValueError → except에서 안전 처리."""
+        from unittest.mock import patch
+
+        # 비어있지 않지만 모든 값이 NaN인 DataFrame
+        nan_df = pd.DataFrame(
+            {"Close": [np.nan, np.nan, np.nan]},
+            index=pd.bdate_range("2025-01-01", periods=3),
+        )
+
+        with patch("yfinance.download", return_value=nan_df):
+            from src.data.fetcher_alt import fetch_macro_signals
+
+            result = fetch_macro_signals()
+            # NaN 방어: yield_curve_spread가 기본값(NaN)으로 유지
+            assert np.isnan(result["yield_curve_spread"])
+            assert result["yield_curve_signal"] == "unknown"
+
+    def test_vix_all_nan_raises_inside_try(self):
+        """VIX 데이터가 전부 NaN이면 ValueError → except에서 안전 처리."""
+        from unittest.mock import patch
+
+        nan_df = pd.DataFrame(
+            {"Close": [np.nan, np.nan]},
+            index=pd.bdate_range("2025-01-01", periods=2),
+        )
+        empty_df = pd.DataFrame()
+
+        call_count = {"n": 0}
+        def mock_download(ticker, **kwargs):
+            call_count["n"] += 1
+            if ticker == "^VIX":
+                return nan_df
+            return empty_df
+
+        with patch("yfinance.download", side_effect=mock_download):
+            from src.data.fetcher_alt import fetch_macro_signals
+
+            result = fetch_macro_signals()
+            assert np.isnan(result["vix_level"])
+            assert result["vix_trend"] == "unknown"
+
+
+class TestHourlyLoopLogMessages:
+    """hourly loop 로그에 market 표시 검증."""
+
+    def test_log_uses_market_not_calendar_code(self):
+        """로그 메시지에 calendar_code 대신 market이 사용되는지 확인."""
+        import ast
+        from pathlib import Path
+
+        src = Path("scripts/auto_screener.py").read_text(encoding="utf-8")
+        # 장 마감 / 개장 대기 로그에 calendar_code가 없어야 함
+        lines = src.split("\n")
+        for i, line in enumerate(lines):
+            stripped = line.strip()
+            # 로거 호출에서 "장 마감" 또는 "개장 대기" 메시지에 calendar_code 사용 금지
+            if ("장 마감" in stripped or "개장 대기" in stripped) and "logger." in stripped:
+                # 다음 줄까지 연결하여 calendar_code 인수 확인
+                context = stripped
+                if i + 1 < len(lines):
+                    context += lines[i + 1].strip()
+                assert "calendar_code" not in context, (
+                    f"line {i+1}: 로그에 calendar_code 사용됨 — market 사용 필요\n{context}"
+                )
