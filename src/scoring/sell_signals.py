@@ -569,7 +569,7 @@ def analyze_followup_sell(
     if pnl_change > 0:
         rebound_signals.append(f"전일 대비 +{pnl_change:.1f}pp 회복")
     if consecutive_down == 0 and len(ts) >= 2:
-        if float(ts.iloc[-1]) >= float(ts.iloc[-2]):
+        if pd.notna(ts.iloc[-1]) and pd.notna(ts.iloc[-2]) and float(ts.iloc[-1]) >= float(ts.iloc[-2]):
             rebound_signals.append("당일 반등")
 
     # 반등 근거가 2개 이상이면 반등 후 매도 권장
