@@ -784,3 +784,94 @@ class TestTrailingStopLossTerritoryUrgency:
             f"손실 구간 트레일링 단독 urgency={result.urgency} < 3 "
             f"(+3 기여분 미반영)"
         )
+
+
+class TestAnalyzeFollowupSell:
+    """미실행 매도 후속 분석 (analyze_followup_sell) 단위 테스트."""
+
+    def _make_ts(self, prices, start="2025-01-01"):
+        """테스트용 가격 시리즈 생성."""
+        return pd.Series(
+            prices,
+            index=pd.bdate_range(start, periods=len(prices)),
+        )
+
+    def test_data_insufficient_returns_immediate_sell(self):
+        """데이터 부족(< 5일) → 즉시 매도."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        ts = self._make_ts([100, 99, 98])
+        result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
+        assert result["advice"] == "즉시 매도"
+        assert "데이터 부족" in result["advice_detail"]
+
+    def test_cost_price_zero_returns_immediate_sell(self):
+        """매수가 0 또는 NaN → 즉시 매도."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        ts = self._make_ts([100] * 10)
+        result = analyze_followup_sell(ts, 0.0, "", 0.0, [])
+        assert result["advice"] == "즉시 매도"
+
+    def test_stop_loss_threshold(self):
+        """손절 기준 도달 → 즉시 매도."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        # -7% 이하 하락
+        ts = self._make_ts([100, 99, 98, 97, 96, 95, 94, 93, 92, 91])
+        result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
+        assert result["advice"] == "즉시 매도"
+        assert result["current_pnl_pct"] < 0
+
+    def test_consecutive_down_with_worsening_pnl(self):
+        """이전보다 2pp 이상 악화 + 연속 2일 하락 → 즉시 매도."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        # 연속 하락: 100, 99, 98, 97, 96, 95
+        ts = self._make_ts([100, 100, 100, 100, 99, 98, 97, 96, 95])
+        result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
+        # pnl_pct = -5%, pnl_change = -5% - 0% = -5.0
+        assert result["pnl_change"] < -2.0
+        assert result["advice"] == "즉시 매도"
+
+    def test_stable_price_no_rebound_signals(self):
+        """반등 근거 부족 → 즉시 매도 (기본)."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        # 약간의 하락 추세, 반등 근거 없음
+        prices = list(range(100, 90, -1)) + [90] * 5  # 100→90 하락 후 횡보
+        ts = self._make_ts(prices)
+        result = analyze_followup_sell(ts, 100.0, "", -5.0, [])
+        assert result["advice"] in ("즉시 매도", "반등 후 매도")
+        assert "current_pnl_pct" in result
+        assert "pnl_change" in result
+
+    def test_pnl_change_calculation(self):
+        """pnl_change 계산 정확성."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        ts = self._make_ts([100, 100, 100, 100, 100, 95])
+        result = analyze_followup_sell(ts, 100.0, "", -3.0, [])
+        # current pnl = -5%, prev pnl = -3%, change = -2.0
+        assert result["current_pnl_pct"] == -5.0
+        assert result["pnl_change"] == -2.0
+
+    def test_nan_in_ts_tail_safe(self):
+        """ts 끝부분 NaN이 있어도 크래시하지 않음."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        prices = [100, 101, 102, 103, 104, np.nan, 95]
+        ts = self._make_ts(prices)
+        # NaN이 있어도 함수가 정상 반환
+        result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
+        assert "advice" in result
+
+    def test_return_dict_keys(self):
+        """반환 딕셔너리 필수 키 확인."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        ts = self._make_ts([100] * 10)
+        result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
+        required_keys = {"advice", "advice_detail", "current_pnl_pct",
+                          "pnl_change", "rebound_target_date"}
+        assert required_keys.issubset(result.keys())
