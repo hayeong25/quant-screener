@@ -642,6 +642,8 @@ st.markdown("""
 <style>
     .block-container { padding-top: 1rem; }
     header[data-testid="stHeader"] { display: none; }
+    /* 라디오 탭과 캡션 사이 여백 축소 */
+    div[data-testid="stRadio"] { margin-bottom: -1rem; }
 </style>
 """, unsafe_allow_html=True)
 
