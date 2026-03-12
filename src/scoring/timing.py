@@ -232,7 +232,8 @@ def compute_sell_target_prices(
 
     # 일간 변동성 (연율화하지 않음 — 실제 일간 움직임 기준)
     daily_ret = ts.pct_change(fill_method=None).dropna()
-    daily_vol = float(daily_ret.std()) if len(daily_ret) > 10 else 0.02
+    _std = daily_ret.std() if len(daily_ret) > 10 else np.nan
+    daily_vol = float(_std) if pd.notna(_std) else 0.02
 
     if buy_style == "단타":
         # 2~5일 보유: 일간 변동성 × 보유일수의 제곱근 기반
