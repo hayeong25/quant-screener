@@ -720,8 +720,14 @@ else:
 # ── TOP 30 + 배당 ETF (좌우 2분할) ──
 top30_tickers = screening.head(30).index.tolist()
 
-# 가격/환율 데이터 로드
-prices_3m, fx_rate, latest_prices = load_prices_and_fx(tuple(top30_tickers), _market_code)
+# 가격/환율 + 배당 ETF 병렬 로드 (네트워크 I/O 대기 시간 단축)
+from concurrent.futures import ThreadPoolExecutor
+_load_etf_fn = load_korean_dividend_etfs if _market_code == "KR" else load_dividend_etfs
+with ThreadPoolExecutor(max_workers=2) as _pool:
+    _fut_prices = _pool.submit(load_prices_and_fx, tuple(top30_tickers), _market_code)
+    _fut_etf = _pool.submit(_load_etf_fn)
+    prices_3m, fx_rate, latest_prices = _fut_prices.result()
+    div_etf_df = _fut_etf.result()
 
 
 # 상승 가능성 / 타이밍 / 추천수량 — 공유 모듈 래퍼
@@ -808,9 +814,6 @@ for ticker in top30_tickers:
     continue
 
 display_df = pd.DataFrame(rows)
-
-# 배당 ETF 데이터 미리 로드 (컬럼 렌더링 전)
-div_etf_df = load_korean_dividend_etfs() if _market_code == "KR" else load_dividend_etfs()
 
 # 정렬/필터링 (렌더링 전 처리)
 if not display_df.empty and "상승 가능성" in display_df.columns:
