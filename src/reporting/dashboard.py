@@ -682,7 +682,7 @@ _korean_names = load_korean_names()
 _meta = load_meta(_market_code)
 
 # 섹터, 기업명 매핑
-sector_map = factors["sector"] if "sector" in factors.columns else pd.Series("", index=factors.index)
+
 _eng_name_map = factors["company_name"] if "company_name" in factors.columns else pd.Series("", index=factors.index)
 if _market_code == "KR":
     # 한국 시장: company_name이 이미 한글명
@@ -693,7 +693,7 @@ else:
         index=factors.index,
     )
 
-# ── TOP 30 종목 테이블 ──
+# ── TOP 30 + 배당 ETF (좌우 2분할) ──
 updated_at = _meta.get("last_updated", "")
 if _market_code == "US":
     _market_status = "미국 장 운영 중 (가격 1분마다 갱신)" if _market_open else "미국 장 마감"
@@ -711,12 +711,6 @@ if updated_at:
     except Exception as e:
         logger.debug("데이터 신선도 체크 실패: %s", e)
 
-st.subheader("TOP 30")
-if updated_at:
-    st.caption(f"{updated_at} 기준 | {_market_status}{_stale_warning}")
-else:
-    st.caption(_market_status)
-
 top30_tickers = screening.head(30).index.tolist()
 
 # 가격/환율 데이터 로드
@@ -733,7 +727,6 @@ for ticker in top30_tickers:
   try:
     row_s = screening.loc[ticker]
     name_kr = name_map.get(ticker, "")
-    sector_kr = sector_map.get(ticker, "")
     upside = _upside_label(row_s["composite_score"])
 
     # 가격 계산 (원화 환산)
@@ -789,6 +782,7 @@ for ticker in top30_tickers:
 
     row_dict = {
         "기업명": name_kr,
+        "티커": ticker,
         "상승 가능성": upside,
         "투자 스타일": _style_display,
         "매수 타이밍": buy_timing,
@@ -801,9 +795,6 @@ for ticker in top30_tickers:
         "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
         "3개월 평균(원)": f"₩{avg_3m:,}" if avg_3m else "-",
     }
-    row_dict["분야"] = sector_kr
-    # 분야를 맨 앞에 배치
-    row_dict = {"분야": row_dict.pop("분야"), **row_dict}
     rows.append(row_dict)
   except Exception as _row_err:
     logger.warning("종목 %s 처리 오류: %s", ticker, _row_err)
@@ -811,33 +802,42 @@ for ticker in top30_tickers:
 
 display_df = pd.DataFrame(rows)
 
-if display_df.empty or "상승 가능성" not in display_df.columns:
-    st.info("표시할 추천 종목이 없습니다.")
-else:
-    # '낮음', '매우 낮음' 제외 — 상승 가능성 높은 종목만 표시
-    display_df = display_df[~display_df["상승 가능성"].isin(["낮음", "매우 낮음"])]
+# 배당 ETF 데이터 미리 로드 (컬럼 렌더링 전)
+div_etf_df = load_korean_dividend_etfs() if _market_code == "KR" else load_dividend_etfs()
 
-    if display_df.empty:
-        st.info("상승 가능성이 '보통' 이상인 종목이 없습니다.")
+# ── 좌우 2분할: TOP 30 | 배당 ETF ──
+_col_top30, _col_etf = st.columns(2)
+
+with _col_top30:
+    st.subheader("TOP 30")
+    if updated_at:
+        st.caption(f"{updated_at} 기준 | {_market_status}{_stale_warning}")
     else:
-        # KR 시장: 분야 컬럼 제거
-        if _market_code == "KR" and "분야" in display_df.columns:
-            display_df = display_df.drop(columns=["분야"])
+        st.caption(_market_status)
 
-        # 상승 가능성 높은 순 → 매수 타이밍 좋은 순 정렬
-        _upside_order = {"매우 높음": 0, "높음": 1, "보통": 2}
-        _timing_order = {"지금 매수": 0, "매수 괜찮음": 1, "중립": 2, "조금 대기": 3, "대기 권장": 4, "판단 불가": 5}
-        display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
-        display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
-        display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
+    if display_df.empty or "상승 가능성" not in display_df.columns:
+        st.info("표시할 추천 종목이 없습니다.")
+    else:
+        # '낮음', '매우 낮음' 제외 — 상승 가능성 높은 종목만 표시
+        display_df = display_df[~display_df["상승 가능성"].isin(["낮음", "매우 낮음"])]
 
-        # 행 수에 맞게 테이블 높이 조정 (빈 공간 제거)
-        _row_height = 35
-        _header_height = 38
-        _table_height = min(700, _header_height + len(display_df) * _row_height + 2)
-        st.dataframe(display_df, width="stretch", height=_table_height, hide_index=True)
-        st.markdown(
-            """<small>
+        if display_df.empty:
+            st.info("상승 가능성이 '보통' 이상인 종목이 없습니다.")
+        else:
+            # 상승 가능성 높은 순 → 매수 타이밍 좋은 순 정렬
+            _upside_order = {"매우 높음": 0, "높음": 1, "보통": 2}
+            _timing_order = {"지금 매수": 0, "매수 괜찮음": 1, "중립": 2, "조금 대기": 3, "대기 권장": 4, "판단 불가": 5}
+            display_df["_s1"] = display_df["상승 가능성"].map(_upside_order).fillna(9)
+            display_df["_s2"] = display_df["매수 타이밍"].map(_timing_order).fillna(9)
+            display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
+
+            # 행 수에 맞게 테이블 높이 조정 (빈 공간 제거)
+            _row_height = 35
+            _header_height = 38
+            _table_height = min(700, _header_height + len(display_df) * _row_height + 2)
+            st.dataframe(display_df, height=_table_height, hide_index=True)
+            st.markdown(
+                """<small>
 <b>상승 가능성</b> — 장기 전망 (팩터 점수 + 추세 품질 + 시장 전망 종합). 향후 수개월~1년 관점의 상승 여력.<br>
 <b>투자 스타일</b> — <b>단타</b>: 고변동성·기술적 반등, 단기 수익 후 정리 | <b>스윙(1~4주)</b>: 중기 모멘텀 | <b>장기보유</b>: 펀더멘탈 우수, 장기 성장 기대.<br>
 <b>매수 타이밍</b> — 단기 기술적 진입 시점 (RSI·이동평균·최근 추세 기반). '대기'는 단기 과열이니 며칠~몇 주 눌림목을 기다리라는 의미.
@@ -845,27 +845,23 @@ else:
 <br><b>익절가(원)</b> — 투자 스타일별 목표가 (단타: +3~5%, 스윙: +7~12%, 장기: +20%). <b>손절가(원)</b> — 스타일별 손절가 (단타: -2~3%, 스윙: -4~5%, 장기: -8%).
 <br>예) 상승 가능성 '높음' + 투자 스타일 '장기보유' + 매수 타이밍 '지금 매수' = <i>"펀더멘탈이 좋고 지금이 좋은 진입점, 장기 보유 추천"</i>
 </small>""",
-            unsafe_allow_html=True,
-        )
+                unsafe_allow_html=True,
+            )
 
-st.markdown("---")
-
-# ── 배당 ETF ──
-st.subheader("배당 ETF")
-
-div_etf_df = load_korean_dividend_etfs() if _market_code == "KR" else load_dividend_etfs()
-if not div_etf_df.empty:
-    st.dataframe(div_etf_df.reset_index(), width="stretch", height=550, hide_index=True)
-    st.markdown(
-        """<small>
+with _col_etf:
+    st.subheader("배당 ETF")
+    if not div_etf_df.empty:
+        st.dataframe(div_etf_df.reset_index(), height=550, hide_index=True)
+        st.markdown(
+            """<small>
 <b>배당수익률</b> — 최근 12개월 기준 연간 배당금 / 현재가. 높을수록 배당 수입이 큼.<br>
 <b>매수 타이밍</b> — RSI·이동평균 기반 단기 진입 시점. 개별 주식과 동일한 기준.<br>
 <b>순위 기준</b> — 매수 타이밍이 좋고, 배당수익률 높고, 변동성 낮고, 3개월 수익률 양호한 ETF가 상위.
 </small>""",
-        unsafe_allow_html=True,
-    )
-else:
-    st.warning("배당 ETF 데이터를 불러오지 못했습니다.")
+            unsafe_allow_html=True,
+        )
+    else:
+        st.warning("배당 ETF 데이터를 불러오지 못했습니다.")
 
 st.markdown("---")
 
