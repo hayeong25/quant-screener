@@ -516,6 +516,111 @@ def load_dividend_etfs() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=60)
+def load_accumulation_etfs() -> pd.DataFrame:
+    """토스증권 매일 모으기용 US ETF 데이터를 수집한다."""
+    import yfinance as yf
+
+    cfg_path = ROOT / "config" / "us_accumulation_etfs.yaml"
+    if not cfg_path.exists():
+        logger.warning("config/us_accumulation_etfs.yaml 없음")
+        return pd.DataFrame()
+    with open(cfg_path, encoding="utf-8") as f:
+        _cfg = yaml.safe_load(f) or {}
+    etf_entries = [e for e in _cfg.get("etfs", []) if "ticker" in e]
+    etf_map = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_entries}
+    cat_map = {e["ticker"]: e.get("category", "") for e in etf_entries}
+
+    tickers = list(etf_map.keys())
+    if not tickers:
+        return pd.DataFrame()
+
+    # 3개월 가격
+    try:
+        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False, timeout=15)["Close"]
+        if isinstance(prices, pd.Series):
+            prices = prices.to_frame(tickers[0])
+    except Exception as e:
+        logger.debug("적립 ETF 가격 다운로드 실패: %s", e)
+        return pd.DataFrame()
+
+    # 환율
+    fx_rate = 1450.0
+    try:
+        fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
+        if len(fx_data) > 0:
+            fx_rate = float(fx_data.values.flat[-1])
+    except Exception as e:
+        logger.debug("환율 조회 실패, 기본값 1450 사용: %s", e)
+
+    rows = []
+    for tk in tickers:
+        if tk not in prices.columns:
+            continue
+        ts = prices[tk].dropna()
+        if len(ts) < 20:
+            continue
+
+        try:
+            info = yf.Ticker(tk).info or {}
+        except Exception:
+            info = {}
+
+        _dy = info.get("yield")
+        div_yield = _dy if (_dy is not None and pd.notna(_dy)) else (info.get("dividendYield") or 0)
+        if not pd.notna(div_yield):
+            div_yield = 0.0
+
+        current = float(ts.iloc[-1])
+        current_krw = int(round(current * fx_rate))
+
+        # 변동성
+        daily_ret = ts.pct_change(fill_method=None).dropna()
+        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
+
+        # 3개월 수익률
+        _base = float(ts.iloc[0])
+        ret_3m = (current / _base - 1) * 100 if abs(_base) > 1e-10 else 0.0
+
+        # 매수 타이밍
+        timing, timing_score, _, _ = compute_timing_score(ts)
+
+        # 일 1만원 적립 시 매수 주수 (소수점)
+        daily_shares = (10000 / current_krw) if current_krw > 0 else 0
+        monthly_shares = daily_shares * 21  # 영업일 기준
+
+        rows.append({
+            "ticker": tk,
+            "기업명": etf_map[tk],
+            "카테고리": cat_map[tk],
+            "배당수익률": f"{div_yield * 100:.1f}%",
+            "변동성": f"{vol * 100:.1f}%",
+            "3개월 수익률": f"{ret_3m:+.1f}%",
+            "매수 타이밍": timing,
+            "현재가(원)": f"₩{current_krw:,}",
+            "일 매수량": f"{daily_shares:.4f}주",
+            "월 매수량": f"{monthly_shares:.3f}주",
+            "_timing_order": _TIMING_SORT_ORDER.get(timing_score, 5),
+            "_div_yield_raw": div_yield,
+            "_vol_raw": vol,
+            "_ret_3m_raw": ret_3m,
+        })
+
+    if not rows:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(rows)
+    # 종합 순위: 매수 타이밍 좋은 순 → 배당 높은 순 → 변동성 낮은 순
+    df = df.sort_values(
+        ["_timing_order", "_div_yield_raw", "_vol_raw"],
+        ascending=[True, False, True],
+    )
+    result = df.set_index("ticker").drop(
+        columns=["_timing_order", "_div_yield_raw", "_vol_raw", "_ret_3m_raw"]
+    )
+    return result
+
+
+@st.cache_data(ttl=60)
 def load_korean_dividend_etfs() -> pd.DataFrame:
     """한국 배당 ETF 데이터를 수집하여 순위를 매긴다."""
     import yfinance as yf
@@ -836,6 +941,21 @@ with _col_etf:
         st.warning("배당 ETF 데이터를 불러오지 못했습니다.")
 
 st.markdown("---")
+
+# ── ETF 모으기 (토스증권 매일 ₩10,000 적립) ──
+if _market_code == "US":
+    st.subheader("ETF 모으기 (매일 ₩10,000 적립)")
+    st.caption("토스증권 해외주식 모으기 — 배당수익률·안정성·성장성 기준 순위")
+    _accum_df = load_accumulation_etfs()
+    if not _accum_df.empty:
+        _row_h = 35
+        _hdr_h = 38
+        _accum_height = min(700, _hdr_h + len(_accum_df) * _row_h + 2)
+        st.dataframe(_accum_df.reset_index(), height=_accum_height, hide_index=True)
+    else:
+        st.warning("ETF 모으기 데이터를 불러오지 못했습니다.")
+
+    st.markdown("---")
 
 # ── 현재 보유 종목 ──
 my_holdings = get_my_holdings(market=_market_code)
