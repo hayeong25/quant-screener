@@ -508,9 +508,9 @@ def load_dividend_etfs() -> pd.DataFrame:
     if not rows:
         return pd.DataFrame()
 
-    # 매수 타이밍 좋은 순 → 종합점수 높은 순
+    # 매수 타이밍 좋은 순 → 배당수익률 높은 순
     df = pd.DataFrame(rows).sort_values(
-        ["_timing_order", "_score"], ascending=[True, False]
+        ["_timing_order", "_div_yield_raw"], ascending=[True, False]
     )
     fx_val = df["_fx"].iloc[0]
     result = df.set_index("ticker").drop(columns=["_score", "_fx", "_timing_order", "_div_yield_raw"])
@@ -619,9 +619,9 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
     if not rows:
         return pd.DataFrame()
 
-    # 매수 타이밍 좋은 순 → 종합점수 높은 순
+    # 매수 타이밍 좋은 순 → 배당수익률 높은 순
     df = pd.DataFrame(rows).sort_values(
-        ["_timing_order", "_score"], ascending=[True, False]
+        ["_timing_order", "_div_yield_raw"], ascending=[True, False]
     )
     result = df.set_index("ticker").drop(columns=["_score", "_timing_order", "_div_yield_raw"])
     return result

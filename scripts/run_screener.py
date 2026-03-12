@@ -204,35 +204,55 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
 
     logger.info("재무 데이터 수집 시작: %d개 종목", total)
 
-    # 배치 처리: yfinance Tickers 객체를 활용
+    def _fetch_single_fundamental(tk_obj, symbol: str, fields: list[str]) -> dict | None:
+        """단일 티커의 재무 데이터를 수집한다 (ThreadPoolExecutor용)."""
+        info = tk_obj.info or {}
+        row = {"ticker": symbol}
+        for f in fields:
+            row[f] = info.get(f)
+        row = _extract_financial_statements(tk_obj, row)
+        return row
+
+    # 배치 처리: yfinance Tickers 객체 + ThreadPoolExecutor 병렬 수집
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
     batch_size = 150
+    _max_workers = 3  # yfinance rate limit 방어: 동시 요청 3개로 제한
     for i in range(0, total, batch_size):
         batch = tickers[i : i + batch_size]
         batch_num = i // batch_size + 1
         total_batches = (total + batch_size - 1) // batch_size
-        logger.info("  배치 %d/%d (%d종목)...", batch_num, total_batches, len(batch))
+        logger.info("  배치 %d/%d (%d종목, 병렬 %d워커)...", batch_num, total_batches, len(batch), _max_workers)
 
         ticker_objs = yf.Tickers(" ".join(batch))
-        for symbol in batch:
-            try:
-                tk_obj = ticker_objs.tickers[symbol]
-                info = tk_obj.info or {}
-                row = {"ticker": symbol}
-                for f in fields:
-                    row[f] = info.get(f)
 
-                # --- 재무제표에서 ROIC / 3Y CAGR 데이터 추출 ---
-                row = _extract_financial_statements(tk_obj, row)
+        with ThreadPoolExecutor(max_workers=_max_workers) as executor:
+            futures = {}
+            for symbol in batch:
+                try:
+                    tk_obj = ticker_objs.tickers[symbol]
+                    futures[executor.submit(_fetch_single_fundamental, tk_obj, symbol, fields)] = symbol
+                except Exception as e:
+                    err_str = str(e)
+                    if "Rate" in err_str or "Too Many" in err_str or "rate" in err_str:
+                        rate_limited_tickers.append(symbol)
+                    else:
+                        logger.warning("  %s 건너뜀: %s", symbol, e)
 
-                records.append(row)
-            except Exception as e:
-                err_str = str(e)
-                if "Rate" in err_str or "Too Many" in err_str or "rate" in err_str:
-                    rate_limited_tickers.append(symbol)
-                else:
-                    logger.warning("  %s 건너뜀: %s", symbol, e)
+            for future in as_completed(futures):
+                symbol = futures[future]
+                try:
+                    row = future.result()
+                    if row is not None:
+                        records.append(row)
+                except Exception as e:
+                    err_str = str(e)
+                    if "Rate" in err_str or "Too Many" in err_str or "rate" in err_str:
+                        rate_limited_tickers.append(symbol)
+                    else:
+                        logger.warning("  %s 건너뜀: %s", symbol, e)
 
-        time.sleep(1.0)  # rate limit 방지 (0.2s → 1.0s)
+        time.sleep(0.3)  # rate limit 방지 (1.0s → 0.3s, 재시도 로직이 방어)
 
     # rate limit된 티커가 있으면 대기 후 재시도 (최대 3회)
     if rate_limited_tickers:

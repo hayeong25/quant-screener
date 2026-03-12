@@ -400,65 +400,97 @@ def fetch_universe() -> tuple[list[str], dict[str, str]]:
 # 3. 추세 품질 분석
 # =========================================================================
 def analyze_trend_quality(prices: pd.DataFrame) -> pd.DataFrame:
-    """가격 데이터로부터 추세 품질 지표를 계산한다."""
+    """가격 데이터로부터 추세 품질 지표를 계산한다 (벡터화 최적화)."""
     logger.info("추세 품질 분석 중...")
-    results = []
 
-    # 벡터화된 MA 사전계산 (루프 내 개별 rolling 제거 → 성능 개선)
     if prices.empty or len(prices) == 0:
         logger.info("추세 분석 완료: 0종목 (빈 가격 데이터)")
         return pd.DataFrame()
+
+    # 벡터화된 MA 사전계산
     _ma50_all = prices.rolling(50).mean().iloc[-1]
     _ma200_all = prices.rolling(200).mean().iloc[-1]
     _last_all = prices.iloc[-1]
 
-    for ticker in prices.columns:
-        ts = prices[ticker].dropna()
-        if len(ts) < 252:
-            continue
+    # 유효 종목 필터: 252일 이상 비-NaN 데이터
+    _valid_counts = prices.notna().sum()
+    _candidates = _valid_counts[_valid_counts >= 252].index.tolist()
 
-        ts_1y = ts.iloc[-252:]
-        x = np.arange(len(ts_1y))
-        y = ts_1y.values
-        mask = ~np.isnan(y)
-        if mask.sum() < 100:
-            continue
+    if not _candidates:
+        logger.info("추세 분석 완료: 0종목 (조건 충족 종목 없음)")
+        return pd.DataFrame()
 
-        x_c, y_c = x[mask], y[mask]
+    # 1Y 슬라이스 (마지막 252일) — 벡터화 회귀 준비
+    _prices_1y = prices[_candidates].iloc[-252:]
+    _n = len(_prices_1y)
+    _x = np.arange(_n, dtype=np.float64)
+
+    # 벡터화 선형 회귀: 전 종목 동시 계산
+    _vals = _prices_1y.values  # shape (252, n_tickers)
+    _nan_mask = np.isnan(_vals)
+    _valid_per_col = (~_nan_mask).sum(axis=0)
+
+    # 100개 미만 유효 데이터 종목 제외
+    _enough = _valid_per_col >= 100
+    _candidates_arr = np.array(_candidates)
+    _valid_tickers = _candidates_arr[_enough].tolist()
+    _vals = _vals[:, _enough]
+    _nan_mask = _nan_mask[:, _enough]
+
+    if not _valid_tickers:
+        logger.info("추세 분석 완료: 0종목 (유효 데이터 부족)")
+        return pd.DataFrame()
+
+    # NaN을 0으로 채운 후 마스크 기반 회귀 (종목별 polyfit — numpy 벡터화)
+    n_tickers = len(_valid_tickers)
+    r_squared_arr = np.zeros(n_tickers)
+    trend_return_arr = np.zeros(n_tickers)
+    smoothness_arr = np.full(n_tickers, 200.0)
+    pos_months_arr = np.zeros(n_tickers, dtype=int)
+
+    # 벡터화 일간 수익률 (전 종목 동시)
+    _daily_ret_all = _prices_1y[_valid_tickers].pct_change(fill_method=None)
+
+    # 벡터화 월간 수익률 (전 종목 동시)
+    _monthly_all = _prices_1y[_valid_tickers].resample("ME").last().pct_change(fill_method=None)
+    _pos_months_vec = (_monthly_all > 0).sum()
+
+    for idx, ticker in enumerate(_valid_tickers):
+        col_vals = _vals[:, idx]
+        col_mask = ~_nan_mask[:, idx]
+        x_c = _x[col_mask]
+        y_c = col_vals[col_mask]
+
+        # 선형 회귀
         slope, intercept = np.polyfit(x_c, y_c, 1)
         y_pred = slope * x_c + intercept
         ss_res = np.sum((y_c - y_pred) ** 2)
         ss_tot = np.sum((y_c - np.mean(y_c)) ** 2)
-        r_squared = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0
-        trend_return = (slope * 252 / y_c[0]) * 100 if abs(y_c[0]) > 1e-10 else 0.0
+        r_squared_arr[idx] = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0
+        trend_return_arr[idx] = (slope * 252 / y_c[0]) * 100 if abs(y_c[0]) > 1e-10 else 0.0
 
-        daily_ret = ts_1y.pct_change(fill_method=None).dropna()
-        if len(daily_ret) < 10:
-            continue
-        _mean_abs = abs(daily_ret.mean())
-        smoothness = min(daily_ret.std() / _mean_abs, 200.0) if _mean_abs > 1e-10 else 200.0
+        # smoothness
+        dr = _daily_ret_all[ticker].dropna()
+        if len(dr) >= 10:
+            _mean_abs = abs(dr.mean())
+            smoothness_arr[idx] = min(dr.std() / _mean_abs, 200.0) if _mean_abs > 1e-10 else 200.0
 
-        monthly = ts_1y.resample("ME").last().pct_change(fill_method=None).dropna()
-        pos_months = int((monthly > 0).sum())
+        pos_months_arr[idx] = int(_pos_months_vec[ticker])
 
-        ma50 = _ma50_all[ticker]
-        ma200 = _ma200_all[ticker] if len(ts) >= 200 else np.nan
-        current = _last_all[ticker]
+    # 결과 DataFrame 조립
+    _ma50_valid = _ma50_all.reindex(_valid_tickers)
+    _ma200_valid = _ma200_all.reindex(_valid_tickers)
+    _last_valid = _last_all.reindex(_valid_tickers)
 
-        results.append({
-            "ticker": ticker,
-            "r_squared": r_squared,
-            "trend_return": trend_return,
-            "smoothness": smoothness,
-            "pos_months": pos_months,
-            "above_ma200": current > ma200 if pd.notna(ma200) else False,
-            "golden_cross": ma50 > ma200 if pd.notna(ma200) else False,
-        })
-
-    if not results:
-        logger.info("추세 분석 완료: 0종목 (조건 충족 종목 없음)")
-        return pd.DataFrame()
-    df = pd.DataFrame(results).set_index("ticker")
+    df = pd.DataFrame({
+        "r_squared": r_squared_arr,
+        "trend_return": trend_return_arr,
+        "smoothness": smoothness_arr,
+        "pos_months": pos_months_arr,
+        "above_ma200": (_last_valid.values > _ma200_valid.values) & pd.notna(_ma200_valid).values,
+        "golden_cross": (_ma50_valid.values > _ma200_valid.values) & pd.notna(_ma200_valid).values,
+    }, index=_valid_tickers)
+    df.index.name = "ticker"
     logger.info("추세 분석 완료: %d종목", len(df))
     return df
 
@@ -963,29 +995,59 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
     logger.info("=== 파이프라인 시작: %s [%s] ===", timestamp, market)
 
-    # 1) 섹터 전망 분석
-    if market == "KR":
-        sector_outlook = analyze_kr_market_sentiment()
-        if not sector_outlook:
-            sector_outlook = {}
-            logger.info("한국 시장 — 섹터 가중치 기본값(1.0) 사용")
-    else:
-        sector_outlook = analyze_market_sentiment()
+    # 1~4) 독립 단계 병렬 실행: 섹터 전망 + 유니버스 → 가격/벤치마크/재무 동시
+    from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    # 2) 유니버스
     kr_sector_map = {}
+
+    # --- Phase 1: 섹터 전망 + 유니버스 (동시) ---
+    def _task_sector():
+        if market == "KR":
+            outlook = analyze_kr_market_sentiment()
+            return outlook if outlook else {}
+        return analyze_market_sentiment()
+
+    def _task_universe():
+        if market == "KR":
+            from src.data.fetcher_kr import fetch_korean_universe
+            return fetch_korean_universe()
+        t, n = fetch_universe()
+        return t, n, {}
+
+    with ThreadPoolExecutor(max_workers=2) as ex:
+        _f_sector = ex.submit(_task_sector)
+        _f_universe = ex.submit(_task_universe)
+
+    sector_outlook = _f_sector.result()
+    _uni_result = _f_universe.result()
     if market == "KR":
-        from src.data.fetcher_kr import fetch_korean_universe
-        tickers, name_map, kr_sector_map = fetch_korean_universe()
+        tickers, name_map, kr_sector_map = _uni_result
     else:
-        tickers, name_map = fetch_universe()
+        tickers, name_map, _ = _uni_result
 
     if not tickers:
         logger.error("유니버스 0종목 — 파이프라인 중단 (데이터 소스 미준비 가능)")
         return False
 
-    # 3) 가격 데이터
-    _raw = _download_prices_with_retry(tickers)
+    # --- Phase 2: 가격 + 벤치마크 + 재무 (동시) ---
+    benchmark_ticker = "^KS11" if market == "KR" else "SPY"
+
+    def _task_prices():
+        return _download_prices_with_retry(tickers)
+
+    def _task_benchmark():
+        _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False, timeout=30)
+        return _bm_raw
+
+    def _task_fundamentals():
+        return _fetch_fundamentals_with_rate_limit_wait(tickers, market)
+
+    with ThreadPoolExecutor(max_workers=3) as ex:
+        _f_prices = ex.submit(_task_prices)
+        _f_bm = ex.submit(_task_benchmark)
+        _f_fund = ex.submit(_task_fundamentals)
+
+    _raw = _f_prices.result()
     if _raw.empty:
         return False
     close = _raw["Close"]
@@ -1002,7 +1064,6 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         bad = _all_nan[_all_nan].index.tolist()
         logger.warning("가격 데이터 전체 NaN 종목 %d개 제거: %s", len(bad), bad[:10])
         close = close.drop(columns=bad)
-        # volume은 Close와 다른 컬럼 구조일 수 있으므로 교집합만 제거 (KeyError 방어)
         _vol_bad = [c for c in bad if c in volume.columns]
         volume = volume.drop(columns=_vol_bad)
         tickers = [t for t in tickers if t not in bad]
@@ -1011,7 +1072,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         logger.error("유효한 가격 데이터 0종목 — 파이프라인 중단")
         return False
 
-    # 데이터 신선도 검증: 마지막 거래일이 3일 이상 오래되면 경고
+    # 데이터 신선도 검증
     _last_date = close.index[-1]
     if _last_date.tz is not None:
         _last_date = _last_date.tz_convert(None)
@@ -1022,9 +1083,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
 
     logger.info("가격 데이터: %d일 × %d종목", *close.shape)
 
-    # 벤치마크: US → SPY, KR → ^KS11 (KOSPI)
-    benchmark_ticker = "^KS11" if market == "KR" else "SPY"
-    _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False, timeout=30)
+    _bm_raw = _f_bm.result()
     if _bm_raw.empty:
         logger.error("벤치마크(%s) 다운로드 실패", benchmark_ticker)
         return False
@@ -1033,7 +1092,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         spy = spy.iloc[:, 0]
 
     # 4) 재무 데이터
-    fundamentals = _fetch_fundamentals_with_rate_limit_wait(tickers, market)
+    fundamentals = _f_fund.result()
 
     # KR 외국인/기관 수급 데이터
     kr_flow_df = pd.DataFrame()

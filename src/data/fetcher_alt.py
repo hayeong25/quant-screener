@@ -17,7 +17,8 @@ logger = logging.getLogger(__name__)
 
 # yfinance rate limit 방어
 _BATCH_SIZE = 40
-_BATCH_DELAY = 1.5  # seconds
+_BATCH_DELAY = 0.5  # seconds (0.5s로 축소 — rate limit 재시도 로직이 방어)
+_MAX_WORKERS = 4  # ThreadPoolExecutor 병렬 워커 수 (yfinance rate limit 방어)
 
 
 def _safe_ticker_info(ticker_obj) -> dict:
@@ -336,13 +337,93 @@ def fetch_macro_signals() -> dict:
 
 # ─── 6) 통합 수집 (파이프라인용) — 1회 패스 최적화 ─────────────────────
 
+def _fetch_single_ticker_signals(tk: str, cutoff: datetime, now: datetime) -> tuple[str, dict]:
+    """단일 티커의 센티먼트 시그널을 수집한다 (ThreadPoolExecutor용)."""
+    import yfinance as yf
+
+    row = {
+        "insider_net_buy_ratio": np.nan,
+        "short_pct_float": np.nan,
+        "earnings_surprise_pct": np.nan,
+        "earnings_proximity": np.nan,
+        "institutional_pct": np.nan,
+    }
+    try:
+        t = yf.Ticker(tk)
+        info = _safe_ticker_info(t)
+
+        # ── 공매도 비율 ──
+        spf = info.get("shortPercentOfFloat")
+        if spf is not None:
+            row["short_pct_float"] = round(float(spf) * 100, 2)
+
+        # ── 기관 보유율 ──
+        inst_pct = info.get("heldPercentInstitutions")
+        if inst_pct is not None:
+            row["institutional_pct"] = round(float(inst_pct) * 100, 2)
+
+        # ── 어닝 서프라이즈 ──
+        eq_growth = info.get("earningsQuarterlyGrowth")
+        if eq_growth is not None:
+            row["earnings_surprise_pct"] = round(float(eq_growth) * 100, 2)
+
+        # ── 실적 발표 근접도 ──
+        try:
+            cal = t.calendar
+            if isinstance(cal, dict):
+                ed = cal.get("Earnings Date")
+                if ed:
+                    next_date = pd.Timestamp(ed[0]) if isinstance(ed, list) else pd.Timestamp(ed)
+                    row["earnings_proximity"] = (next_date - pd.Timestamp(now)).days
+            elif isinstance(cal, pd.DataFrame) and not cal.empty:
+                ed = cal.iloc[0, 0] if cal.shape[1] > 0 else None
+                if ed is not None:
+                    row["earnings_proximity"] = (pd.Timestamp(ed) - pd.Timestamp(now)).days
+        except Exception:
+            pass
+
+        # ── 내부자 거래 ──
+        try:
+            txns = t.insider_transactions
+            if txns is not None and isinstance(txns, pd.DataFrame) and not txns.empty:
+                date_col = None
+                for c in ["Start Date", "startDate"]:
+                    if c in txns.columns:
+                        date_col = c
+                        break
+                if date_col:
+                    txns["_date"] = pd.to_datetime(txns[date_col], errors="coerce")
+                    recent = txns[txns["_date"] >= cutoff]
+                    if not recent.empty:
+                        text_col = None
+                        for c in ["Text", "Transaction", "transaction", "text"]:
+                            if c in recent.columns:
+                                text_col = c
+                                break
+                        if text_col:
+                            txn_text = recent[text_col].str.lower().fillna("")
+                            buys = txn_text.str.contains("purchase|buy|acquisition", regex=True).sum()
+                            sells = txn_text.str.contains("sale|sell|dispos", regex=True).sum()
+                            total = buys + sells
+                            if total > 0:
+                                row["insider_net_buy_ratio"] = round(float((buys - sells) / total), 4)
+                            else:
+                                row["insider_net_buy_ratio"] = 0.0
+        except Exception:
+            pass
+
+    except Exception as e:
+        logger.debug("alt signals %s 실패: %s", tk, e)
+
+    return tk, row
+
+
 def _fetch_all_signals_single_pass(tickers: list[str]) -> pd.DataFrame:
     """모든 센티먼트 시그널을 티커당 1회 Ticker 객체로 통합 수집한다.
 
-    기존 4개 함수(insider/short/earnings/institutional)를 1회 패스로 통합하여
-    API 호출 횟수를 ~4배 절감한다.
+    ThreadPoolExecutor로 배치 내 병렬 수집 → 대폭 속도 개선.
     """
-    import yfinance as yf
+    from concurrent.futures import ThreadPoolExecutor, as_completed
 
     results = {}
     cutoff = datetime.now() - timedelta(days=90)
@@ -350,83 +431,25 @@ def _fetch_all_signals_single_pass(tickers: list[str]) -> pd.DataFrame:
 
     for i in range(0, len(tickers), _BATCH_SIZE):
         batch = tickers[i:i + _BATCH_SIZE]
-        for tk in batch:
-            row = {
-                "insider_net_buy_ratio": np.nan,
-                "short_pct_float": np.nan,
-                "earnings_surprise_pct": np.nan,
-                "earnings_proximity": np.nan,
-                "institutional_pct": np.nan,
+        with ThreadPoolExecutor(max_workers=_MAX_WORKERS) as executor:
+            futures = {
+                executor.submit(_fetch_single_ticker_signals, tk, cutoff, now): tk
+                for tk in batch
             }
-            try:
-                t = yf.Ticker(tk)
-                info = _safe_ticker_info(t)
-
-                # ── 공매도 비율 ──
-                spf = info.get("shortPercentOfFloat")
-                if spf is not None:
-                    row["short_pct_float"] = round(float(spf) * 100, 2)
-
-                # ── 기관 보유율 ──
-                inst_pct = info.get("heldPercentInstitutions")
-                if inst_pct is not None:
-                    row["institutional_pct"] = round(float(inst_pct) * 100, 2)
-
-                # ── 어닝 서프라이즈 ──
-                eq_growth = info.get("earningsQuarterlyGrowth")
-                if eq_growth is not None:
-                    row["earnings_surprise_pct"] = round(float(eq_growth) * 100, 2)
-
-                # ── 실적 발표 근접도 ──
+            for future in as_completed(futures):
                 try:
-                    cal = t.calendar
-                    if isinstance(cal, dict):
-                        ed = cal.get("Earnings Date")
-                        if ed:
-                            next_date = pd.Timestamp(ed[0]) if isinstance(ed, list) else pd.Timestamp(ed)
-                            row["earnings_proximity"] = (next_date - pd.Timestamp(now)).days
-                    elif isinstance(cal, pd.DataFrame) and not cal.empty:
-                        ed = cal.iloc[0, 0] if cal.shape[1] > 0 else None
-                        if ed is not None:
-                            row["earnings_proximity"] = (pd.Timestamp(ed) - pd.Timestamp(now)).days
-                except Exception:
-                    pass
-
-                # ── 내부자 거래 ──
-                try:
-                    txns = t.insider_transactions
-                    if txns is not None and isinstance(txns, pd.DataFrame) and not txns.empty:
-                        # 날짜 필터
-                        date_col = None
-                        for c in ["Start Date", "startDate"]:
-                            if c in txns.columns:
-                                date_col = c
-                                break
-                        if date_col:
-                            txns["_date"] = pd.to_datetime(txns[date_col], errors="coerce")
-                            recent = txns[txns["_date"] >= cutoff]
-                            if not recent.empty:
-                                text_col = None
-                                for c in ["Text", "Transaction", "transaction", "text"]:
-                                    if c in recent.columns:
-                                        text_col = c
-                                        break
-                                if text_col:
-                                    txn_text = recent[text_col].str.lower().fillna("")
-                                    buys = txn_text.str.contains("purchase|buy|acquisition", regex=True).sum()
-                                    sells = txn_text.str.contains("sale|sell|dispos", regex=True).sum()
-                                    total = buys + sells
-                                    if total > 0:
-                                        row["insider_net_buy_ratio"] = round(float((buys - sells) / total), 4)
-                                    else:
-                                        row["insider_net_buy_ratio"] = 0.0
-                except Exception:
-                    pass
-
-            except Exception as e:
-                logger.debug("alt signals %s 실패: %s", tk, e)
-
-            results[tk] = row
+                    tk, row = future.result()
+                    results[tk] = row
+                except Exception as e:
+                    tk = futures[future]
+                    logger.debug("alt signals %s 실패: %s", tk, e)
+                    results[tk] = {
+                        "insider_net_buy_ratio": np.nan,
+                        "short_pct_float": np.nan,
+                        "earnings_surprise_pct": np.nan,
+                        "earnings_proximity": np.nan,
+                        "institutional_pct": np.nan,
+                    }
 
         if i + _BATCH_SIZE < len(tickers):
             time.sleep(_BATCH_DELAY)
