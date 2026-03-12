@@ -17,6 +17,7 @@ class TestHoldingScoreBenchmarkBranch:
         vals = np.linspace(base * 0.95, base, n)
         return pd.Series(vals, index=idx)
 
+    @patch("src.scoring.holdings._refresh_benchmarks_if_stale", lambda: None)
     @patch("src.scoring.holdings.INDUSTRY_BENCH", {"Software—Application": {"pe": 30, "roe": 0.20, "margin": 0.18, "de": 50, "rev_g": 0.12, "earn_g": 0.15}})
     def test_industry_bench_used(self):
         """INDUSTRY_BENCH에 일치하는 industry가 있으면 해당 벤치마크 사용."""
@@ -36,6 +37,7 @@ class TestHoldingScoreBenchmarkBranch:
         # 펀더멘탈만으로 최소 +7 예상 (PE+2, ROE+2, DTE+1, rev+1, earn+1)
         assert score >= 5, f"Expected high score with strong fundamentals vs industry bench, got {score}"
 
+    @patch("src.scoring.holdings._refresh_benchmarks_if_stale", lambda: None)
     @patch("src.scoring.holdings.INDUSTRY_BENCH", {})
     @patch("src.scoring.holdings.SECTOR_BENCH", {"Technology": {"pe": 25, "roe": 0.15, "margin": 0.14, "de": 60, "rev_g": 0.08, "earn_g": 0.10}})
     def test_sector_bench_fallback(self):
@@ -53,6 +55,7 @@ class TestHoldingScoreBenchmarkBranch:
         # PE 유리하지만 ROE/margin 불리 — 중립 근처
         assert isinstance(score, (int, float))
 
+    @patch("src.scoring.holdings._refresh_benchmarks_if_stale", lambda: None)
     @patch("src.scoring.holdings.INDUSTRY_BENCH", {})
     @patch("src.scoring.holdings.SECTOR_BENCH", {})
     def test_market_bench_fallback(self):
