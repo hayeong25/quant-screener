@@ -49,11 +49,6 @@ holdings:
     buy_date: "2026-02-19"
     buy_usd: 118.47
 
-  - ticker: "BRC"
-    name: "브래디"
-    shares: 1.0
-    cost_krw: 125996
-
   - ticker: "GOOGL"
     name: "알파벳 A"
     shares: 0.379419
@@ -95,26 +90,6 @@ holdings:
     name: "케어트러스트 리츠"
     shares: 1.0
     cost_krw: 57642
-
-  - ticker: "CDC"
-    name: "빅토리셰어즈 모닝스타 배당주 ETF"
-    shares: 1.0
-    cost_krw: 105441
-
-  - ticker: "FDL"
-    name: "퍼스트트러스트 모닝스타 배당주 ETF"
-    shares: 1.0
-    cost_krw: 73430
-
-  - ticker: "HDV"
-    name: "아이셰어즈 지속 가능 고배당 ETF"
-    shares: 1.0
-    cost_krw: 199647
-
-  - ticker: "NOBL"
-    name: "프로셰어즈 배당귀족 ETF"
-    shares: 2.0
-    cost_krw: 325946
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
