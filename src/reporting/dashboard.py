@@ -496,7 +496,6 @@ def load_dividend_etfs() -> pd.DataFrame:
             "현재가(원)": f"₩{current_krw:,}",
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
-            "3개월 평균(원)": f"₩{avg_3m_val:,}" if avg_3m_val else "-",
             "_score": score,
             "_fx": fx_rate,
             "_timing_order": _TIMING_SORT_ORDER.get(timing_score, 5),
@@ -606,7 +605,6 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
             "현재가(원)": f"₩{current_krw:,}",
             "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
-            "3개월 평균(원)": f"₩{avg_3m_val:,}" if avg_3m_val else "-",
             "_score": score,
             "_timing_order": _TIMING_SORT_ORDER.get(timing_score, 5),
             "_div_yield_raw": div_yield,
@@ -795,7 +793,6 @@ for ticker in top30_tickers:
         "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
         "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
         "1개월 평균(원)": f"₩{avg_1m:,}" if avg_1m else "-",
-        "3개월 평균(원)": f"₩{avg_3m:,}" if avg_3m else "-",
     }
     rows.append(row_dict)
   except Exception as _row_err:
