@@ -916,7 +916,7 @@ if my_holdings:
     try:
         _scr_files = sorted(_output_dir.glob(f"screening_{_market_code}_*.csv"), reverse=True)
         if _scr_files:
-            _scr_df = pd.read_csv(_scr_files[0], encoding="utf-8")
+            _scr_df = pd.read_csv(_scr_files[0], encoding="utf-8-sig")
             _tcol = "ticker" if "ticker" in _scr_df.columns else _scr_df.columns[0]
             _dash_screening_tickers = set(_scr_df[_tcol].astype(str).tolist())
     except Exception as e:
@@ -924,7 +924,7 @@ if my_holdings:
     try:
         _fac_files = sorted(_output_dir.glob(f"factors_{_market_code}_*.csv"), reverse=True)
         if _fac_files:
-            _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8")
+            _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8-sig")
             _tcol = "ticker" if "ticker" in _fac_df.columns else _fac_df.columns[0]
             for _, _row in _fac_df.iterrows():
                 _dash_factors_map[str(_row[_tcol])] = _row.to_dict()
@@ -933,7 +933,7 @@ if my_holdings:
     try:
         _trend_files = sorted(_output_dir.glob(f"trend_analysis_{_market_code}_*.csv"), reverse=True)
         if _trend_files:
-            _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8")
+            _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8-sig")
             _tcol = "ticker" if "ticker" in _trend_df.columns else _trend_df.columns[0]
             for _, _row in _trend_df.iterrows():
                 _dash_trend_map[str(_row[_tcol])] = _row.to_dict()
