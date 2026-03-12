@@ -276,3 +276,136 @@ class TestHourlyLoopLogMessages:
                 assert "calendar_code" not in context, (
                     f"line {i+1}: 로그에 calendar_code 사용됨 — market 사용 필요\n{context}"
                 )
+
+
+class TestMacroSignalsNormalOperation:
+    """매크로 시그널 정상 동작 경로 테스트 (mock yfinance)."""
+
+    def _make_mock_data(self, ticker, values):
+        """테스트용 yfinance 반환 DataFrame 생성."""
+        return pd.DataFrame(
+            {"Close": values},
+            index=pd.bdate_range("2025-01-01", periods=len(values)),
+        )
+
+    def test_positive_yield_curve_and_low_vix(self):
+        """양호한 매크로 환경: positive yield curve + low VIX → 긍정적 점수."""
+        from unittest.mock import patch
+        from src.data.fetcher_alt import fetch_macro_signals
+
+        tnx_data = self._make_mock_data("^TNX", [4.0, 4.1, 4.2])
+        irx_data = self._make_mock_data("^IRX", [3.0, 3.1, 3.2])
+        # 낮은 VIX (< 15) + 20일 데이터
+        vix_values = [14.0] * 25
+        vix_data = self._make_mock_data("^VIX", vix_values)
+
+        def mock_dl(ticker, **kw):
+            if ticker == "^TNX":
+                return tnx_data
+            elif ticker == "^IRX":
+                return irx_data
+            elif ticker == "^VIX":
+                return vix_data
+            return pd.DataFrame()
+
+        with patch("yfinance.download", side_effect=mock_dl):
+            result = fetch_macro_signals()
+
+        assert result["yield_curve_signal"] == "positive"
+        assert result["yield_curve_spread"] == 1.0  # 4.2 - 3.2
+        assert result["vix_level"] == 14.0
+        assert result["market_breadth_score"] > 0  # 양호
+
+    def test_inverted_yield_curve_and_high_vix(self):
+        """악화된 매크로 환경: inverted curve + high VIX → 부정적 점수."""
+        from unittest.mock import patch
+        from src.data.fetcher_alt import fetch_macro_signals
+
+        tnx_data = self._make_mock_data("^TNX", [3.0, 3.0, 3.0])
+        irx_data = self._make_mock_data("^IRX", [4.0, 4.0, 4.0])
+        # 높은 VIX (> 30) + rising trend
+        vix_values = [25.0] * 19 + [35.0]  # MA20 ~25.5, current 35 > MA20*1.1
+        vix_data = self._make_mock_data("^VIX", vix_values)
+
+        def mock_dl(ticker, **kw):
+            if ticker == "^TNX":
+                return tnx_data
+            elif ticker == "^IRX":
+                return irx_data
+            elif ticker == "^VIX":
+                return vix_data
+            return pd.DataFrame()
+
+        with patch("yfinance.download", side_effect=mock_dl):
+            result = fetch_macro_signals()
+
+        assert result["yield_curve_signal"] == "inverted"
+        assert result["yield_curve_spread"] == -1.0  # 3.0 - 4.0
+        assert result["vix_level"] == 35.0
+        assert result["vix_trend"] == "rising"
+        assert result["market_breadth_score"] == -1.0  # 최저
+
+    def test_flat_yield_curve(self):
+        """flat yield curve (0 ~ 0.5 spread)."""
+        from unittest.mock import patch
+        from src.data.fetcher_alt import fetch_macro_signals
+
+        tnx_data = self._make_mock_data("^TNX", [4.0, 4.0, 4.1])
+        irx_data = self._make_mock_data("^IRX", [3.9, 3.9, 3.95])
+
+        def mock_dl(ticker, **kw):
+            if ticker == "^TNX":
+                return tnx_data
+            elif ticker == "^IRX":
+                return irx_data
+            return pd.DataFrame()
+
+        with patch("yfinance.download", side_effect=mock_dl):
+            result = fetch_macro_signals()
+
+        # spread = 4.1 - 3.95 = 0.15 → flat (-0.2 < 0.15 <= 0.5)
+        assert result["yield_curve_signal"] == "flat"
+        assert -0.2 < result["yield_curve_spread"] <= 0.5
+
+    def test_vix_falling_trend(self):
+        """VIX falling trend (current < MA20 * 0.9)."""
+        from unittest.mock import patch
+        from src.data.fetcher_alt import fetch_macro_signals
+
+        vix_values = [25.0] * 19 + [18.0]  # MA20 ~24.65, current 18 < 24.65*0.9=22.2
+        vix_data = self._make_mock_data("^VIX", vix_values)
+
+        def mock_dl(ticker, **kw):
+            if ticker == "^VIX":
+                return vix_data
+            return pd.DataFrame()
+
+        with patch("yfinance.download", side_effect=mock_dl):
+            result = fetch_macro_signals()
+
+        assert result["vix_trend"] == "falling"
+
+    def test_market_breadth_score_clamped(self):
+        """market_breadth_score는 -1.0 ~ +1.0 범위."""
+        from unittest.mock import patch
+        from src.data.fetcher_alt import fetch_macro_signals
+
+        # 극단적으로 좋은 환경
+        tnx_data = self._make_mock_data("^TNX", [5.0, 5.0, 5.0])
+        irx_data = self._make_mock_data("^IRX", [1.0, 1.0, 1.0])
+        vix_values = [10.0] * 25  # 매우 낮은 VIX
+        vix_data = self._make_mock_data("^VIX", vix_values)
+
+        def mock_dl(ticker, **kw):
+            if ticker == "^TNX":
+                return tnx_data
+            elif ticker == "^IRX":
+                return irx_data
+            elif ticker == "^VIX":
+                return vix_data
+            return pd.DataFrame()
+
+        with patch("yfinance.download", side_effect=mock_dl):
+            result = fetch_macro_signals()
+
+        assert -1.0 <= result["market_breadth_score"] <= 1.0

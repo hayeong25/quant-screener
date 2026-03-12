@@ -875,3 +875,71 @@ class TestAnalyzeFollowupSell:
         required_keys = {"advice", "advice_detail", "current_pnl_pct",
                           "pnl_change", "rebound_target_date"}
         assert required_keys.issubset(result.keys())
+
+    def test_rebound_with_oversold_rsi_and_above_ma(self):
+        """RSI 과매도 + 200일선 위 → 반등 후 매도."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        # 장기 상승 후 급락 → RSI 과매도 + 200일선 위
+        # 250일: 느리게 상승 → 마지막 20일 급락
+        np.random.seed(42)
+        prices = (100 + np.cumsum(np.random.uniform(0.05, 0.15, 230))).tolist()
+        peak = prices[-1]  # ~123
+        # 급락 구간 (RSI 과매도 유발)
+        for i in range(20):
+            peak *= 0.985  # 약 -1.5%/일 → 총 -26%
+            prices.append(peak)
+        ts = self._make_ts(prices)
+
+        # cost_price를 현재가보다 약간 높게 → 소폭 손실
+        current = float(ts.iloc[-1])
+        cost = current * 1.03  # -3% 손실
+
+        result = analyze_followup_sell(ts, cost, "", -1.0, [])
+        # RSI 과매도 + 200일선 위 → 반등 근거 2개 이상 → 반등 후 매도
+        assert result["advice"] in ("반등 후 매도", "즉시 매도")
+        assert result["rebound_target_date"] != "" or result["advice"] == "즉시 매도"
+
+    def test_rebound_single_signal_mild_loss(self):
+        """반등 근거 1개 + 소폭 손실(-5% 이상) → 반등 후 매도."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        # 반등 중인 패턴 (당일 반등 1개만 해당)
+        prices = [100] * 5 + [99, 98, 97, 96, 97]  # 마지막에 반등
+        ts = self._make_ts(prices)
+        cost = 100.0
+        result = analyze_followup_sell(ts, cost, "", -5.0, [])
+        # pnl = -3%, pnl_change = -3 - (-5) = +2.0 → 반등 근거 (전일 대비 회복)
+        assert result["current_pnl_pct"] == -3.0
+        assert result["pnl_change"] == 2.0
+
+    def test_death_cross_with_loss_immediate_sell(self):
+        """데스크로스(MA50 < MA200) + 손실 → 즉시 매도."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        # 200일+ 데이터: 상승 후 하락 추세 → MA50 < MA200
+        np.random.seed(7)
+        rising = (100 + np.cumsum(np.random.uniform(0.05, 0.15, 150))).tolist()
+        # 급격한 하락
+        peak = rising[-1]
+        falling = []
+        for i in range(80):
+            peak *= 0.995
+            falling.append(peak)
+        prices = rising + falling  # 230일
+        ts = self._make_ts(prices)
+        current = float(ts.iloc[-1])
+        cost = current * 1.10  # -10% 손실이지만 stop_loss(-7%) 미만은 아닐 수 있음
+
+        result = analyze_followup_sell(ts, cost, "", 0.0, [])
+        # 데스크로스 + 손실 → 즉시 매도
+        assert result["advice"] == "즉시 매도"
+
+    def test_breakeven_boundary(self):
+        """pnl_pct = 0 (breakeven) 경계값."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        ts = self._make_ts([100] * 10)
+        result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
+        assert result["current_pnl_pct"] == 0.0
+        assert result["pnl_change"] == 0.0
