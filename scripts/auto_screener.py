@@ -636,7 +636,7 @@ def comprehensive_scoring(
         else:
             logger.info("ML 예측 모델 학습 건너뜀 (데이터 부족)")
     except Exception as e:
-        logger.warning("ML 예측 모듈 오류 (무시): %s", e)
+        logger.warning("ML 예측 모듈 오류 (무시): %s", e, exc_info=True)
 
     # 공통 인덱스
     common = scored.index.intersection(trend.index)
