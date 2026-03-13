@@ -139,11 +139,12 @@ def detect_regime(
     x = np.arange(len(recent))
     y = recent.values.astype(float)
     y = y.flatten() if y.ndim > 1 else y
-    if len(y) < 5 or abs(y.mean()) < 1e-10:
+    _y_mean = y.mean()
+    if len(y) < 5 or not np.isfinite(_y_mean) or abs(_y_mean) < 1e-10:
         daily_return_trend = 0.0
     else:
         slope = float(np.polyfit(x, y, 1)[0])
-        daily_return_trend = float(slope / y.mean() * 100)  # 일평균 % 변화
+        daily_return_trend = float(slope / _y_mean * 100)  # 일평균 % 변화
 
     if daily_return_trend > 0.05:
         signals["추세"] = f"상승 ({daily_return_trend:.3f}%/일)"

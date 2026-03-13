@@ -799,6 +799,8 @@ def send_screening_alert(market: str = "US") -> bool:
     action_date = _get_action_date(market)
     # 데이터 수집률 경고 (50% 미만 시 알림에 표시)
     _coverage_pct = meta.get("universe_coverage_pct", 100.0)
+    if not pd.notna(_coverage_pct):
+        _coverage_pct = 100.0
     _coverage_warn = f" ⚠️ 데이터 수집률 {_coverage_pct:.0f}%" if _coverage_pct < 50 else ""
     # 레짐/매크로 컨텍스트
     _regime_info = meta.get("regime", {})
@@ -810,12 +812,12 @@ def send_screening_alert(market: str = "US") -> bool:
     _regime_line = ""
     if _regime_label:
         _parts = [f"{_regime_emoji}{_regime_label}"]
-        if _vix_val:
+        if _vix_val and pd.notna(_vix_val):
             _parts.append(f"VIX {_vix_val:.1f}")
-        if _fg_val:
+        if _fg_val and pd.notna(_fg_val):
             _parts.append(f"F&amp;G {_fg_val:.0f}")
         _breadth_val = meta.get("market_breadth_pct", 0)
-        if _breadth_val:
+        if _breadth_val and pd.notna(_breadth_val):
             _parts.append(f"광폭 {_breadth_val:.0f}%")
         _regime_line = f"🌐 {' | '.join(_parts)}"
 

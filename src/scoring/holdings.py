@@ -152,6 +152,11 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
     _refresh_benchmarks_if_stale()
     score = 0
 
+    if ts is None or (hasattr(ts, '__len__') and len(ts) == 0):
+        return score
+    if fund_info is None:
+        fund_info = {}
+
     # ── 1) 섹터 상대 펀더멘탈 ──
     industry = fund_info.get("industry", "")
     sector = fund_info.get("sector", "")

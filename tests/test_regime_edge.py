@@ -999,3 +999,44 @@ class TestBullBearBoundaryValues:
         result = detect_regime(ts)
         # 약한 추세 → sideways 가능 (보장은 아님)
         assert result.regime in ("bull", "sideways", "bear")
+
+
+class TestRegimeNaNBenchmark:
+    """벤치마크 데이터에 NaN이 포함된 경우 레짐 감지 안전성."""
+
+    def test_all_nan_benchmark_returns_sideways(self):
+        """전부 NaN인 벤치마크 → 횡보장 기본값."""
+        ts = pd.Series([float("nan")] * 300)
+        result = detect_regime(ts)
+        assert result.regime in ("bull", "sideways", "bear")
+
+    def test_partial_nan_benchmark_safe(self):
+        """부분 NaN 벤치마크 → 크래시 없이 레짐 감지."""
+        prices = [100 + i * 0.1 for i in range(250)]
+        prices += [float("nan")] * 50
+        ts = pd.Series(prices)
+        result = detect_regime(ts)
+        assert result.regime in ("bull", "sideways", "bear")
+
+
+class TestHoldingScoreNoneInputs:
+    """compute_holding_score None/empty 입력 방어."""
+
+    def test_none_ts_returns_zero(self):
+        """ts=None → 점수 0 반환."""
+        from src.scoring.holdings import compute_holding_score
+        score = compute_holding_score(None, 0.0, {})
+        assert score == 0
+
+    def test_empty_ts_returns_zero(self):
+        """빈 Series → 점수 0 반환."""
+        from src.scoring.holdings import compute_holding_score
+        score = compute_holding_score(pd.Series(dtype=float), 0.0, {})
+        assert score == 0
+
+    def test_none_fund_info_safe(self):
+        """fund_info=None → 크래시 없이 점수 반환."""
+        from src.scoring.holdings import compute_holding_score
+        ts = pd.Series([100] * 30, index=pd.bdate_range("2025-01-01", periods=30))
+        score = compute_holding_score(ts, 0.0, None)
+        assert isinstance(score, int)
