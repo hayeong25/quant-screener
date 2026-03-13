@@ -295,8 +295,13 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     np_train = {h: _precompute_numpy(df) for h, df in windowed_train.items()}
 
     # 최적화 실행
-    result = minimize(_evaluate_weights, x0, args=(np_train,), method="Nelder-Mead",
-                      options={"maxiter": 500, "xatol": 1e-4, "fatol": 1e-4})
+    try:
+        result = minimize(_evaluate_weights, x0, args=(np_train,), method="Nelder-Mead",
+                          options={"maxiter": 500, "xatol": 1e-4, "fatol": 1e-4})
+    except Exception as e:
+        logger.error("scipy.minimize 예외 (%s): %s — baseline 유지", market, e)
+        _save_log(weights_path, baseline, baseline_cat, 0.0, len(window_data), accepted=False)
+        return
 
     if not result.success:
         logger.warning("최적화 미수렴 (%s): %s — baseline 유지", market, result.message)

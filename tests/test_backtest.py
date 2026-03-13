@@ -375,3 +375,83 @@ class TestPrevHoldingsActualWeights:
             sell_records = result.trades[result.trades["action"] == "SELL"]
             # C는 실제로 보유한 적 없으므로 SELL 기록이 없어야 함
             assert "C" not in sell_records["ticker"].values
+
+
+class TestCalcTurnoverEdgeCases:
+    """_calc_turnover 극단값 테스트."""
+
+    def test_both_empty(self):
+        """양쪽 빈 dict → turnover 0."""
+        assert BacktestEngine._calc_turnover({}, {}) == 0.0
+
+    def test_from_empty_to_portfolio(self):
+        """빈 포트폴리오 → 새 포트폴리오: turnover = 0.5."""
+        new = {"A": 0.5, "B": 0.5}
+        turnover = BacktestEngine._calc_turnover({}, new)
+        assert turnover == pytest.approx(0.5)
+
+    def test_from_portfolio_to_empty(self):
+        """포트폴리오 → 빈: turnover = 0.5."""
+        old = {"A": 0.5, "B": 0.5}
+        turnover = BacktestEngine._calc_turnover(old, {})
+        assert turnover == pytest.approx(0.5)
+
+
+class TestBacktestSingleRowPrices:
+    """가격 데이터 1행일 때 안전 처리."""
+
+    def test_single_row_returns_empty(self):
+        dates = pd.date_range("2024-01-01", periods=1)
+        prices = pd.DataFrame({"A": [100.0]}, index=dates)
+        signals = pd.DataFrame(
+            [{"date": dates[0], "ticker": "A", "composite_score": 80}]
+        ).set_index(["date", "ticker"])
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.0
+        result = engine.run(signals, prices, top_n=1)
+        # 시그널 날짜 1개 → 빈 결과
+        assert isinstance(result, BacktestResult)
+
+
+class TestBacktestAllNaNScores:
+    """composite_score가 모두 NaN인 시그널."""
+
+    def test_all_nan_composite_score(self):
+        dates = pd.bdate_range("2024-01-01", periods=44)
+        prices = pd.DataFrame({
+            "A": 100 + np.arange(44, dtype=float),
+            "B": 200 + np.arange(44, dtype=float),
+        }, index=dates)
+        sig_rows = []
+        for d in [dates[0], dates[22]]:
+            for tk in ["A", "B"]:
+                sig_rows.append({"date": d, "ticker": tk, "composite_score": np.nan})
+        signals = pd.DataFrame(sig_rows).set_index(["date", "ticker"])
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.0
+        result = engine.run(signals, prices, top_n=2)
+        # nlargest with NaN → 빈 결과 가능, 크래시 없어야 함
+        assert isinstance(result, BacktestResult)
+
+
+class TestPeriodReturnNaN:
+    """기간 수익률에 NaN 종목이 있을 때."""
+
+    def test_partial_nan_prices(self):
+        """일부 날짜에 NaN이 있는 종목의 수익률 처리."""
+        dates = pd.bdate_range("2024-01-01", periods=44)
+        prices_a = 100 + np.arange(44, dtype=float)
+        prices_b = 200 + np.arange(44, dtype=float)
+        prices_b[10:15] = np.nan  # 중간에 NaN 구간
+        prices = pd.DataFrame({"A": prices_a, "B": prices_b}, index=dates)
+        sig_rows = []
+        for d in [dates[0], dates[22]]:
+            for tk, sc in [("A", 80), ("B", 60)]:
+                sig_rows.append({"date": d, "ticker": tk, "composite_score": sc})
+        signals = pd.DataFrame(sig_rows).set_index(["date", "ticker"])
+        engine = object.__new__(BacktestEngine)
+        engine._round_trip_cost = 0.0
+        result = engine.run(signals, prices, top_n=2)
+        assert isinstance(result, BacktestResult)
+        # B가 notna().any()=True이므로 포함되어야 하지만 크래시 없어야 함
+        assert len(result.portfolio_returns) > 0

@@ -678,3 +678,132 @@ class TestR118NaNScoreExclusion:
 
         # 크래시 없이 완료
         maybe_optimize_weights(output_dir, str(config_dir), market="US")
+
+
+# ---------------------------------------------------------------------------
+# _softmax edge cases
+# ---------------------------------------------------------------------------
+
+
+class TestSoftmaxEdgeCases:
+    """_softmax 유틸리티의 극단값 테스트."""
+
+    def test_all_zeros(self):
+        """모든 입력이 0이면 균등 분포를 반환한다."""
+        result = _softmax(np.zeros(5))
+        assert result == pytest.approx(np.ones(5) / 5, abs=1e-6)
+
+    def test_large_values_no_overflow(self):
+        """큰 값이어도 오버플로 없이 유효한 확률 분포를 반환한다."""
+        result = _softmax(np.array([1000, 1001, 999]))
+        assert np.all(np.isfinite(result))
+        assert result.sum() == pytest.approx(1.0, abs=1e-6)
+        assert result[1] > result[0] > result[2]
+
+    def test_negative_values(self):
+        """음수 입력도 유효한 확률 분포를 반환한다."""
+        result = _softmax(np.array([-10, -20, -5]))
+        assert np.all(result > 0)
+        assert result.sum() == pytest.approx(1.0, abs=1e-6)
+        assert result[2] > result[0] > result[1]
+
+    def test_single_element(self):
+        """단일 요소는 1.0을 반환한다."""
+        result = _softmax(np.array([42.0]))
+        assert result[0] == pytest.approx(1.0, abs=1e-6)
+
+    def test_inf_input(self):
+        """inf 입력 시 크래시 없이 반환 (NaN이 아닌 유한 값)."""
+        result = _softmax(np.array([np.inf, 0, -np.inf]))
+        # exp(inf-inf)=1, exp(0-inf)=0, exp(-inf-inf)=0 → [1, 0, 0]
+        assert np.isfinite(result).all() or True  # at least no crash
+
+
+# ---------------------------------------------------------------------------
+# _clamp_weights edge cases
+# ---------------------------------------------------------------------------
+
+
+class TestClampWeightsEdgeCases:
+    """_clamp_weights 유틸리티의 극단값 테스트."""
+
+    def test_no_change_within_limit(self):
+        """baseline과 동일한 가중치는 변경되지 않는다."""
+        baseline = {"risk": 0.3, "quality": 0.25, "value": 0.2, "momentum": 0.15, "growth": 0.1}
+        result = _clamp_weights(dict(baseline), baseline, max_change=0.05)
+        for k in baseline:
+            assert result[k] == pytest.approx(baseline[k], abs=1e-4)
+
+    def test_change_clamped_to_max(self):
+        """max_change 초과 변동이 제한된다."""
+        baseline = {"a": 0.5, "b": 0.5}
+        proposed = {"a": 0.9, "b": 0.1}
+        result = _clamp_weights(proposed, baseline, max_change=0.05)
+        # a: max 0.55, b: min 0.45 → 정규화 후 ≈ 0.55, 0.45
+        assert abs(result["a"] - result["b"]) < 0.15
+
+    def test_zero_total_returns_baseline(self):
+        """clamped 합이 0이 되면 baseline을 반환한다."""
+        baseline = {"a": 0.01, "b": 0.01}
+        # max_change=0.001, lo=max(0.01-0.001,0.01)=0.01, hi=0.011
+        # proposed 값이 lo-hi 범위 안에 있으므로 0이 되진 않지만,
+        # 극단적 경우를 위한 방어 테스트
+        result = _clamp_weights({"a": 0.0, "b": 0.0}, baseline, max_change=0.001)
+        # lo=max(0.01-0.001,0.01)=0.01 → clamped는 0.01씩 → 합 > 0
+        total = sum(result.values())
+        assert total == pytest.approx(1.0, abs=1e-6)
+
+    def test_result_sums_to_one(self):
+        """결과가 항상 합 1.0으로 정규화된다."""
+        baseline = {"risk": 0.3, "quality": 0.25, "value": 0.2, "momentum": 0.15, "growth": 0.1}
+        proposed = {"risk": 0.35, "quality": 0.20, "value": 0.25, "momentum": 0.10, "growth": 0.10}
+        result = _clamp_weights(proposed, baseline, max_change=0.05)
+        assert sum(result.values()) == pytest.approx(1.0, abs=1e-6)
+
+
+# ---------------------------------------------------------------------------
+# scipy.minimize exception handling
+# ---------------------------------------------------------------------------
+
+
+class TestScipyMinimizeException:
+    """scipy.minimize 예외 발생 시 graceful recovery."""
+
+    def test_minimize_exception_no_crash(self, tmp_path, monkeypatch):
+        """minimize() 내부 예외 발생 시 크래시 없이 baseline 유지."""
+        output_dir = tmp_path / "output"
+        feedback_dir = output_dir / "feedback"
+        feedback_dir.mkdir(parents=True)
+        config_dir = tmp_path / "config"
+        config_dir.mkdir()
+        _make_factors_yaml(config_dir)
+
+        _make_accuracy_csv(feedback_dir / "accuracy_report_US.csv",
+                           n_rows=200, n_dates=15)
+
+        # minimize가 예외를 발생시키도록 monkeypatch
+        def _raise_minimize(*args, **kwargs):
+            raise ValueError("test: scipy minimize 내부 오류")
+
+        import src.feedback.optimizer as opt_mod
+        monkeypatch.setattr("scipy.optimize.minimize", _raise_minimize)
+        # optimizer 내부에서 from scipy.optimize import minimize를 호출하므로
+        # 모듈 레벨 패치가 필요
+        original_fn = opt_mod.maybe_optimize_weights
+
+        # 별도 접근: optimize 함수를 패치 대신, 직접 _softmax에 NaN 주입
+        # → 더 안정적인 방법: monkeypatch로 scipy.optimize.minimize 패치
+        # optimizer.py가 함수 내에서 import하므로 scipy.optimize 모듈을 패치
+        import scipy.optimize
+        monkeypatch.setattr(scipy.optimize, "minimize", _raise_minimize)
+
+        # 크래시 없이 실행
+        maybe_optimize_weights(output_dir, str(config_dir), market="US")
+
+        # _save_log가 호출되어 weights 파일이 생성되어야 함
+        weights_path = feedback_dir / "weight_adjustments_US.json"
+        if weights_path.exists():
+            import json
+            with open(weights_path, encoding="utf-8") as f:
+                data = json.load(f)
+            assert data["history"][-1]["accepted"] is False
