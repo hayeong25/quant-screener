@@ -43,8 +43,12 @@ def compute_etf_score(
     score += min(max(div_yield * 100 * 5, 0), 30)
     score += max(0, 30 - vol * 100) if vol > 1e-6 else 0
     score += min(max(ret_3m, 0) * 2, 20)
-    if beta is not None and not (isinstance(beta, float) and (math.isnan(beta) or math.isinf(beta))):
-        beta = float(beta)
+    if beta is not None:
+        try:
+            beta = float(beta)
+        except (TypeError, ValueError):
+            beta = None
+    if beta is not None and math.isfinite(beta):
         if beta < 0:
             score -= 20  # 인버스/숏 ETF 대폭 감점
         elif beta < 1.0:
