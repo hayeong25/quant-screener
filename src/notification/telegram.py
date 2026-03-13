@@ -60,13 +60,15 @@ def _get_action_date(market: str = "US") -> str:
     # 오늘이 거래일이고 장중이면 → 오늘
     try:
         _is_session = cal.is_session(pd.Timestamp(today))
-    except Exception:
+    except Exception as e_cal:
+        logger.debug("거래 세션 확인 실패: %s", e_cal)
         _is_session = False
 
     if _is_session:
         try:
             _is_open = cal.is_open_on_minute(pd.Timestamp(now_utc))
-        except Exception:
+        except Exception as e_open:
+            logger.debug("장중 확인 실패: %s", e_open)
             _is_open = False
 
         if _is_open:
@@ -78,7 +80,8 @@ def _get_action_date(market: str = "US") -> str:
         _tomorrow = today + timedelta(days=1)
         _next = cal.date_to_session(pd.Timestamp(_tomorrow), direction="next")
         d = _next.date()
-    except Exception:
+    except Exception as e_next:
+        logger.debug("다음 거래일 탐색 실패: %s", e_next)
         d = today + timedelta(days=1)
         while d.weekday() >= 5:
             d += timedelta(days=1)
@@ -137,8 +140,8 @@ def _send_message(text: str, parse_mode: str = "HTML", _retries: int = 3) -> boo
                         body = json.loads(e.read())
                         ra = body.get("parameters", {}).get("retry_after", 0)
                         wait = max(wait, int(ra))
-                    except Exception:
-                        pass
+                    except Exception as e_body:
+                        logger.debug("Retry-After 바디 파싱 실패: %s", e_body)
                     ra_header = e.headers.get("Retry-After") if e.headers else None
                     if ra_header:
                         try:
@@ -434,8 +437,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         if _fac_files:
             _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8-sig")
             _tcol = "ticker" if "ticker" in _fac_df.columns else _fac_df.columns[0]
-            for _, _row in _fac_df.iterrows():
-                _factors_map[str(_row[_tcol])] = _row.to_dict()
+            _fac_df[_tcol] = _fac_df[_tcol].astype(str)
+            _factors_map = _fac_df.set_index(_tcol).to_dict("index")
     except Exception as e:
         logger.debug("체크리스트 factors 로드 실패: %s", e)
     try:
@@ -443,8 +446,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         if _trend_files:
             _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8-sig")
             _tcol = "ticker" if "ticker" in _trend_df.columns else _trend_df.columns[0]
-            for _, _row in _trend_df.iterrows():
-                _trend_map[str(_row[_tcol])] = _row.to_dict()
+            _trend_df[_tcol] = _trend_df[_tcol].astype(str)
+            _trend_map = _trend_df.set_index(_tcol).to_dict("index")
     except Exception as e:
         logger.debug("체크리스트 trend 로드 실패: %s", e)
 

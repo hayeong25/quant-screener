@@ -232,7 +232,8 @@ def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
                     if price > 0:
                         result[tk] = price
                         break
-            except Exception:
+            except Exception as e_nv:
+                logger.debug("네이버 시세 %s 실패: %s", tk, e_nv)
                 continue
 
     if result:
@@ -562,7 +563,8 @@ def load_accumulation_etfs() -> pd.DataFrame:
 
         try:
             info = yf.Ticker(tk).info or {}
-        except Exception:
+        except Exception as e_info:
+            logger.debug("yfinance info %s 실패: %s", tk, e_info)
             info = {}
 
         _dy = info.get("yield")
@@ -1087,8 +1089,8 @@ if my_holdings:
         if _fac_files:
             _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8-sig")
             _tcol = "ticker" if "ticker" in _fac_df.columns else _fac_df.columns[0]
-            for _, _row in _fac_df.iterrows():
-                _dash_factors_map[str(_row[_tcol])] = _row.to_dict()
+            _fac_df[_tcol] = _fac_df[_tcol].astype(str)
+            _dash_factors_map = _fac_df.set_index(_tcol).to_dict("index")
     except Exception as e:
         logger.debug("체크리스트 factors 로드 실패: %s", e)
     try:
@@ -1096,8 +1098,8 @@ if my_holdings:
         if _trend_files:
             _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8-sig")
             _tcol = "ticker" if "ticker" in _trend_df.columns else _trend_df.columns[0]
-            for _, _row in _trend_df.iterrows():
-                _dash_trend_map[str(_row[_tcol])] = _row.to_dict()
+            _trend_df[_tcol] = _trend_df[_tcol].astype(str)
+            _dash_trend_map = _trend_df.set_index(_tcol).to_dict("index")
     except Exception as e:
         logger.debug("체크리스트 trend 로드 실패: %s", e)
 

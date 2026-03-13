@@ -26,7 +26,8 @@ def _safe_ticker_info(ticker_obj) -> dict:
     try:
         info = ticker_obj.info
         return info if isinstance(info, dict) else {}
-    except Exception:
+    except Exception as e_info:
+        logger.debug("ticker info 조회 실패: %s", e_info)
         return {}
 
 
@@ -176,8 +177,8 @@ def fetch_earnings_signals(tickers: list[str]) -> pd.DataFrame:
                         if ed is not None:
                             delta = (pd.Timestamp(ed) - pd.Timestamp(now)).days
                             row["earnings_proximity"] = delta
-                except Exception:
-                    pass
+                except Exception as e_inner:
+                    logger.debug("earnings proximity %s 파싱 실패: %s", tk, e_inner)
 
             except Exception as e:
                 logger.debug("earnings %s 실패: %s", tk, e)
@@ -418,8 +419,8 @@ def _fetch_single_ticker_signals(tk: str, cutoff: datetime, now: datetime) -> tu
                 ed = cal.iloc[0, 0] if cal.shape[1] > 0 else None
                 if ed is not None:
                     row["earnings_proximity"] = (pd.Timestamp(ed) - pd.Timestamp(now)).days
-        except Exception:
-            pass
+        except Exception as e_prox:
+            logger.debug("earnings proximity %s 파싱 실패: %s", tk, e_prox)
 
         # ── 내부자 거래 ──
         try:
@@ -448,8 +449,8 @@ def _fetch_single_ticker_signals(tk: str, cutoff: datetime, now: datetime) -> tu
                                 row["insider_net_buy_ratio"] = round(float((buys - sells) / total), 4)
                             else:
                                 row["insider_net_buy_ratio"] = 0.0
-        except Exception:
-            pass
+        except Exception as e_ins:
+            logger.debug("insider transactions %s 파싱 실패: %s", tk, e_ins)
 
     except Exception as e:
         logger.debug("alt signals %s 실패: %s", tk, e)

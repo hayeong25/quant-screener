@@ -153,7 +153,8 @@ def _fetch_naver_investor_flow(code: str, days: int = 20) -> dict | None:
             resp = requests.get(url, headers=headers, timeout=15)
             if resp.status_code != 200:
                 break
-        except Exception:
+        except Exception as e_net:
+            logger.debug("Naver 외국인 데이터 요청 실패 (%s page %d): %s", code, page, e_net)
             break
 
         soup = BeautifulSoup(resp.text, "html.parser")
@@ -240,7 +241,8 @@ def _try_pykrx_flow(tickers: list[str], days: int) -> list[dict]:
                 "foreign_net_flow": round(foreign_net, 1),
                 "inst_net_flow": round(inst_net, 1),
             })
-        except Exception:
+        except Exception as e_flow:
+            logger.debug("투자자 순매수 %s 실패: %s", tk, e_flow)
             continue
         if (i + 1) % 50 == 0:
             time.sleep(1.0)

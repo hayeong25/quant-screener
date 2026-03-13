@@ -264,8 +264,8 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
                 if not (_test and _test.get("symbol")):
                     logger.info("rate limit 아직 유지 중... (재시도 %d/3)", retry + 1)
                     continue
-            except Exception:
-                logger.info("rate limit 아직 유지 중... (재시도 %d/3)", retry + 1)
+            except Exception as e_probe:
+                logger.info("rate limit 아직 유지 중... (재시도 %d/3, %s)", retry + 1, e_probe)
                 continue
 
             logger.info("rate limit 해제 확인 — %d개 티커 재시도 (시도 %d/3)", len(rate_limited_tickers), retry + 1)
@@ -355,7 +355,8 @@ def _extract_financial_statements(tk_obj, row: dict) -> dict:
                         _latest_date = pd.Timestamp(rev_series.index[0])
                         _oldest_date = pd.Timestamp(rev_series.index[_oldest_idx])
                         row["fs_cagr_years"] = max((_latest_date - _oldest_date).days / 365.25, 1.0)
-                    except Exception:
+                    except Exception as e_date:
+                        logger.debug("CAGR 연도 계산 fallback: %s", e_date)
                         row["fs_cagr_years"] = float(_oldest_idx)
     except Exception as e:
         logger.debug("income_stmt 추출 실패: %s", e)

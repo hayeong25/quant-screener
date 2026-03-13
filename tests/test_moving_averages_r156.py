@@ -191,36 +191,48 @@ class TestDetectMaCrossover:
         assert dead is False
 
     def test_dead_cross(self):
-        """데드크로스: fast가 slow를 하향 돌파."""
-        # 앞부분 상승(fast>slow), 마지막에 급락(fast<slow)
-        values = [1, 2, 3, 4, 5, 6, 7, 8, 50, 1]
+        """데드크로스: fast=2, slow=5, 스파이크 후 급락."""
+        # fast가 slow 위에서 아래로 교차하는 시나리오
+        # idx: 0  1  2  3   4   5   6    7   8
+        # val: 5  5  5  5   5  100   5    5   5
+        values = [5, 5, 5, 5, 5, 100, 5, 5, 5]
         ts = _make_ts(values)
         golden, dead = detect_ma_crossover(ts, fast_window=2, slow_window=5)
-        # fast(2) at -1 = mean(50,1) = 25.5
-        # slow(5) at -1 = mean(6,7,8,50,1) = 14.4
-        # fast(2) at -2 = mean(8,50) = 29.0
-        # slow(5) at -2 = mean(5,6,7,8,50) = 15.2
-        # prev: 29.0 >= 15.2 → True, curr: 25.5 > 14.4 → True (not dead)
-        # 이 데이터는 fast가 여전히 slow 위 → 다시 설계
-        pass  # 아래 test_dead_cross_v2에서 올바른 시나리오 테스트
+        # fast(2) at -1(idx8) = mean(5,5) = 5.0
+        # slow(5) at -1(idx8) = mean(100,5,5,5,5) = 24.0  (actually mean of idx4..8)
+        # slow(5) at -1(idx8) = mean(5,100,5,5,5) = 24.0
+        # fast(2) at -2(idx7) = mean(100,5) = 52.5  (actually mean of idx6,7 → 5,5=5)
+        # Recalculating carefully:
+        # fast(2) at idx7 = mean(val[6],val[7]) = mean(5,5) = 5.0
+        # fast(2) at idx8 = mean(val[7],val[8]) = mean(5,5) = 5.0
+        # slow(5) at idx7 = mean(val[3..7]) = mean(5,5,100,5,5) = 24.0
+        # slow(5) at idx8 = mean(val[4..8]) = mean(5,100,5,5,5) = 24.0
+        # prev: 5.0 >= 24.0? No → not dead (fast already below slow)
+        # Need spike at right position so fast > slow, then fast < slow
+        values2 = [5, 5, 5, 5, 5, 5, 100, 5, 5]
+        ts2 = _make_ts(values2)
+        golden2, dead2 = detect_ma_crossover(ts2, fast_window=2, slow_window=5)
+        # fast(2) at idx7 = mean(100,5) = 52.5
+        # slow(5) at idx7 = mean(5,5,5,100,5) = 24.0
+        # fast(2) at idx8 = mean(5,5) = 5.0
+        # slow(5) at idx8 = mean(5,5,100,5,5) = 24.0
+        # prev: 52.5 >= 24.0 → True, curr: 5.0 < 24.0 → True → DEAD
+        assert golden2 is False
+        assert dead2 is True
 
     def test_dead_cross_v2(self):
-        """데드크로스: fast가 slow 아래로 교차."""
-        # slow=3, fast=2
-        # 충분한 길이: slow_window+1 = 4개 이상
-        # idx:  0   1   2   3   4   5
-        # val: 10  20  30  25  15   5
-        values = [10, 20, 30, 25, 15, 5]
+        """데드크로스: fast=2, slow=3, 다른 윈도우 조합."""
+        # 스파이크 후 정상화 → fast가 slow 아래로 교차
+        values = [5, 5, 5, 5, 5, 100, 5, 5]
         ts = _make_ts(values)
         golden, dead = detect_ma_crossover(ts, fast_window=2, slow_window=3)
-        # fast(2) at -1 = mean(15,5) = 10.0
-        # slow(3) at -1 = mean(25,15,5) = 15.0
-        # fast(2) at -2 = mean(25,15) = 20.0
-        # slow(3) at -2 = mean(30,25,15) = 23.33
-        # prev: 20.0 >= 23.33? No (20 < 23.33) → dead_cross 조건 불충족
-        # 다른 데이터로 재설계:
-        # 이전에 fast > slow, 지금 fast < slow
-        pass  # test_dead_cross_designed에서 수학적으로 정확한 테스트
+        # fast(2) at idx6 = mean(100,5) = 52.5
+        # slow(3) at idx6 = mean(5,100,5) = 36.67
+        # fast(2) at idx7 = mean(5,5) = 5.0
+        # slow(3) at idx7 = mean(100,5,5) = 36.67
+        # prev: 52.5 >= 36.67 → True, curr: 5.0 < 36.67 → True → DEAD
+        assert golden is False
+        assert dead is True
 
     def test_dead_cross_designed(self):
         """데드크로스 — 수학적으로 정확한 시나리오."""

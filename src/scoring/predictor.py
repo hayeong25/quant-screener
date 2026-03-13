@@ -307,7 +307,8 @@ def _get_macro_features(macro_signals: dict | None = None) -> dict[str, float]:
             features["dxy_level"] = float(_dc.iloc[-1])
             dxy_ma = float(_dc.rolling(20).mean().iloc[-1]) if len(_dc) >= 20 else features["dxy_level"]
             features["dxy_strengthening"] = 1.0 if features["dxy_level"] > dxy_ma else 0.0
-    except Exception:
+    except Exception as e_dxy:
+        logger.debug("DXY 데이터 수집 실패: %s", e_dxy)
         features["dxy_level"] = 100.0
         features["dxy_strengthening"] = 0.0
 

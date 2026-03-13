@@ -1019,8 +1019,8 @@ def _fetch_fundamentals_with_rate_limit_wait(
                     logger.warning("재시도 후 수집률 %.0f%% — 계속 대기...", _coverage * 100)
                 else:
                     logger.info("rate limit 아직 유지 중... (%d분 경과)", attempt)
-            except Exception:
-                logger.info("rate limit 아직 유지 중... (%d분 경과)", attempt)
+            except Exception as e_probe:
+                logger.info("rate limit 아직 유지 중... (%d분 경과, %s)", attempt, e_probe)
 
         if _coverage < 0.3:
             logger.error("rate limit 대기 시간 초과 (%d분) — 파이프라인 중단", max_wait_attempts)
@@ -1540,7 +1540,8 @@ def _run_hourly_loop(
     _now_utc = datetime.now(timezone.utc)
     try:
         _currently_open = cal.is_open_on_minute(_now_utc)
-    except Exception:
+    except Exception as e_cal:
+        logger.debug("장중 확인 실패: %s", e_cal)
         _currently_open = False
 
     # 장 개장 전(pre-market) vs 장 마감 후(post-market) 정확히 구분
@@ -1555,7 +1556,8 @@ def _run_hourly_loop(
                 was_open = True  # 오늘 개장 시각이 지났으면 → 장 마감 후
             else:
                 was_open = False  # 아직 개장 전 → pre-market 대기
-        except Exception:
+        except Exception as e_sess:
+            logger.debug("세션 시각 확인 실패: %s", e_sess)
             was_open = False  # 불확실하면 개장 전으로 간주 (안전)
 
     run_count = 0
