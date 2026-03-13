@@ -455,3 +455,192 @@ class TestBenchmarkDateAlignment:
         assert not result.empty
         # 벤치마크 수익률이 전부 유효해야 함
         assert result["benchmark_return_pct"].notna().all()
+
+
+# ---------------------------------------------------------------------------
+# Tests: _load_transaction_costs
+# ---------------------------------------------------------------------------
+
+class TestLoadTransactionCosts:
+    """_load_transaction_costs 단위 테스트."""
+
+    def test_returns_float(self):
+        from src.feedback.accuracy import _load_transaction_costs
+        result = _load_transaction_costs("US")
+        assert isinstance(result, float)
+        assert result >= 0
+
+    def test_missing_yaml_returns_zero(self, monkeypatch):
+        """YAML 파일 없으면 0.0 반환."""
+        from src.feedback import accuracy as acc_mod
+        from src.feedback.accuracy import _load_transaction_costs
+        monkeypatch.setattr(acc_mod, "_SETTINGS_PATH", "/nonexistent/path.yaml")
+        result = _load_transaction_costs("US")
+        assert result == 0.0
+
+    def test_kr_market(self):
+        """KR 시장도 크래시 없이 반환."""
+        from src.feedback.accuracy import _load_transaction_costs
+        result = _load_transaction_costs("KR")
+        assert isinstance(result, float)
+        assert result >= 0
+
+
+# ---------------------------------------------------------------------------
+# Tests: _evaluate_prediction_accuracy
+# ---------------------------------------------------------------------------
+
+class TestEvaluatePredictionAccuracy:
+    """_evaluate_prediction_accuracy 단위 테스트."""
+
+    def test_no_crash_with_valid_data(self, tmp_path):
+        from src.feedback.accuracy import _evaluate_prediction_accuracy
+        acc_path = tmp_path / "acc.csv"
+        rows = []
+        for i in range(30):
+            rows.append({
+                "rec_date": f"2024010{(i % 9) + 1}",
+                "horizon_days": 7,
+                "return_pct": np.random.uniform(-5, 10),
+                "pred_return": np.random.uniform(-3, 8),
+            })
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        # 크래시 없이 실행
+        _evaluate_prediction_accuracy(acc_path)
+
+    def test_all_nan_pred_return(self, tmp_path):
+        """pred_return이 모두 NaN이면 크래시 없이 건너뛴다."""
+        from src.feedback.accuracy import _evaluate_prediction_accuracy
+        acc_path = tmp_path / "acc.csv"
+        rows = [{"horizon_days": 7, "return_pct": 5.0, "pred_return": np.nan} for _ in range(20)]
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_prediction_accuracy(acc_path)
+
+    def test_empty_csv(self, tmp_path):
+        """빈 CSV도 크래시 없이 처리."""
+        from src.feedback.accuracy import _evaluate_prediction_accuracy
+        acc_path = tmp_path / "acc.csv"
+        acc_path.write_text("horizon_days,return_pct,pred_return\n", encoding="utf-8-sig")
+        _evaluate_prediction_accuracy(acc_path)
+
+
+# ---------------------------------------------------------------------------
+# Tests: _evaluate_portfolio_performance
+# ---------------------------------------------------------------------------
+
+class TestEvaluatePortfolioPerformance:
+    """_evaluate_portfolio_performance 단위 테스트."""
+
+    def test_no_crash_with_sufficient_data(self, tmp_path):
+        from src.feedback.accuracy import _evaluate_portfolio_performance
+        acc_path = tmp_path / "acc.csv"
+        rows = []
+        for i in range(50):
+            rows.append({
+                "horizon_days": 7,
+                "return_pct": np.random.uniform(-5, 10),
+                "excess_return_pct": np.random.uniform(-3, 5),
+            })
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_portfolio_performance(acc_path)
+
+    def test_all_negative_returns(self, tmp_path):
+        """모든 수익이 음수여도 크래시 없이 처리."""
+        from src.feedback.accuracy import _evaluate_portfolio_performance
+        acc_path = tmp_path / "acc.csv"
+        rows = [{"horizon_days": 7, "return_pct": -i * 0.5, "excess_return_pct": -i * 0.3}
+                for i in range(40)]
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_portfolio_performance(acc_path)
+
+    def test_zero_std_returns(self, tmp_path):
+        """표준편차 0 (상수 수익률) → sharpe=0, 크래시 없음."""
+        from src.feedback.accuracy import _evaluate_portfolio_performance
+        acc_path = tmp_path / "acc.csv"
+        rows = [{"horizon_days": 7, "return_pct": 1.0, "excess_return_pct": 0.5}
+                for _ in range(40)]
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_portfolio_performance(acc_path)
+
+    def test_insufficient_data_skipped(self, tmp_path):
+        """30건 미만이면 건너뛴다."""
+        from src.feedback.accuracy import _evaluate_portfolio_performance
+        acc_path = tmp_path / "acc.csv"
+        rows = [{"horizon_days": 7, "return_pct": 1.0, "excess_return_pct": 0.5}
+                for _ in range(10)]
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_portfolio_performance(acc_path)
+
+
+# ---------------------------------------------------------------------------
+# Tests: _evaluate_factor_correlations
+# ---------------------------------------------------------------------------
+
+class TestEvaluateFactorCorrelations:
+    """_evaluate_factor_correlations 단위 테스트."""
+
+    def test_no_crash_with_valid_data(self, tmp_path):
+        from src.feedback.accuracy import _evaluate_factor_correlations
+        acc_path = tmp_path / "acc.csv"
+        rows = []
+        for i in range(50):
+            rows.append({
+                "horizon_days": 7,
+                "excess_return_pct": np.random.uniform(-5, 10),
+                "score_risk": np.random.uniform(40, 90),
+                "score_quality": np.random.uniform(40, 90),
+                "score_value": np.random.uniform(40, 90),
+            })
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_factor_correlations(acc_path)
+
+    def test_all_nan_scores(self, tmp_path):
+        """모든 score가 NaN이면 크래시 없이 건너뛴다."""
+        from src.feedback.accuracy import _evaluate_factor_correlations
+        acc_path = tmp_path / "acc.csv"
+        rows = [{"horizon_days": 7, "excess_return_pct": 1.0,
+                 "score_risk": np.nan, "score_quality": np.nan}
+                for _ in range(40)]
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_factor_correlations(acc_path)
+
+
+# ---------------------------------------------------------------------------
+# Tests: _evaluate_sector_regime_accuracy
+# ---------------------------------------------------------------------------
+
+class TestEvaluateSectorRegimeAccuracy:
+    """_evaluate_sector_regime_accuracy 단위 테스트."""
+
+    def test_no_crash_with_valid_data(self, tmp_path):
+        from src.feedback.accuracy import _evaluate_sector_regime_accuracy
+        acc_path = tmp_path / "acc.csv"
+        sectors = ["Tech", "Health", "Energy"]
+        regimes = ["bull", "bear", "sideways"]
+        rows = []
+        for i in range(60):
+            rows.append({
+                "horizon_days": 7,
+                "excess_return_pct": np.random.uniform(-5, 10),
+                "sector": sectors[i % 3],
+                "regime": regimes[i % 3],
+            })
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_sector_regime_accuracy(acc_path)
+
+    def test_missing_sector_column(self, tmp_path):
+        """sector 컬럼 누락 시 크래시 없이 처리."""
+        from src.feedback.accuracy import _evaluate_sector_regime_accuracy
+        acc_path = tmp_path / "acc.csv"
+        rows = [{"horizon_days": 7, "excess_return_pct": 1.0} for _ in range(30)]
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_sector_regime_accuracy(acc_path)
+
+    def test_empty_sector_strings(self, tmp_path):
+        """빈 문자열 sector → 'Unknown'으로 처리."""
+        from src.feedback.accuracy import _evaluate_sector_regime_accuracy
+        acc_path = tmp_path / "acc.csv"
+        rows = [{"horizon_days": 7, "excess_return_pct": np.random.uniform(-2, 5),
+                 "sector": "", "regime": ""} for _ in range(30)]
+        pd.DataFrame(rows).to_csv(acc_path, index=False, encoding="utf-8-sig")
+        _evaluate_sector_regime_accuracy(acc_path)
