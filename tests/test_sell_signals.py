@@ -868,6 +868,25 @@ class TestAnalyzeFollowupSell:
         result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
         assert "advice" in result
 
+    def test_nan_current_price_returns_immediate_sell(self):
+        """현재가가 NaN이면 즉시 매도."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        prices = [100, 101, 102, 103, 104, float("nan")]
+        ts = self._make_ts(prices)
+        result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
+        assert result["advice"] == "즉시 매도"
+        assert "데이터 이상" in result["advice_detail"]
+
+    def test_inf_current_price_returns_immediate_sell(self):
+        """현재가가 inf이면 즉시 매도."""
+        from src.scoring.sell_signals import analyze_followup_sell
+
+        prices = [100, 101, 102, 103, 104, float("inf")]
+        ts = self._make_ts(prices)
+        result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
+        assert result["advice"] == "즉시 매도"
+
     def test_return_dict_keys(self):
         """반환 딕셔너리 필수 키 확인."""
         from src.scoring.sell_signals import analyze_followup_sell

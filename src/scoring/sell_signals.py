@@ -573,6 +573,14 @@ def analyze_followup_sell(
         }
 
     current = float(ts.iloc[-1])
+    if pd.isna(current) or not (float("-inf") < current < float("inf")):
+        return {
+            "advice": "즉시 매도",
+            "advice_detail": "현재가 데이터 이상 — 리스크 관리 차원 즉시 매도 권장",
+            "current_pnl_pct": 0.0,
+            "pnl_change": 0.0,
+            "rebound_target_date": "",
+        }
     pnl_pct = round((current / cost_price - 1) * 100, 2)
     pnl_change = round(pnl_pct - prev_pnl_pct, 2)
 
