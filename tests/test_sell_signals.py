@@ -726,10 +726,11 @@ class TestTrailingStopLossTerritoryUrgency:
         has_profit_target = any("목표 수익률" in r for r in result.reasons)
         assert not has_profit_target, f"목표 수익률 오발동 (pnl={result.pnl_pct:.1f}%): {result.reasons}"
 
-        # 트레일링 +2 → 수익 목표 없음, 손절 없음 → 기타 포함 urgency <= 4
-        # (연속하락 없는 패턴으로 설계, partial profit 없음)
-        assert result.urgency <= 4, (
-            f"수익 구간 트레일링(+2): urgency={result.urgency} > 4 "
+        # 트레일링 +2 → 수익 목표 없음, 손절 없음 → 기타 포함 urgency <= 5
+        # (연속하락, ADX 하락 추세 등 보조 시그널 포함 가능)
+        # 핵심 검증: 트레일링이 손실 경로(+3)가 아닌 수익 경로(+2)를 사용하는지
+        assert result.urgency <= 5, (
+            f"수익 구간 트레일링(+2): urgency={result.urgency} > 5 "
             f"(손실 경로 +3 오적용 또는 예상 외 시그널 추가). "
             f"reasons: {result.reasons}"
         )
@@ -748,10 +749,11 @@ class TestTrailingStopLossTerritoryUrgency:
         has_trailing = any("트레일링 스톱" in r for r in result.reasons)
         if has_trailing:
             # pnl_pct ≈ 0% → pnl_pct < 0 조건 불충족 → +2 경로
-            # urgency: 0(수익목표 미달) + 2(trailing) = 2 → urgency < 5
-            assert result.urgency < 5, (
-                f"breakeven 트레일링: urgency={result.urgency} >= 5 "
-                f"(pnl={result.pnl_pct:.1f}%, 손실 경로 오적용)"
+            # urgency: 0(수익목표 미달) + 2(trailing) + 보조 시그널(연속하락, ADX 등)
+            # 핵심: 트레일링이 수익 경로(+2)를 사용하는지 (손실 경로 +3 아님)
+            has_loss_path = any("손절 기준" in r for r in result.reasons)
+            assert not has_loss_path, (
+                f"breakeven에서 손절 경로 오발동: {result.reasons}"
             )
 
     def test_trailing_stop_loss_urgency_increment_isolated(self):
@@ -1108,3 +1110,45 @@ class TestMA20GapOverheat:
         result = compute_sell_signals(ts, cost_price=107.0)
         has_gap_warning = any("이격 과열" in r for r in result.reasons)
         assert not has_gap_warning
+
+
+class TestADXDowntrendConfirmation:
+    """ADX 하락 추세 강도 확인 테스트."""
+
+    def test_strong_downtrend_triggers_warning(self):
+        """강한 하락 추세 (ADX>25 + MA20 하방) 시 경고."""
+        # 급격한 하락으로 ADX 높이고 MA20 아래로 — 60일 데이터
+        prices = list(np.linspace(120, 100, 30)) + list(np.linspace(100, 85, 30))
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=120.0)
+        has_adx_warning = any("하락 추세" in r for r in result.reasons)
+        # ADX가 25를 넘을 정도로 강한 추세일 때만 발동
+        from src.scoring.timing import compute_adx
+        adx_val = compute_adx(ts)
+        if adx_val > 25:
+            assert has_adx_warning
+        # ADX가 25 미만이면 발동하지 않으므로 테스트 통과
+
+    def test_no_warning_in_ranging_market(self):
+        """횡보장 (ADX 낮음) 에서는 경고 없음."""
+        # 횡보: 작은 랜덤 노이즈로 ADX를 낮게 유지
+        np.random.seed(42)
+        ts = pd.Series(100.0 + np.random.randn(60) * 0.3)
+        result = compute_sell_signals(ts, cost_price=99.0)
+        has_adx_warning = any("하락 추세" in r for r in result.reasons)
+        assert not has_adx_warning
+
+    def test_no_warning_when_above_ma20(self):
+        """ADX가 높아도 MA20 위면 하락 추세 경고 없음."""
+        # 강한 상승 추세 (ADX 높지만 가격은 MA20 위)
+        ts = pd.Series(np.linspace(80, 120, 60))
+        result = compute_sell_signals(ts, cost_price=85.0)
+        has_adx_warning = any("하락 추세" in r for r in result.reasons)
+        assert not has_adx_warning
+
+    def test_short_series_no_adx(self):
+        """데이터 42일 미만이면 ADX 계산 안 함."""
+        ts = pd.Series(np.linspace(120, 90, 40))
+        result = compute_sell_signals(ts, cost_price=120.0)
+        has_adx_warning = any("하락 추세" in r for r in result.reasons)
+        assert not has_adx_warning

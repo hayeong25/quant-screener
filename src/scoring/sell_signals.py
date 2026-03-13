@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from .moving_averages import safe_ma_value, is_above_ma
-from .timing import compute_rsi, compute_macd_crossover, compute_bollinger
+from .timing import compute_rsi, compute_macd_crossover, compute_bollinger, compute_adx
 
 logger = logging.getLogger(__name__)
 
@@ -400,7 +400,18 @@ def compute_sell_signals(
                 if _gap_pct >= 15:
                     urgency += 1
 
-    # ── 11) RSI 베어리시 다이버전스 ──
+    # ── 11) ADX 하락 추세 강도 확인 ──
+    # ADX 높음(>25) + 가격 MA20 아래 = 강한 하락 추세 → 기술적 시그널 신뢰도 강화
+    if len(ts) >= 42:  # ADX 계산에 필요한 최소 데이터 (period*3)
+        _adx_val = compute_adx(ts)
+        if _adx_val > 25:
+            _ma20_adx = safe_ma_value(ts, 20, -1)
+            # 강한 추세 + MA20 아래 = 하락 추세 확인
+            if _ma20_adx is not None and current < _ma20_adx:
+                reasons.append(f"강한 하락 추세 (ADX {_adx_val:.0f}, MA20 하방)")
+                urgency += 1
+
+    # ── 12) RSI 베어리시 다이버전스 ──
     if len(ts) >= 34:
         _rsi_now = compute_rsi(ts)
         _rsi_20ago = compute_rsi(ts.iloc[:-20]) if len(ts) >= 40 else _rsi_now
@@ -413,7 +424,7 @@ def compute_sell_signals(
             reasons.append(f"RSI 베어리시 다이버전스 (가격 +{_price_chg_pct:.1f}%, RSI {_rsi_chg:+.0f})")
             urgency += 1
 
-    # ── 12) 실적 발표 근접 리스크 ──
+    # ── 13) 실적 발표 근접 리스크 ──
     _cl_earnings_days = None
     if checklist_data is not None:
         _cl_earnings_days = checklist_data.get("earnings_proximity")
