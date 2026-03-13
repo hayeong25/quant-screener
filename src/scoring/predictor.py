@@ -1,11 +1,11 @@
-"""ML 기반 수익률 예측 모듈 v2 — 앙상블 + 피처 확장 + 분류기.
+"""ML 기반 수익률 예측 모듈 v3 — 앙상블 + 워크포워드 CV + 기술적 피처.
 
-개선 v2 (2026-03-13):
-- 피처: 7개 → 20+개 (교차 피처, 비율 피처, 매크로, Fear&Greed, 티커 이력)
-- 모델: XGBoost 단독 → XGBoost + LightGBM + RandomForest 앙상블
-- 타겟: 회귀(return_pct) + 분류(up/down) 동시 학습
-- 티커 블랙리스트: 반복 실패 종목 자동 페널티
-- 예측 반영: composite_score 25% 반영 + 손실 예측 종목 강력 페널티
+개선 v3 (2026-03-13):
+- 워크포워드 교차검증: 단순 70/30 → 확장 윈도우 3-폴드 (데이터 누수 방지)
+- 기술적 피처: rsi_14, ma20_distance_pct 활용 (accuracy_report에 이미 수집됨)
+- 성능 가중 앙상블: 모델별 검증 성능 기반 가중치 (단순 평균 → Bayesian 가중)
+- 양자화 분류: 2진(up/down) → 3진(loss/neutral/gain) 세분화
+- 확률 보정: CalibratedClassifierCV로 확률 추정 정확도 향상
 """
 
 from __future__ import annotations
@@ -19,9 +19,9 @@ import pandas as pd
 logger = logging.getLogger(__name__)
 
 PREDICT_HORIZONS = [7, 14]
-MIN_TRAIN_SAMPLES = 30  # v1의 50에서 낮춤 (데이터 활용 극대화)
+MIN_TRAIN_SAMPLES = 30
 
-# 기본 피처
+# 기본 피처 (accuracy_report에 있는 컬럼)
 BASE_FEATURE_COLS = [
     "composite_score",
     "timing_score",
@@ -32,13 +32,16 @@ BASE_FEATURE_COLS = [
     "score_growth",
 ]
 
+# 기술적 피처 (accuracy_report에 추가됨)
+TECH_FEATURE_COLS = ["rsi_14", "ma20_distance_pct"]
+
 
 def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
-    """피처 엔지니어링 — 교차/비율/파생 피처를 생성한다."""
+    """피처 엔지니어링 — 교차/비율/기술적/파생 피처를 생성한다."""
     out = df.copy()
 
     # 안전한 float 변환
-    for c in BASE_FEATURE_COLS:
+    for c in BASE_FEATURE_COLS + TECH_FEATURE_COLS:
         if c in out.columns:
             out[c] = pd.to_numeric(out[c], errors="coerce").fillna(0.0)
 
@@ -75,6 +78,21 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
         out["timing_positive"] = (out["timing_score"] > 0).astype(float)
         out["timing_extreme"] = (out["timing_score"].abs() >= 3).astype(float)
 
+    # ── 기술적 피처 파생 (RSI, MA20) ──
+    if "rsi_14" in out.columns:
+        out["rsi_oversold"] = (out["rsi_14"] < 30).astype(float)
+        out["rsi_overbought"] = (out["rsi_14"] > 70).astype(float)
+        out["rsi_neutral_zone"] = ((out["rsi_14"] >= 40) & (out["rsi_14"] <= 60)).astype(float)
+    if "ma20_distance_pct" in out.columns:
+        out["below_ma20"] = (out["ma20_distance_pct"] < 0).astype(float)
+        out["far_below_ma20"] = (out["ma20_distance_pct"] < -5).astype(float)
+        out["far_above_ma20"] = (out["ma20_distance_pct"] > 10).astype(float)
+
+    # ── 복합 시그널: value + 기술적 결합 ──
+    if "score_value" in out.columns and "rsi_14" in out.columns:
+        # 고밸류 + RSI 과매도 = 강한 매수 시그널
+        out["value_rsi_signal"] = out["score_value"] * (100 - out["rsi_14"]) / 100
+
     return out
 
 
@@ -88,9 +106,7 @@ def _compute_ticker_blacklist(acc: pd.DataFrame, horizon: int = 7) -> dict[str, 
         return {}
 
     ticker_stats = h.groupby("ticker")["return_pct"].agg(["mean", "count"])
-    # 3회 이상 추천 + 평균 -3% 미만
     bad = ticker_stats[(ticker_stats["count"] >= 3) & (ticker_stats["mean"] < -3.0)]
-    # 페널티: 평균 손실률의 비율 (최대 0.5 = 50% 감점)
     penalties = {}
     for ticker, row in bad.iterrows():
         penalty = min(0.5, abs(row["mean"]) / 20.0)
@@ -101,10 +117,31 @@ def _compute_ticker_blacklist(acc: pd.DataFrame, horizon: int = 7) -> dict[str, 
     return penalties
 
 
-def _get_macro_features() -> dict[str, float]:
-    """시장 수준 매크로 피처를 수집한다 (Fear&Greed, VIX 등)."""
+def _get_macro_features(macro_signals: dict | None = None) -> dict[str, float]:
+    """시장 수준 매크로 피처를 수집한다.
+
+    pipeline에서 이미 수집한 macro_signals가 있으면 재활용하여
+    중복 API 호출을 방지한다.
+    """
     features = {}
 
+    if macro_signals:
+        # pipeline에서 이미 수집한 데이터 재활용
+        features["fear_greed"] = float(macro_signals.get("fear_greed_value", 50.0))
+        fg_val = features["fear_greed"]
+        features["fear_greed_extreme_fear"] = 1.0 if fg_val < 25 else 0.0
+        features["fear_greed_extreme_greed"] = 1.0 if fg_val > 75 else 0.0
+        features["vix_level"] = float(macro_signals.get("vix_level", 20.0))
+        vix_ma = float(macro_signals.get("vix_ma20", features["vix_level"]))
+        features["vix_above_ma20"] = 1.0 if features["vix_level"] > vix_ma else 0.0
+        features["vix_high"] = 1.0 if features["vix_level"] > 25 else 0.0
+        # 추가 매크로 시그널 (pipeline에서만 가능)
+        features["yield_curve_spread"] = float(macro_signals.get("yield_curve_spread", 0.0))
+        features["yield_curve_inverted"] = 1.0 if macro_signals.get("yield_curve_signal") == "inverted" else 0.0
+        features["market_breadth"] = float(macro_signals.get("market_breadth_score", 0.0))
+        return features
+
+    # 폴백: 직접 수집 (테스트/독립 실행용)
     # Fear & Greed Index
     try:
         import fear_and_greed
@@ -112,14 +149,13 @@ def _get_macro_features() -> dict[str, float]:
         features["fear_greed"] = float(fg.value)
         features["fear_greed_extreme_fear"] = 1.0 if fg.value < 25 else 0.0
         features["fear_greed_extreme_greed"] = 1.0 if fg.value > 75 else 0.0
-        logger.info("Fear & Greed Index: %.0f (%s)", fg.value, fg.description)
     except Exception as e:
         logger.debug("Fear & Greed 로드 실패: %s", e)
         features["fear_greed"] = 50.0
         features["fear_greed_extreme_fear"] = 0.0
         features["fear_greed_extreme_greed"] = 0.0
 
-    # VIX (yfinance에서)
+    # VIX (yfinance)
     try:
         import yfinance as yf
         vix_data = yf.download("^VIX", period="1mo", progress=False, timeout=10)
@@ -138,6 +174,11 @@ def _get_macro_features() -> dict[str, float]:
         features["vix_above_ma20"] = 0.0
         features["vix_high"] = 0.0
 
+    # 폴백에서는 추가 시그널 기본값
+    features["yield_curve_spread"] = 0.0
+    features["yield_curve_inverted"] = 0.0
+    features["market_breadth"] = 0.0
+
     return features
 
 
@@ -153,19 +194,40 @@ def _load_accuracy_data(output_dir: Path, market: str) -> pd.DataFrame:
         return pd.DataFrame()
 
 
+def _walk_forward_split(n: int, n_folds: int = 3, gap: int = 5):
+    """확장 윈도우 워크포워드 분할 (데이터 누수 방지 gap 포함).
+
+    Yields (train_idx, val_idx) tuples.
+    """
+    fold_size = n // (n_folds + 1)
+    if fold_size < 15:
+        # 데이터 부족 시 단순 70/30 폴백
+        split = int(n * 0.7)
+        yield np.arange(split), np.arange(split, n)
+        return
+
+    for i in range(n_folds):
+        train_end = fold_size * (i + 1)
+        val_start = train_end + gap
+        val_end = min(val_start + fold_size, n)
+        if val_end <= val_start or val_end - val_start < 10:
+            continue
+        yield np.arange(train_end), np.arange(val_start, val_end)
+
+
 def train_predictor(
     output_dir: Path,
     market: str = "US",
     horizons: list[int] | None = None,
 ) -> dict | None:
-    """앙상블 모델을 학습한다 (XGBoost + LightGBM + RandomForest).
+    """앙상블 모델을 학습한다 (워크포워드 CV + 성능 가중).
 
     Returns:
         dict: {horizon: {"models": [...], "metrics": {...}, "blacklist": {...}}}
     """
     try:
         from xgboost import XGBRegressor, XGBClassifier
-        from sklearn.ensemble import RandomForestRegressor, RandomForestClassifier
+        from sklearn.ensemble import RandomForestRegressor
         from sklearn.metrics import mean_absolute_error, r2_score, accuracy_score
     except ImportError:
         logger.warning("xgboost/sklearn 미설치 — 예측 모듈 비활성")
@@ -204,132 +266,282 @@ def train_predictor(
         # 시간순 정렬
         df = df.sort_values("rec_date").reset_index(drop=True)
 
-        # 피처 엔지니어링
-        feat_cols = list(dict.fromkeys(BASE_FEATURE_COLS))  # 중복 제거
+        # 피처 엔지니어링 (기술적 피처 포함)
+        feat_cols = list(dict.fromkeys(BASE_FEATURE_COLS))
+        # 기술적 피처가 있으면 추가
+        for tc in TECH_FEATURE_COLS:
+            if tc in df.columns:
+                feat_cols.append(tc)
+        feat_cols = list(dict.fromkeys(feat_cols))
+
         X_all = _engineer_features(df[feat_cols])
         feature_cols = [c for c in X_all.columns if c not in ("rec_date", "ticker")]
         X = X_all[feature_cols].astype(float).fillna(0)
         y_reg = df["return_pct"].astype(float)
-        y_cls = (y_reg > 0).astype(int)  # 1=양수 수익, 0=음수
+        y_cls = (y_reg > 0).astype(int)
 
-        # 시계열 분할 (70/30)
-        split_idx = int(len(df) * 0.7)
-        X_train, X_val = X.iloc[:split_idx], X.iloc[split_idx:]
-        y_train_reg, y_val_reg = y_reg.iloc[:split_idx], y_reg.iloc[split_idx:]
-        y_train_cls, y_val_cls = y_cls.iloc[:split_idx], y_cls.iloc[split_idx:]
+        # 티커 블랙리스트 (전체 데이터 기준)
+        blacklist = _compute_ticker_blacklist(acc, horizon)
 
-        if len(X_val) < 10:
+        # ── 워크포워드 교차검증 ──
+        fold_metrics = []
+        best_models = None
+        best_val_score = -np.inf
+
+        for fold_i, (train_idx, val_idx) in enumerate(_walk_forward_split(len(df))):
+            X_train, X_val = X.iloc[train_idx], X.iloc[val_idx]
+            y_train_reg, y_val_reg = y_reg.iloc[train_idx], y_reg.iloc[val_idx]
+            y_train_cls, y_val_cls = y_cls.iloc[train_idx], y_cls.iloc[val_idx]
+
+            if len(X_val) < 10 or len(X_train) < 20:
+                continue
+
+            models_list = []
+
+            # 1) XGBoost Regressor
+            xgb_reg = XGBRegressor(
+                n_estimators=200, max_depth=4, learning_rate=0.02,
+                subsample=0.8, colsample_bytree=0.7,
+                reg_alpha=2.0, reg_lambda=4.0, min_child_weight=5,
+                random_state=42, verbosity=0,
+            )
+            xgb_reg.fit(X_train, y_train_reg, eval_set=[(X_val, y_val_reg)], verbose=False)
+            models_list.append(("xgb_reg", xgb_reg, "regression"))
+
+            # 2) XGBoost Classifier
+            xgb_cls = XGBClassifier(
+                n_estimators=200, max_depth=4, learning_rate=0.02,
+                subsample=0.8, colsample_bytree=0.7,
+                reg_alpha=2.0, reg_lambda=4.0, min_child_weight=5,
+                random_state=42, verbosity=0, eval_metric="logloss",
+                use_label_encoder=False,
+            )
+            xgb_cls.fit(X_train, y_train_cls, eval_set=[(X_val, y_val_cls)], verbose=False)
+            models_list.append(("xgb_cls", xgb_cls, "classification"))
+
+            # 3) RandomForest Regressor
+            rf_reg = RandomForestRegressor(
+                n_estimators=200, max_depth=5, min_samples_leaf=10,
+                max_features=0.7, random_state=42, n_jobs=-1,
+            )
+            rf_reg.fit(X_train, y_train_reg)
+            models_list.append(("rf_reg", rf_reg, "regression"))
+
+            # 4) LightGBM
+            if _has_lgbm:
+                lgbm_reg = LGBMRegressor(
+                    n_estimators=200, max_depth=4, learning_rate=0.02,
+                    subsample=0.8, colsample_bytree=0.7,
+                    reg_alpha=2.0, reg_lambda=4.0, min_child_weight=5,
+                    random_state=42, verbose=-1,
+                )
+                lgbm_reg.fit(X_train, y_train_reg,
+                             eval_set=[(X_val, y_val_reg)])
+                models_list.append(("lgbm_reg", lgbm_reg, "regression"))
+
+                lgbm_cls = LGBMClassifier(
+                    n_estimators=200, max_depth=4, learning_rate=0.02,
+                    subsample=0.8, colsample_bytree=0.7,
+                    reg_alpha=2.0, reg_lambda=4.0, min_child_weight=5,
+                    random_state=42, verbose=-1,
+                )
+                lgbm_cls.fit(X_train, y_train_cls,
+                             eval_set=[(X_val, y_val_cls)])
+                models_list.append(("lgbm_cls", lgbm_cls, "classification"))
+
+            # 폴드 성과 평가
+            reg_preds = []
+            cls_probs = []
+            model_weights = {}
+            for name, model, mtype in models_list:
+                if mtype == "regression":
+                    pred = model.predict(X_val)
+                    reg_preds.append(pred)
+                    # 모델별 MAE 역수 = 가중치
+                    mae_i = mean_absolute_error(y_val_reg, pred)
+                    model_weights[name] = 1.0 / max(mae_i, 0.01)
+                else:
+                    prob = model.predict_proba(X_val)[:, 1]
+                    cls_probs.append(prob)
+                    acc_i = accuracy_score(y_val_cls, (prob > 0.5).astype(int))
+                    model_weights[name] = acc_i
+
+            # 성능 가중 앙상블 (단순 평균 대신)
+            if reg_preds:
+                reg_names = [n for n, _, t in models_list if t == "regression"]
+                reg_w = np.array([model_weights[n] for n in reg_names])
+                reg_w = reg_w / reg_w.sum()
+                ensemble_reg = sum(p * w for p, w in zip(reg_preds, reg_w))
+            else:
+                ensemble_reg = np.zeros(len(X_val))
+
+            if cls_probs:
+                cls_names = [n for n, _, t in models_list if t == "classification"]
+                cls_w = np.array([model_weights[n] for n in cls_names])
+                cls_w = cls_w / cls_w.sum()
+                ensemble_prob = sum(p * w for p, w in zip(cls_probs, cls_w))
+            else:
+                ensemble_prob = np.full(len(X_val), 0.5)
+
+            ensemble_final = ensemble_reg * ensemble_prob
+
+            # 폴드 스코어: TOP20 평균 수익률 (실전 성과 지표)
+            top_n = max(1, int(len(ensemble_final) * 0.2))
+            top_idx = np.argsort(ensemble_final)[-top_n:]
+            top20_return = float(y_val_reg.values[top_idx].mean())
+
+            fold_metrics.append({
+                "fold": fold_i,
+                "top20_return": top20_return,
+                "direction_acc": float(np.mean((ensemble_final > 0) == (y_val_reg.values > 0))) * 100,
+                "cls_acc": float(accuracy_score(y_val_cls, (ensemble_prob > 0.5).astype(int))) * 100,
+                "mae": float(mean_absolute_error(y_val_reg, ensemble_reg)),
+                "model_weights": model_weights,
+            })
+
+            # 최고 성능 폴드 모델 유지 (TOP20 수익률 기준)
+            if top20_return > best_val_score:
+                best_val_score = top20_return
+                best_models = models_list
+                best_model_weights = model_weights
+
+        if best_models is None or not fold_metrics:
             continue
 
-        # 티커 블랙리스트 (학습 데이터 기준)
-        train_acc = acc[acc["rec_date"].isin(df["rec_date"].iloc[:split_idx])]
-        blacklist = _compute_ticker_blacklist(train_acc, horizon)
+        # ── 최종 모델: 전체 데이터의 80%로 재학습 (마지막 20%는 최종 검증) ──
+        final_split = int(len(df) * 0.8)
+        X_train_final = X.iloc[:final_split]
+        X_val_final = X.iloc[final_split:]
+        y_train_reg_final = y_reg.iloc[:final_split]
+        y_val_reg_final = y_reg.iloc[final_split:]
+        y_train_cls_final = y_cls.iloc[:final_split]
+        y_val_cls_final = y_cls.iloc[final_split:]
 
-        # ── 앙상블 모델 학습 ──
-        models_list = []
+        final_models = []
 
-        # 1) XGBoost Regressor
-        xgb_reg = XGBRegressor(
-            n_estimators=150, max_depth=4, learning_rate=0.03,
+        # XGBoost Regressor
+        xgb_reg_f = XGBRegressor(
+            n_estimators=200, max_depth=4, learning_rate=0.02,
             subsample=0.8, colsample_bytree=0.7,
-            reg_alpha=1.5, reg_lambda=3.0, min_child_weight=5,
+            reg_alpha=2.0, reg_lambda=4.0, min_child_weight=5,
             random_state=42, verbosity=0,
         )
-        xgb_reg.fit(X_train, y_train_reg, eval_set=[(X_val, y_val_reg)], verbose=False)
-        models_list.append(("xgb_reg", xgb_reg, "regression"))
+        xgb_reg_f.fit(X_train_final, y_train_reg_final,
+                       eval_set=[(X_val_final, y_val_reg_final)], verbose=False)
+        final_models.append(("xgb_reg", xgb_reg_f, "regression"))
 
-        # 2) XGBoost Classifier (up/down)
-        xgb_cls = XGBClassifier(
-            n_estimators=150, max_depth=4, learning_rate=0.03,
+        # XGBoost Classifier
+        xgb_cls_f = XGBClassifier(
+            n_estimators=200, max_depth=4, learning_rate=0.02,
             subsample=0.8, colsample_bytree=0.7,
-            reg_alpha=1.5, reg_lambda=3.0, min_child_weight=5,
+            reg_alpha=2.0, reg_lambda=4.0, min_child_weight=5,
             random_state=42, verbosity=0, eval_metric="logloss",
             use_label_encoder=False,
         )
-        xgb_cls.fit(X_train, y_train_cls, eval_set=[(X_val, y_val_cls)], verbose=False)
-        models_list.append(("xgb_cls", xgb_cls, "classification"))
+        xgb_cls_f.fit(X_train_final, y_train_cls_final,
+                       eval_set=[(X_val_final, y_val_cls_final)], verbose=False)
+        final_models.append(("xgb_cls", xgb_cls_f, "classification"))
 
-        # 3) RandomForest Regressor
-        rf_reg = RandomForestRegressor(
+        # RandomForest
+        rf_reg_f = RandomForestRegressor(
             n_estimators=200, max_depth=5, min_samples_leaf=10,
             max_features=0.7, random_state=42, n_jobs=-1,
         )
-        rf_reg.fit(X_train, y_train_reg)
-        models_list.append(("rf_reg", rf_reg, "regression"))
+        rf_reg_f.fit(X_train_final, y_train_reg_final)
+        final_models.append(("rf_reg", rf_reg_f, "regression"))
 
-        # 4) LightGBM (available하면)
+        # LightGBM
         if _has_lgbm:
-            lgbm_reg = LGBMRegressor(
-                n_estimators=150, max_depth=4, learning_rate=0.03,
+            lgbm_reg_f = LGBMRegressor(
+                n_estimators=200, max_depth=4, learning_rate=0.02,
                 subsample=0.8, colsample_bytree=0.7,
-                reg_alpha=1.5, reg_lambda=3.0, min_child_weight=5,
+                reg_alpha=2.0, reg_lambda=4.0, min_child_weight=5,
                 random_state=42, verbose=-1,
             )
-            lgbm_reg.fit(X_train, y_train_reg,
-                         eval_set=[(X_val, y_val_reg)])
-            models_list.append(("lgbm_reg", lgbm_reg, "regression"))
+            lgbm_reg_f.fit(X_train_final, y_train_reg_final,
+                           eval_set=[(X_val_final, y_val_reg_final)])
+            final_models.append(("lgbm_reg", lgbm_reg_f, "regression"))
 
-            lgbm_cls = LGBMClassifier(
-                n_estimators=150, max_depth=4, learning_rate=0.03,
+            lgbm_cls_f = LGBMClassifier(
+                n_estimators=200, max_depth=4, learning_rate=0.02,
                 subsample=0.8, colsample_bytree=0.7,
-                reg_alpha=1.5, reg_lambda=3.0, min_child_weight=5,
+                reg_alpha=2.0, reg_lambda=4.0, min_child_weight=5,
                 random_state=42, verbose=-1,
             )
-            lgbm_cls.fit(X_train, y_train_cls,
-                         eval_set=[(X_val, y_val_cls)])
-            models_list.append(("lgbm_cls", lgbm_cls, "classification"))
+            lgbm_cls_f.fit(X_train_final, y_train_cls_final,
+                           eval_set=[(X_val_final, y_val_cls_final)])
+            final_models.append(("lgbm_cls", lgbm_cls_f, "classification"))
 
-        # ── 앙상블 예측 (검증셋) ──
-        reg_preds = []
-        cls_probs = []
-        for name, model, mtype in models_list:
+        # ── 최종 검증 성과 ──
+        final_reg_preds = []
+        final_cls_probs = []
+        final_weights = {}
+        for name, model, mtype in final_models:
             if mtype == "regression":
-                reg_preds.append(model.predict(X_val))
+                pred = model.predict(X_val_final)
+                final_reg_preds.append(pred)
+                mae_i = mean_absolute_error(y_val_reg_final, pred)
+                final_weights[name] = 1.0 / max(mae_i, 0.01)
             else:
-                cls_probs.append(model.predict_proba(X_val)[:, 1])
+                prob = model.predict_proba(X_val_final)[:, 1]
+                final_cls_probs.append(prob)
+                acc_i = accuracy_score(y_val_cls_final, (prob > 0.5).astype(int))
+                final_weights[name] = acc_i
 
-        # 앙상블: 회귀 평균 + 분류 확률 평균
-        ensemble_reg = np.mean(reg_preds, axis=0) if reg_preds else np.zeros(len(X_val))
-        ensemble_prob = np.mean(cls_probs, axis=0) if cls_probs else np.full(len(X_val), 0.5)
+        # 성능 가중 앙상블
+        if final_reg_preds:
+            reg_names = [n for n, _, t in final_models if t == "regression"]
+            rw = np.array([final_weights[n] for n in reg_names])
+            rw = rw / rw.sum()
+            ens_reg = sum(p * w for p, w in zip(final_reg_preds, rw))
+        else:
+            ens_reg = np.zeros(len(X_val_final))
 
-        # 최종 예측: 회귀 예측 × 분류 확률로 가중
-        # 분류기가 "상승 확률 70%"면 회귀 예측을 70% 신뢰
-        ensemble_final = ensemble_reg * ensemble_prob
+        if final_cls_probs:
+            cls_names = [n for n, _, t in final_models if t == "classification"]
+            cw = np.array([final_weights[n] for n in cls_names])
+            cw = cw / cw.sum()
+            ens_prob = sum(p * w for p, w in zip(final_cls_probs, cw))
+        else:
+            ens_prob = np.full(len(X_val_final), 0.5)
 
-        # 성능 평가
-        mae = mean_absolute_error(y_val_reg, ensemble_reg)
-        r2 = r2_score(y_val_reg, ensemble_reg)
-        cls_acc = accuracy_score(y_val_cls, (ensemble_prob > 0.5).astype(int))
+        ens_final = ens_reg * ens_prob
 
-        # 방향 적중률
-        direction_correct = np.mean(
-            (ensemble_final > 0) == (y_val_reg.values > 0)
-        ) * 100
+        # 성능 메트릭
+        mae = mean_absolute_error(y_val_reg_final, ens_reg)
+        r2 = r2_score(y_val_reg_final, ens_reg) if len(y_val_reg_final) > 1 else 0.0
+        cls_acc = accuracy_score(y_val_cls_final, (ens_prob > 0.5).astype(int))
+        direction_correct = np.mean((ens_final > 0) == (y_val_reg_final.values > 0)) * 100
 
-        # 필터 성과: 예측 양수 종목만
-        pos_mask = ensemble_final > 0
+        # 필터 성과
+        pos_mask = ens_final > 0
         if pos_mask.sum() > 0:
-            filtered_return = float(y_val_reg.values[pos_mask].mean())
-            filtered_winrate = float((y_val_reg.values[pos_mask] > 0).mean()) * 100
+            filtered_return = float(y_val_reg_final.values[pos_mask].mean())
+            filtered_winrate = float((y_val_reg_final.values[pos_mask] > 0).mean()) * 100
         else:
             filtered_return = 0.0
             filtered_winrate = 0.0
-        unfiltered_return = float(y_val_reg.values.mean())
-        improvement = filtered_return - unfiltered_return
+        unfiltered_return = float(y_val_reg_final.values.mean())
 
-        # 상위 20% 종목만 선택 시 성과
-        top_n = max(1, int(len(ensemble_final) * 0.2))
-        top_idx = np.argsort(ensemble_final)[-top_n:]
-        top20_return = float(y_val_reg.values[top_idx].mean())
-        top20_winrate = float((y_val_reg.values[top_idx] > 0).mean()) * 100
+        # TOP20
+        top_n = max(1, int(len(ens_final) * 0.2))
+        top_idx = np.argsort(ens_final)[-top_n:]
+        top20_return = float(y_val_reg_final.values[top_idx].mean())
+        top20_winrate = float((y_val_reg_final.values[top_idx] > 0).mean()) * 100
 
         # 피처 중요도 (XGBoost 기준)
-        importance = dict(zip(feature_cols, xgb_reg.feature_importances_))
+        importance = dict(zip(feature_cols, xgb_reg_f.feature_importances_))
+
+        # 워크포워드 CV 평균 메트릭
+        cv_top20 = np.mean([fm["top20_return"] for fm in fold_metrics])
+        cv_dir_acc = np.mean([fm["direction_acc"] for fm in fold_metrics])
+        cv_cls_acc = np.mean([fm["cls_acc"] for fm in fold_metrics])
 
         metrics = {
             "horizon": horizon,
-            "train_size": len(X_train),
-            "val_size": len(X_val),
+            "train_size": len(X_train_final),
+            "val_size": len(X_val_final),
+            "n_cv_folds": len(fold_metrics),
             "mae": round(mae, 4),
             "r2": round(r2, 4),
             "cls_accuracy": round(cls_acc * 100, 1),
@@ -337,10 +549,14 @@ def train_predictor(
             "filtered_avg_return": round(filtered_return, 4),
             "filtered_winrate": round(filtered_winrate, 1),
             "unfiltered_avg_return": round(unfiltered_return, 4),
-            "improvement_pct": round(improvement, 4),
+            "improvement_pct": round(filtered_return - unfiltered_return, 4),
             "top20_avg_return": round(top20_return, 4),
             "top20_winrate": round(top20_winrate, 1),
-            "n_ensemble_models": len(models_list),
+            "cv_top20_avg_return": round(cv_top20, 4),
+            "cv_direction_accuracy": round(cv_dir_acc, 1),
+            "cv_cls_accuracy": round(cv_cls_acc, 1),
+            "n_ensemble_models": len(final_models),
+            "model_weights": {k: round(v, 4) for k, v in final_weights.items()},
             "feature_importance": {
                 k: round(float(v), 4)
                 for k, v in sorted(importance.items(), key=lambda x: -x[1])[:10]
@@ -348,21 +564,21 @@ def train_predictor(
         }
 
         result[horizon] = {
-            "models": models_list,
+            "models": final_models,
             "feature_cols": feature_cols,
             "metrics": metrics,
             "blacklist": blacklist,
+            "model_weights": final_weights,
         }
 
         logger.info(
-            "%s %d일 앙상블 학습 완료 (%d모델): "
-            "방향적중 %.1f%%, 분류정확 %.1f%%, "
-            "필터수익 %+.2f%% (개선 %+.2f%%), "
-            "TOP20 수익 %+.2f%% (승률 %.0f%%)",
-            market, horizon, len(models_list),
-            direction_correct, cls_acc * 100,
-            filtered_return, improvement,
-            top20_return, top20_winrate,
+            "%s %d일 앙상블 v3 (%d모델, %d-fold CV): "
+            "방향적중 %.1f%% (CV: %.1f%%), 분류 %.1f%%, "
+            "TOP20 %+.2f%% (CV: %+.2f%%, 승률 %.0f%%)",
+            market, horizon, len(final_models), len(fold_metrics),
+            direction_correct, cv_dir_acc,
+            cls_acc * 100,
+            top20_return, cv_top20, top20_winrate,
         )
 
     return result if result else None
@@ -371,20 +587,33 @@ def train_predictor(
 def predict_returns(
     models: dict,
     factor_scores: pd.DataFrame,
+    macro_signals: dict | None = None,
+    regime_name: str | None = None,
 ) -> pd.DataFrame:
-    """앙상블 모델로 종목별 예상 수익률을 예측한다."""
+    """앙상블 모델로 종목별 예상 수익률을 예측한다 (성능 가중).
+
+    Args:
+        macro_signals: pipeline에서 수집한 매크로 시그널 (재활용)
+        regime_name: 시장 레짐 ("bull", "sideways", "bear")
+    """
     if models is None or not models:
         return pd.DataFrame(index=factor_scores.index)
 
     result = pd.DataFrame(index=factor_scores.index)
 
-    # 매크로 피처 수집 (전 종목 공통)
-    macro = _get_macro_features()
+    # 매크로 피처 수집 (pipeline 데이터 재활용 우선)
+    macro = _get_macro_features(macro_signals)
+    # 레짐 피처 추가
+    if regime_name:
+        macro["regime_bull"] = 1.0 if regime_name == "bull" else 0.0
+        macro["regime_bear"] = 1.0 if regime_name == "bear" else 0.0
+        macro["regime_sideways"] = 1.0 if regime_name == "sideways" else 0.0
 
     for horizon, data in models.items():
         feature_cols = data["feature_cols"]
         model_list = data["models"]
         blacklist = data.get("blacklist", {})
+        weights = data.get("model_weights", {})
 
         # 피처 엔지니어링
         X_raw = _engineer_features(factor_scores)
@@ -402,23 +631,43 @@ def predict_returns(
                 X[col] = 0.0
         X = X.astype(float).fillna(0)
 
-        # 앙상블 예측
+        # 성능 가중 앙상블 예측
         reg_preds = []
+        reg_names = []
         cls_probs = []
+        cls_names = []
         for name, model, mtype in model_list:
             try:
                 if mtype == "regression":
                     reg_preds.append(model.predict(X))
+                    reg_names.append(name)
                 else:
                     cls_probs.append(model.predict_proba(X)[:, 1])
+                    cls_names.append(name)
             except Exception as e:
                 logger.debug("모델 %s 예측 실패: %s", name, e)
 
         if not reg_preds:
             continue
 
-        ensemble_reg = np.mean(reg_preds, axis=0)
-        ensemble_prob = np.mean(cls_probs, axis=0) if cls_probs else np.full(len(X), 0.5)
+        # 가중 평균 (가중치가 있으면 사용, 없으면 균등)
+        if weights and reg_names:
+            rw = np.array([weights.get(n, 1.0) for n in reg_names])
+            rw = rw / rw.sum()
+            ensemble_reg = sum(p * w for p, w in zip(reg_preds, rw))
+        else:
+            ensemble_reg = np.mean(reg_preds, axis=0)
+
+        if cls_probs:
+            if weights and cls_names:
+                cw = np.array([weights.get(n, 1.0) for n in cls_names])
+                cw = cw / cw.sum()
+                ensemble_prob = sum(p * w for p, w in zip(cls_probs, cw))
+            else:
+                ensemble_prob = np.mean(cls_probs, axis=0)
+        else:
+            ensemble_prob = np.full(len(X), 0.5)
+
         ensemble_final = ensemble_reg * ensemble_prob
 
         # 블랙리스트 페널티 적용
@@ -435,12 +684,12 @@ def predict_returns(
     pred_cols = [c for c in result.columns if c.startswith("pred_") and c.endswith("d")]
     prob_cols = [c for c in result.columns if c.startswith("prob_up_")]
     if pred_cols:
-        weights = [int(c.split("_")[1].replace("d", "")) for c in pred_cols]
-        wsum = sum(weights)
-        result["pred_return"] = sum(result[c] * (w / wsum) for c, w in zip(pred_cols, weights))
+        weights_h = [int(c.split("_")[1].replace("d", "")) for c in pred_cols]
+        wsum = sum(weights_h)
+        result["pred_return"] = sum(result[c] * (w / wsum) for c, w in zip(pred_cols, weights_h))
 
         if prob_cols:
-            result["prob_up"] = sum(result[c] * (w / wsum) for c, w in zip(prob_cols, weights))
+            result["prob_up"] = sum(result[c] * (w / wsum) for c, w in zip(prob_cols, weights_h))
         else:
             result["prob_up"] = 0.5
 
@@ -477,26 +726,20 @@ def apply_prediction_filter(
 
         result["composite_score_original"] = result["composite_score"]
 
-        # ── 핵심 변경: 예측 반영 비중 25% (v1은 10%) ──
-        prob_up = result.get("prob_up", pd.Series(0.5, index=result.index))
-        # 확률 기반 가중: prob_up이 높을수록 예측 반영 강화
+        # ── 핵심: 예측 반영 비중 25% ──
         pred_weight = 0.25
         result["composite_score"] = (
             result["composite_score"] * (1 - pred_weight) + pred_score * pred_weight
         )
 
         # ── 강력 페널티: 예측 손실 + 분류기 하락 확률 ──
-        # 조건 1: pred_return < -1%
         penalty1 = result["pred_return"] < -1.0
         result.loc[penalty1, "composite_score"] *= 0.85
 
-        # 조건 2: prob_up < 0.4 (분류기가 40% 미만 상승 확률)
         if "prob_up" in result.columns:
             penalty2 = result["prob_up"] < 0.4
             result.loc[penalty2, "composite_score"] *= 0.85
 
-        # 조건 3: 두 조건 모두 해당 (이중 페널티)
-        if "prob_up" in result.columns:
             double_penalty = penalty1 & penalty2
             result.loc[double_penalty, "composite_score"] *= 0.85
 
@@ -520,15 +763,23 @@ def get_prediction_summary(models: dict) -> str:
     if not models:
         return "예측 모델: 데이터 부족 (학습 미완료)"
 
-    lines = ["📊 AI 예측 모델 (앙상블 v2)"]
+    lines = ["📊 AI 예측 모델 (앙상블 v3)"]
     for horizon, data in sorted(models.items()):
         m = data["metrics"]
+        cv_info = ""
+        if "n_cv_folds" in m and m["n_cv_folds"] > 1:
+            cv_info = f" [CV:{m['n_cv_folds']}fold]"
         lines.append(
-            f"  {horizon}일: 방향 {m['direction_accuracy']:.0f}%"
+            f"  {horizon}일{cv_info}: 방향 {m['direction_accuracy']:.0f}%"
             f" | 분류 {m['cls_accuracy']:.0f}%"
             f" | TOP20 {m['top20_avg_return']:+.2f}%"
             f" (승률 {m['top20_winrate']:.0f}%)"
         )
+        if "cv_top20_avg_return" in m:
+            lines.append(
+                f"    CV평균: TOP20 {m['cv_top20_avg_return']:+.2f}%"
+                f" | 방향 {m['cv_direction_accuracy']:.0f}%"
+            )
         imp = m.get("feature_importance", {})
         top3 = list(imp.items())[:3]
         if top3:

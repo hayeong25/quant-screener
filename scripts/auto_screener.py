@@ -603,7 +603,12 @@ def comprehensive_scoring(
     try:
         _pred_models = train_predictor(PROJECT_ROOT / "output", market=_mkt)
         if _pred_models:
-            _predictions = predict_returns(_pred_models, scored)
+            _macro = kwargs.get("macro_signals")
+            _regime_label = _regime.label if _regime is not None else None
+            _predictions = predict_returns(
+                _pred_models, scored,
+                macro_signals=_macro, regime_name=_regime_label,
+            )
             scored = apply_prediction_filter(scored, _predictions, top_n=top_n)
             _prediction_summary = get_prediction_summary(_pred_models)
             logger.info("ML 예측 필터 적용 완료: %d종목", len(scored))
@@ -1223,7 +1228,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     # 7) 종합 스코어링
     screening, portfolio = comprehensive_scoring(
         factor_df, trend, sector_outlook, config_dir, top_n=top_n, market=market,
-        regime=regime_info,
+        regime=regime_info, macro_signals=macro_signals,
     )
 
     # 동적 벤치마크 갱신 (유니버스 중앙값 → benchmarks_dynamic.json)

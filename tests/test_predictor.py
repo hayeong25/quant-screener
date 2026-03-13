@@ -1,4 +1,4 @@
-"""ML 예측 모듈 v2 테스트 (앙상블 + 피처 확장)."""
+"""ML 예측 모듈 v3 테스트 (앙상블 + 워크포워드 CV + 기술적 피처)."""
 
 from __future__ import annotations
 
@@ -88,6 +88,27 @@ class TestFeatureEngineering:
         result = _engineer_features(df)
         # NaN은 0으로 대체되어야 함
         assert not result["composite_score"].isna().any()
+
+    def test_engineer_features_technical_indicators(self):
+        """RSI/MA20 기술적 피처 파생 검증."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0],
+            "timing_score": [2],
+            "score_risk": [70.0],
+            "score_quality": [60.0],
+            "score_value": [75.0],
+            "score_momentum": [50.0],
+            "score_growth": [40.0],
+            "rsi_14": [25.0],  # 과매도
+            "ma20_distance_pct": [-7.0],  # MA20 하방 이탈
+        })
+        result = _engineer_features(df)
+        assert result.loc[0, "rsi_oversold"] == 1.0
+        assert result.loc[0, "rsi_overbought"] == 0.0
+        assert result.loc[0, "below_ma20"] == 1.0
+        assert result.loc[0, "far_below_ma20"] == 1.0
+        assert "value_rsi_signal" in result.columns
 
 
 class TestTickerBlacklist:
@@ -227,7 +248,7 @@ class TestApplyPredictionFilter:
 class TestGetPredictionSummary:
     """요약 테스트."""
 
-    def test_summary_format_v2(self):
+    def test_summary_format_v3(self):
         from src.scoring.predictor import get_prediction_summary
         models = {
             7: {
@@ -236,6 +257,9 @@ class TestGetPredictionSummary:
                     "cls_accuracy": 62.0,
                     "top20_avg_return": 1.5,
                     "top20_winrate": 70.0,
+                    "n_cv_folds": 3,
+                    "cv_top20_avg_return": 1.2,
+                    "cv_direction_accuracy": 63.0,
                     "feature_importance": {"value_x_risk": 0.2, "score_value": 0.18},
                 }
             }
@@ -244,10 +268,62 @@ class TestGetPredictionSummary:
         assert "앙상블" in summary
         assert "7일" in summary
         assert "TOP20" in summary
+        assert "CV" in summary
 
     def test_empty_summary(self):
         from src.scoring.predictor import get_prediction_summary
         assert "데이터 부족" in get_prediction_summary({})
+
+
+class TestMacroFeatures:
+    """매크로 피처 파이프라인 통합 테스트."""
+
+    def test_macro_from_pipeline_signals(self):
+        """pipeline macro_signals가 있으면 API 호출 없이 재활용."""
+        from src.scoring.predictor import _get_macro_features
+        signals = {
+            "fear_greed_value": 22.0,
+            "vix_level": 30.0,
+            "vix_ma20": 20.0,
+            "yield_curve_spread": -0.5,
+            "yield_curve_signal": "inverted",
+            "market_breadth_score": -0.7,
+        }
+        result = _get_macro_features(signals)
+        assert result["fear_greed"] == 22.0
+        assert result["fear_greed_extreme_fear"] == 1.0
+        assert result["vix_high"] == 1.0
+        assert result["vix_above_ma20"] == 1.0
+        assert result["yield_curve_inverted"] == 1.0
+        assert result["market_breadth"] == -0.7
+
+    def test_macro_without_signals_uses_defaults(self):
+        """macro_signals=None이면 기본값 폴백."""
+        from src.scoring.predictor import _get_macro_features
+        result = _get_macro_features(None)
+        assert "fear_greed" in result
+        assert "vix_level" in result
+        assert "yield_curve_spread" in result
+
+
+class TestWalkForwardSplit:
+    """워크포워드 분할 테스트."""
+
+    def test_walk_forward_produces_folds(self):
+        from src.scoring.predictor import _walk_forward_split
+        folds = list(_walk_forward_split(200, n_folds=3, gap=5))
+        assert len(folds) >= 1
+        for train_idx, val_idx in folds:
+            # 학습 데이터가 검증 데이터보다 앞에 위치
+            assert train_idx.max() < val_idx.min()
+            # gap 존재
+            assert val_idx.min() - train_idx.max() > 1
+
+    def test_walk_forward_small_data_fallback(self):
+        """데이터가 적으면 단순 70/30 폴백."""
+        from src.scoring.predictor import _walk_forward_split
+        folds = list(_walk_forward_split(30, n_folds=3, gap=5))
+        assert len(folds) == 1  # 단일 분할
 
 
 class TestStopLossUpdate:
