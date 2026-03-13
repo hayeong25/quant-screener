@@ -183,7 +183,17 @@ def compute_sell_signals(
 
     # 수익 구간에서는 더 타이트한 트레일링 스톱 적용 (수익 보호)
     _profit_ts_pct = cfg.get("profit_trailing_stop_pct", 5.0)
-    _effective_ts_pct = _profit_ts_pct if pnl_pct >= cfg["partial_profit_pct"] else cfg["trailing_stop_pct"]
+    _base_ts_pct = cfg["trailing_stop_pct"]
+    # 변동성 적응: 고변동성 종목만 스톱 확대 (기본값 이하로 축소하지 않음)
+    _daily_ret = ts.pct_change(fill_method=None).dropna()
+    if len(_daily_ret) > 10:
+        _daily_vol = float(_daily_ret.std())
+        _vol_annual = _daily_vol * (252 ** 0.5) * 100
+        # 30% 변동성 = 1.0배, 높을수록 넓게 (1.0~1.5배, 축소 없음)
+        _vol_scale = max(1.0, min(1.5, _vol_annual / 30.0))
+        _base_ts_pct = _base_ts_pct * _vol_scale
+        _profit_ts_pct = _profit_ts_pct * _vol_scale
+    _effective_ts_pct = _profit_ts_pct if pnl_pct >= cfg["partial_profit_pct"] else _base_ts_pct
 
     if high_since_buy > cost_price:
         trailing_stop_price = high_since_buy * (1 - _effective_ts_pct / 100)
