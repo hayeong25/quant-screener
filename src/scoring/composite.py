@@ -102,7 +102,7 @@ class CompositeScorer:
 
                 # RSI 비선형 변환: 60이 최고점(100), 50/70에서 0, 양 극단 페널티
                 if factor.name == "rsi_14":
-                    raw = raw.astype(float)
+                    raw = raw.astype(float).copy()  # 원본 DataFrame 보호
                     mid = (raw > 50) & (raw < 70)
                     high = raw >= 70
                     low = raw <= 50
