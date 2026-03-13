@@ -455,3 +455,46 @@ class TestPeriodReturnNaN:
         assert isinstance(result, BacktestResult)
         # B가 notna().any()=True이므로 포함되어야 하지만 크래시 없어야 함
         assert len(result.portfolio_returns) > 0
+
+
+# ── MDD 엣지 케이스 ─────────────────────────────────────────────────
+
+
+class TestMDDEdgeCases:
+    """max_drawdown 엣지 케이스 테스트."""
+
+    def test_total_loss_returns_minus_one(self):
+        """100% 손실 시 MDD = -1.0."""
+        returns = pd.Series([-1.0])
+        mdd = PerformanceMetrics.max_drawdown(returns)
+        assert mdd == pytest.approx(-1.0, abs=1e-10)
+
+    def test_total_loss_then_recovery(self):
+        """100% 손실 후 회복 불가 — MDD = -1.0."""
+        returns = pd.Series([-1.0, 0.5, 0.5])
+        mdd = PerformanceMetrics.max_drawdown(returns)
+        assert mdd == pytest.approx(-1.0, abs=1e-10)
+
+    def test_gradual_total_loss(self):
+        """점진적 100% 손실 — cumulative가 0에 도달."""
+        returns = pd.Series([-0.5, -0.5, -0.5, -0.5])
+        mdd = PerformanceMetrics.max_drawdown(returns)
+        assert mdd <= -0.8  # 거의 완전 손실 (0.5^4 = 0.0625 → ~93.75% 손실)
+
+    def test_no_drawdown(self):
+        """손실 없는 경우 MDD = 0."""
+        returns = pd.Series([0.01, 0.02, 0.01, 0.03])
+        mdd = PerformanceMetrics.max_drawdown(returns)
+        assert mdd == pytest.approx(0.0, abs=1e-10)
+
+    def test_single_small_loss(self):
+        """단일 소폭 손실."""
+        returns = pd.Series([0.1, -0.05, 0.1])
+        mdd = PerformanceMetrics.max_drawdown(returns)
+        assert -0.06 < mdd < 0.0
+
+    def test_all_zero_returns(self):
+        """모든 수익률이 0이면 MDD = 0."""
+        returns = pd.Series([0.0, 0.0, 0.0])
+        mdd = PerformanceMetrics.max_drawdown(returns)
+        assert mdd == pytest.approx(0.0, abs=1e-10)

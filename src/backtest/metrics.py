@@ -67,9 +67,12 @@ class PerformanceMetrics:
             return 0.0
         cumulative = (1 + returns).cumprod()
         peak = cumulative.cummax()
-        drawdown = (cumulative - peak) / peak
+        drawdown = (cumulative - peak) / peak.replace(0, np.nan)
         mdd = drawdown.min()
-        return float(mdd) if pd.notna(mdd) else 0.0
+        # peak=0 (100% 손실) 시 drawdown이 NaN → -1.0 (완전 손실)
+        if pd.isna(mdd):
+            return -1.0 if (cumulative <= 0).any() else 0.0
+        return float(mdd)
 
     @staticmethod
     def calmar_ratio(returns: pd.Series) -> float:
