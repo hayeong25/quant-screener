@@ -744,6 +744,8 @@ def comprehensive_scoring(
         _conv_strength = pd.Series(0.0, index=combined.index)  # 소프트 컨빅션 점수
         for sc in _score_cols_for_conv:
             _sc_vals = scored.loc[combined.index, sc]
+            if _sc_vals.isna().all():
+                continue
             _sc_median = _sc_vals.median()
             _above = _sc_vals >= _sc_median
             _conv_count += _above.astype(int)
