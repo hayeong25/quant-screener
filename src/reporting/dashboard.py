@@ -1001,6 +1001,7 @@ with _col_etf:
         st.warning("배당 ETF 데이터를 불러오지 못했습니다.")
 
 # ── AI 예측 모델 요약 (prediction_summary 파일에서 로드) ──
+_output_dir = ROOT / "output"
 _pred_summary_path = _output_dir / f"prediction_summary_{_market_code}.txt"
 if _pred_summary_path.exists():
     try:
