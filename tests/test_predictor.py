@@ -352,6 +352,15 @@ class TestPredictReturns:
         result = predict_returns(None, factor_scores)
         assert result.empty or len(result.columns) == 0
 
+    def test_predict_empty_dict_models(self):
+        """models={}도 None과 동일하게 빈 DataFrame 반환."""
+        from src.scoring.predictor import predict_returns
+        factor_scores = pd.DataFrame({"composite_score": [80, 75]}, index=["A", "B"])
+        result = predict_returns({}, factor_scores)
+        assert result.empty or len(result.columns) == 0
+        # 인덱스가 입력과 동일한지 확인
+        assert list(result.index) == ["A", "B"]
+
 
 class TestApplyPredictionFilter:
     """예측 필터 v2 테스트."""

@@ -227,3 +227,49 @@ class TestLoadBenchmarks:
         assert mkt["pe"] == 18
         assert sec["Tech"]["pe"] == 25
         assert ind["Biotech"]["pe"] == 30
+
+
+class TestAssessHoldingEdgeCases:
+    """assess_holding 극단 케이스 테스트."""
+
+    def test_nan_pnl_pct(self):
+        """pnl_pct=NaN → 크래시 없이 결과 반환."""
+        ts = pd.Series(np.linspace(100, 110, 60))
+        buy_rec, sell_rec, qty = assess_holding(ts, float("nan"), {})
+        assert isinstance(buy_rec, str)
+        assert isinstance(sell_rec, str)
+        assert isinstance(qty, str)
+
+    def test_extreme_loss_minus_99(self):
+        """pnl_pct=-99% → 매도 관련 추천."""
+        ts = pd.Series(np.linspace(100, 10, 60))
+        buy_rec, sell_rec, qty = assess_holding(ts, -99.0, {})
+        assert isinstance(buy_rec, str)
+        assert "손절" in sell_rec or "매도" in sell_rec or "검토" in sell_rec
+
+    def test_extreme_gain_plus_500(self):
+        """pnl_pct=+500% → 크래시 없이 결과 반환."""
+        ts = pd.Series(np.linspace(100, 600, 60))
+        buy_rec, sell_rec, qty = assess_holding(ts, 500.0, {})
+        assert isinstance(buy_rec, str)
+        assert isinstance(sell_rec, str)
+
+    def test_empty_price_series(self):
+        """빈 Series → 크래시 없이 결과 반환."""
+        ts = pd.Series(dtype=float)
+        buy_rec, sell_rec, qty = assess_holding(ts, 0.0, {})
+        assert isinstance(buy_rec, str)
+
+    def test_all_nan_fundamentals(self):
+        """모든 펀더멘털 NaN → 크래시 없이 결과 반환."""
+        ts = pd.Series(np.linspace(100, 105, 60))
+        fund = {
+            "returnOnEquity": float("nan"),
+            "forwardPE": float("nan"),
+            "grossMargins": float("nan"),
+            "debtToEquity": float("nan"),
+            "currentRatio": float("nan"),
+        }
+        buy_rec, sell_rec, qty = assess_holding(ts, 5.0, fund)
+        assert isinstance(buy_rec, str)
+        assert isinstance(sell_rec, str)
