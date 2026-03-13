@@ -576,3 +576,177 @@ class TestFactorWeightSum:
             cfg = yaml.safe_load(f)
         total = sum(cat["weight"] for cat in cfg["categories"].values())
         assert abs(total - 1.0) < 0.01, f"factors_conservative.yaml weight sum: {total}"
+
+
+# ── 피처 엔지니어링 엣지 케이스 ─────────────────────────────────────
+
+class TestFeatureEngineeringEdgeCases:
+    """_engineer_features 추가 엣지 케이스."""
+
+    def test_empty_dataframe(self):
+        """빈 DataFrame → 빈 결과."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame()
+        result = _engineer_features(df)
+        assert result.empty
+
+    def test_only_composite_score(self):
+        """composite_score만 있어도 크래시 없음."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({"composite_score": [80.0, 60.0]})
+        result = _engineer_features(df)
+        assert "composite_score" in result.columns
+        assert len(result) == 2
+
+    def test_all_nan_scores(self):
+        """모든 스코어가 NaN이면 0으로 채워짐."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [float("nan")] * 3,
+            "timing_score": [float("nan")] * 3,
+            "score_risk": [float("nan")] * 3,
+            "score_quality": [float("nan")] * 3,
+            "score_value": [float("nan")] * 3,
+            "score_momentum": [float("nan")] * 3,
+            "score_growth": [float("nan")] * 3,
+        })
+        result = _engineer_features(df)
+        # 모든 기본 피처가 0으로 채워져야 함
+        for col in ["composite_score", "score_risk", "score_value"]:
+            assert not result[col].isna().any()
+            assert (result[col] == 0.0).all()
+
+    def test_zero_momentum_no_division_error(self):
+        """score_momentum=0 → value_over_momentum에서 0으로 나누기 없음."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0],
+            "timing_score": [2],
+            "score_risk": [70.0],
+            "score_quality": [60.0],
+            "score_value": [75.0],
+            "score_momentum": [0.0],
+            "score_growth": [0.0],
+        })
+        result = _engineer_features(df)
+        assert np.isfinite(result.loc[0, "value_over_momentum"])
+        assert np.isfinite(result.loc[0, "risk_over_growth"])
+
+    def test_extreme_rsi_values(self):
+        """RSI 극값(0, 100) 처리."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0, 80.0],
+            "timing_score": [2, 2],
+            "score_risk": [70.0, 70.0],
+            "score_quality": [60.0, 60.0],
+            "score_value": [75.0, 75.0],
+            "score_momentum": [50.0, 50.0],
+            "score_growth": [40.0, 40.0],
+            "rsi_14": [0.0, 100.0],
+        })
+        result = _engineer_features(df)
+        assert result.loc[0, "rsi_oversold"] == 1.0
+        assert result.loc[1, "rsi_overbought"] == 1.0
+
+    def test_string_scores_coerced(self):
+        """문자열 스코어 → pd.to_numeric으로 변환."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": ["80.0", "invalid"],
+            "timing_score": ["2", "bad"],
+            "score_risk": ["70.0", "50.0"],
+            "score_quality": ["60.0", "40.0"],
+            "score_value": ["75.0", "55.0"],
+            "score_momentum": ["50.0", "30.0"],
+            "score_growth": ["40.0", "20.0"],
+        })
+        result = _engineer_features(df)
+        # "invalid" → NaN → 0.0
+        assert result.loc[1, "composite_score"] == 0.0
+        assert result.loc[1, "timing_score"] == 0.0
+
+    def test_garp_score_calculation(self):
+        """GARP 점수 = (value+quality+risk) / 3."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0],
+            "timing_score": [2],
+            "score_risk": [60.0],
+            "score_quality": [90.0],
+            "score_value": [75.0],
+            "score_momentum": [50.0],
+            "score_growth": [40.0],
+        })
+        result = _engineer_features(df)
+        expected_garp = (75.0 + 90.0 + 60.0) / 3
+        assert abs(result.loc[0, "garp_score"] - expected_garp) < 1e-6
+
+    def test_score_consistency_calculation(self):
+        """스코어 일관성: 분산 낮으면 consistency 높음."""
+        from src.scoring.predictor import _engineer_features
+        # 균일 점수 → 일관성 높음
+        df_uniform = pd.DataFrame({
+            "composite_score": [50.0],
+            "timing_score": [0],
+            "score_risk": [50.0],
+            "score_quality": [50.0],
+            "score_value": [50.0],
+            "score_momentum": [50.0],
+            "score_growth": [50.0],
+        })
+        # 불균일 점수 → 일관성 낮음
+        df_diverse = pd.DataFrame({
+            "composite_score": [50.0],
+            "timing_score": [0],
+            "score_risk": [10.0],
+            "score_quality": [90.0],
+            "score_value": [20.0],
+            "score_momentum": [80.0],
+            "score_growth": [50.0],
+        })
+        r1 = _engineer_features(df_uniform)
+        r2 = _engineer_features(df_diverse)
+        assert r1.loc[0, "score_consistency"] > r2.loc[0, "score_consistency"]
+
+
+class TestPredictionFilterEdgeCases:
+    """apply_prediction_filter 엣지 케이스."""
+
+    def test_empty_predictions(self):
+        """빈 predictions → scored 그대로 반환."""
+        from src.scoring.predictor import apply_prediction_filter
+        scored = pd.DataFrame({
+            "composite_score": [80.0, 70.0],
+            "rank": [1, 2],
+        }, index=["A", "B"])
+        predictions = pd.DataFrame()
+        result = apply_prediction_filter(scored, predictions)
+        assert result.loc["A", "composite_score"] == 80.0
+
+    def test_mismatched_index(self):
+        """predictions에 없는 종목은 원래 점수 유지."""
+        from src.scoring.predictor import apply_prediction_filter
+        scored = pd.DataFrame({
+            "composite_score": [80.0, 70.0],
+            "rank": [1, 2],
+        }, index=["A", "B"])
+        predictions = pd.DataFrame({
+            "pred_return": [5.0],
+            "prob_up": [0.8],
+            "pred_signal": ["매수"],
+            "pred_confidence": [3.0],
+        }, index=["A"])
+        result = apply_prediction_filter(scored, predictions)
+        # B는 predictions에 없으므로 원래 점수
+        assert result.loc["B", "composite_score"] == 70.0
+
+    def test_none_predictions(self):
+        """predictions=None → scored 그대로."""
+        from src.scoring.predictor import apply_prediction_filter
+        scored = pd.DataFrame({
+            "composite_score": [80.0],
+            "rank": [1],
+        }, index=["A"])
+        result = apply_prediction_filter(scored, None)
+        assert result.loc["A", "composite_score"] == 80.0

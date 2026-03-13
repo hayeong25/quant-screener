@@ -220,6 +220,59 @@ class TestSplitAndSend:
         assert _split_and_send(msg) is True
         mock_send.assert_called_once_with(msg)
 
+    @patch("src.notification.telegram._send_message", return_value=True)
+    @patch("src.notification.telegram.time.sleep")
+    def test_html_code_tag_balanced_after_split(self, mock_sleep, mock_send):
+        """<code> 태그가 청크 경계에서 잘려도 자동 보정."""
+        header = "<code>Section</code>\n"
+        body = "line\n" * 200
+        msg = header + body + "<code>Another</code>"
+        result = _split_and_send(msg)
+        assert result is True
+        for call in mock_send.call_args_list:
+            chunk = call[0][0]
+            assert chunk.count("<code>") + chunk.count("<code ") == chunk.count("</code>")
+
+    @patch("src.notification.telegram._send_message", return_value=True)
+    @patch("src.notification.telegram.time.sleep")
+    def test_html_italic_tag_balanced_after_split(self, mock_sleep, mock_send):
+        """<i> 태그가 청크 경계에서 잘려도 자동 보정."""
+        header = "<i>Italic Title</i>\n"
+        body = "line\n" * 200
+        msg = header + body + "<i>Another</i>"
+        result = _split_and_send(msg)
+        assert result is True
+        for call in mock_send.call_args_list:
+            chunk = call[0][0]
+            assert chunk.count("<i>") + chunk.count("<i ") == chunk.count("</i>")
+
+    @patch("src.notification.telegram._send_message", return_value=True)
+    @patch("src.notification.telegram.time.sleep")
+    def test_html_pre_tag_balanced_after_split(self, mock_sleep, mock_send):
+        """<pre> 태그가 청크 경계에서 잘려도 자동 보정."""
+        header = "<pre>Preformatted</pre>\n"
+        body = "line\n" * 200
+        msg = header + body + "<pre>More</pre>"
+        result = _split_and_send(msg)
+        assert result is True
+        for call in mock_send.call_args_list:
+            chunk = call[0][0]
+            assert chunk.count("<pre>") + chunk.count("<pre ") == chunk.count("</pre>")
+
+    @patch("src.notification.telegram._send_message", return_value=True)
+    @patch("src.notification.telegram.time.sleep")
+    def test_mixed_html_tags_all_balanced(self, mock_sleep, mock_send):
+        """<b>, <code>, <i> 혼합 메시지도 모두 보정."""
+        msg = "<b>Bold</b>\n<code>Code</code>\n<i>Italic</i>\n" + "line\n" * 200
+        result = _split_and_send(msg)
+        assert result is True
+        for call in mock_send.call_args_list:
+            chunk = call[0][0]
+            for tag in ["b", "code", "i"]:
+                open_c = chunk.count(f"<{tag}>") + chunk.count(f"<{tag} ")
+                close_c = chunk.count(f"</{tag}>")
+                assert open_c == close_c, f"Unbalanced <{tag}>: {open_c} open, {close_c} close"
+
 
 # ── 가격 시계열 헬퍼 ──────────────────────────────────────────────────────
 

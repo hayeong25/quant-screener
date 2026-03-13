@@ -883,14 +883,14 @@ def apply_prediction_filter(
         model_confidence: CV TOP20 승률 (0~1). 높을수록 예측 반영 비중 증가.
             None이면 기본 25%.
     """
-    if predictions.empty or "pred_return" not in predictions.columns:
+    if predictions is None or predictions.empty or "pred_return" not in predictions.columns:
         return scored_df
 
     result = scored_df.copy()
 
     for col in predictions.columns:
         if col not in result.columns:
-            result[col] = predictions[col]
+            result[col] = predictions[col].reindex(result.index)
 
     if "pred_return" in result.columns and "composite_score" in result.columns:
         pred_norm = result["pred_return"].clip(-5, 5)
@@ -904,9 +904,10 @@ def apply_prediction_filter(
             pred_weight = min(0.35, max(0.15, (model_confidence - 0.4) * 1.0))
         else:
             pred_weight = 0.25
-        result["composite_score"] = (
-            result["composite_score"] * (1 - pred_weight) + pred_score * pred_weight
-        )
+        # 예측 없는 종목은 원래 점수 유지 (pred_score NaN → 블렌딩 시 원래 점수)
+        _has_pred = pred_score.notna()
+        blended = result["composite_score"] * (1 - pred_weight) + pred_score * pred_weight
+        result["composite_score"] = result["composite_score"].where(~_has_pred, blended)
 
         # ── 강력 페널티: 예측 손실 + 분류기 하락 확률 ──
         penalty1 = result["pred_return"] < -1.0

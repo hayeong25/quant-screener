@@ -1167,9 +1167,8 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     with ThreadPoolExecutor(max_workers=2) as ex:
         _f_sector = ex.submit(_task_sector)
         _f_universe = ex.submit(_task_universe)
-
-    sector_outlook = _f_sector.result()
-    _uni_result = _f_universe.result()
+        sector_outlook = _f_sector.result()
+        _uni_result = _f_universe.result()
     if market == "KR":
         tickers, name_map, kr_sector_map = _uni_result
     else:
@@ -1196,8 +1195,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         _f_prices = ex.submit(_task_prices)
         _f_bm = ex.submit(_task_benchmark)
         _f_fund = ex.submit(_task_fundamentals)
-
-    _raw = _f_prices.result()
+        _raw = _f_prices.result()
     if _raw.empty:
         return False
     close = _raw["Close"]

@@ -288,3 +288,82 @@ class TestCustomConstraints:
         # min_stocks=100 → 무조건 경고
         report = analyze_portfolio_risk(w, prices, constraints={"min_stocks": 100})
         assert any("종목 수 부족" in w for w in report.warnings)
+
+
+# ── 엣지 케이스 ─────────────────────────────────────────────────────
+
+class TestEdgeCases:
+    def test_all_tickers_missing_from_prices(self):
+        """모든 티커가 가격에 없으면 → 종목 수 부족."""
+        prices = _make_prices(["X", "Y"])
+        w = pd.Series([0.5, 0.5], index=["A", "B"])
+        report = analyze_portfolio_risk(w, prices)
+        assert "종목 수 부족" in report.warnings
+
+    def test_nan_weights_filled_with_zero(self):
+        """NaN 비중은 0으로 채워져야 한다."""
+        tickers = ["A", "B", "C"]
+        prices = _make_prices(tickers)
+        w = pd.Series([0.5, float("nan"), 0.5], index=tickers)
+        report = analyze_portfolio_risk(w, prices)
+        assert isinstance(report, RiskReport)
+
+    def test_benchmark_constant_price_zero_var(self):
+        """벤치마크 가격이 상수면 var=0 → beta=0."""
+        tickers = ["A", "B", "C"]
+        prices = _make_prices(tickers)
+        bench = pd.Series([100.0] * len(prices), index=prices.index)
+        w = _equal_weights(tickers)
+        report = analyze_portfolio_risk(w, prices, benchmark_prices=bench)
+        assert report.portfolio_beta == 0.0
+
+    def test_negative_weights_excluded(self):
+        """음수 비중은 held에서 제외."""
+        tickers = ["A", "B", "C"]
+        prices = _make_prices(tickers)
+        w = pd.Series([0.6, -0.1, 0.5], index=tickers)
+        report = analyze_portfolio_risk(w, prices)
+        # B는 제외됨, A+C만 분석
+        assert isinstance(report, RiskReport)
+
+    def test_very_short_prices(self):
+        """29일 미만 가격 → 변동성/상관관계 0."""
+        tickers = ["A", "B"]
+        prices = _make_prices(tickers, n_days=25)
+        w = _equal_weights(tickers)
+        report = analyze_portfolio_risk(w, prices)
+        assert report.portfolio_volatility == 0.0
+        assert report.correlation_avg == 0.0
+
+    def test_single_position_concentration(self):
+        """단일 종목 100% 집중 → 분산투자 점수 0."""
+        tickers = ["A", "B"]
+        prices = _make_prices(tickers)
+        w = pd.Series([1.0, 0.0], index=tickers)
+        report = analyze_portfolio_risk(w, prices)
+        # 단일 종목 → 종목 수 부족
+        assert "종목 수 부족" in report.warnings
+
+    def test_mdd_with_crash_and_recovery(self):
+        """급락 후 회복해도 MDD는 기록된다."""
+        dates = pd.bdate_range("2024-01-01", periods=120)
+        path = np.concatenate([
+            np.linspace(100, 200, 40),    # 상승
+            np.linspace(200, 100, 40),    # 급락
+            np.linspace(100, 180, 40),    # 회복
+        ])
+        prices = pd.DataFrame({"A": path, "B": path * 1.1}, index=dates)
+        w = _equal_weights(["A", "B"])
+        report = analyze_portfolio_risk(w, prices, constraints={"max_drawdown_limit": -0.25})
+        assert not report.max_drawdown_limit_ok
+
+    def test_benchmark_no_common_index(self):
+        """벤치마크와 가격 인덱스가 겹치지 않으면 beta=0."""
+        tickers = ["A", "B"]
+        prices = _make_prices(tickers, n_days=120)
+        # 완전히 다른 날짜 범위
+        bench_dates = pd.bdate_range("2020-01-01", periods=120)
+        bench = pd.Series(np.linspace(100, 200, 120), index=bench_dates)
+        w = _equal_weights(tickers)
+        report = analyze_portfolio_risk(w, prices, benchmark_prices=bench)
+        assert report.portfolio_beta == 0.0

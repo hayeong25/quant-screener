@@ -193,15 +193,17 @@ def _split_and_send(text: str) -> bool:
     if current:
         chunks.append(current)
 
-    # HTML 태그 분할 방어: 열린 <b> 태그가 닫히지 않으면 자동 보정
+    # HTML 태그 분할 방어: 열린 태그가 닫히지 않으면 자동 보정
     safe_chunks = []
+    _html_tags = ["b", "code", "i", "pre"]
     for chunk in chunks:
-        open_count = chunk.count("<b>") + chunk.count("<b ")
-        close_count = chunk.count("</b>")
-        if open_count > close_count:
-            chunk += "</b>" * (open_count - close_count)
-        elif close_count > open_count:
-            chunk = "<b>" * (close_count - open_count) + chunk
+        for tag in _html_tags:
+            open_count = chunk.count(f"<{tag}>") + chunk.count(f"<{tag} ")
+            close_count = chunk.count(f"</{tag}>")
+            if open_count > close_count:
+                chunk += f"</{tag}>" * (open_count - close_count)
+            elif close_count > open_count:
+                chunk = f"<{tag}>" * (close_count - open_count) + chunk
         safe_chunks.append(chunk)
 
     success = True
@@ -465,6 +467,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
     _seen_tickers: set[str] = set()  # sell_alerts 중복 방지
 
     for h in holdings:
+      try:
         tk = h.get("ticker", "")
         if not tk:
             continue
@@ -570,6 +573,9 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                     "reasons": sig.reasons[:3] if sig.reasons else ["보유 점수 낮음"],
                 })
                 _seen_tickers.add(tk)
+      except Exception as e:
+        _tk = h.get("ticker", "?") if isinstance(h, dict) else "?"
+        logger.warning("보유종목 %s 분석 중 오류 (건너뜀): %s", _tk, e)
 
     sell_alerts.sort(key=lambda x: -x["urgency"])
 
