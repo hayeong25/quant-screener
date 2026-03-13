@@ -485,6 +485,9 @@ def compute_sell_signals(
         from datetime import datetime as _dt, timedelta as _td
         _rebound_date = (_dt.now() + _td(days=_est_days)).strftime("%m/%d")
 
+    # urgency 상한 클램프: 개별 시그널 누적 과다 방지 (action 판정에는 5가 최고 임계값)
+    urgency = min(urgency, 20)
+
     # ── 판정 ── (반등 가능성 반영)
     # 익절 시그널(수익 실현)은 반등 대기로 전환하지 않음 — 수익 확정이 목표
     # 건전성 체크리스트 발동 시에도 반등 대기 전환 금지 — 체크리스트 의도 보존
