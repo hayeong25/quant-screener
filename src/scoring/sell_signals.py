@@ -385,7 +385,20 @@ def compute_sell_signals(
                 _cl_ticker or "?", _cl_hits, urgency,
             )
 
-    # ── 10) 실적 발표 근접 리스크 ──
+    # ── 10) RSI 다이버전스 (가격-RSI 괴리) ──
+    if len(ts) >= 34:
+        _rsi_now = compute_rsi(ts)
+        _rsi_20ago = compute_rsi(ts.iloc[:-20]) if len(ts) >= 40 else _rsi_now
+        _price_now = float(ts.iloc[-1])
+        _price_20ago = float(ts.iloc[-20]) if len(ts) >= 20 else _price_now
+        _price_chg_pct = (_price_now / _price_20ago - 1) * 100 if abs(_price_20ago) > 1e-10 else 0
+        _rsi_chg = _rsi_now - _rsi_20ago
+        # 베어리시 다이버전스: 가격 상승(>3%) + RSI 하락(>10) → 추세 약화 경고
+        if _price_chg_pct > 3 and _rsi_chg < -10:
+            reasons.append(f"RSI 베어리시 다이버전스 (가격 +{_price_chg_pct:.1f}%, RSI {_rsi_chg:+.0f})")
+            urgency += 1
+
+    # ── 11) 실적 발표 근접 리스크 ──
     _cl_earnings_days = None
     if checklist_data is not None:
         _cl_earnings_days = checklist_data.get("earnings_proximity")

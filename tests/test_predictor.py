@@ -202,6 +202,26 @@ class TestFeatureEngineering:
         assert result.loc[0, "short_mean_reversion"] > result.loc[1, "short_mean_reversion"]
 
 
+    def test_rsi_divergence_features(self):
+        """RSI 다이버전스 피처 생성 검증."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0, 80.0, 80.0],
+            "timing_score": [2, 2, 2],
+            "score_risk": [70.0, 70.0, 70.0],
+            "score_quality": [60.0, 60.0, 60.0],
+            "score_value": [75.0, 75.0, 75.0],
+            "score_momentum": [50.0, 50.0, 50.0],
+            "score_growth": [40.0, 40.0, 40.0],
+            "rsi_divergence": [15.0, -15.0, 0.0],
+        })
+        result = _engineer_features(df)
+        assert result.loc[0, "bullish_divergence"] == 1.0
+        assert result.loc[1, "bearish_divergence"] == 1.0
+        assert result.loc[2, "bullish_divergence"] == 0.0
+        assert result.loc[2, "bearish_divergence"] == 0.0
+
+
 class TestTickerBlacklist:
     """티커 블랙리스트 테스트."""
 

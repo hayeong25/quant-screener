@@ -609,6 +609,20 @@ def calculate_factors(
             _hist_pct = (_histogram / _cp_macd.replace(0, np.nan)) * 100
             factor_df.loc[_macd_ok, "macd_histogram"] = _hist_pct.iloc[-1]
 
+        # RSI 다이버전스 (가격-RSI 괴리 → 추세 전환 시그널)
+        # 20일 전 대비: 가격 상승 + RSI 하락 = 베어리시, 가격 하락 + RSI 상승 = 불리시
+        _rsi_div_ok = [t for t in _long_enough if t in _rsi_df.columns and _rsi_df[t].count() >= 20]
+        if _rsi_div_ok:
+            _rsi_now = _rsi_df[_rsi_div_ok].iloc[-1]
+            _rsi_20ago = _rsi_df[_rsi_div_ok].iloc[-20] if len(_rsi_df) >= 20 else _rsi_now
+            _price_now = _cp_long[_rsi_div_ok].iloc[-1]
+            _price_20ago = _cp_long[_rsi_div_ok].iloc[-20] if len(_cp_long) >= 20 else _price_now
+            _price_chg = (_price_now / _price_20ago.replace(0, np.nan) - 1) * 100
+            _rsi_chg = _rsi_now - _rsi_20ago
+            # 다이버전스 = 가격변화와 RSI변화의 방향 불일치 정도
+            # 양수 = 불리시 다이버전스 (가격↓ RSI↑), 음수 = 베어리시 (가격↑ RSI↓)
+            factor_df.loc[_rsi_div_ok, "rsi_divergence"] = (_rsi_chg - _price_chg).clip(-30, 30)
+
         # 52주 최고가 근접도 (전 컬럼 동시 계산)
         # ffill: 공휴일/데이터 공백 날짜의 NaN을 직전 가격으로 채워 rolling이 깨지지 않게 방어
         _high_52w = _cp_long.ffill().rolling(window=252, min_periods=200).max()

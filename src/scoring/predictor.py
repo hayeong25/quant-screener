@@ -163,6 +163,12 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     if len(_garp_cols) == 3:
         out["garp_score"] = (out["score_value"] + out["score_quality"] + out["score_risk"]) / 3
 
+    # ── RSI 다이버전스 (추세 전환 시그널) ──
+    if "rsi_divergence" in out.columns:
+        rd = out["rsi_divergence"].fillna(0)
+        out["bullish_divergence"] = (rd > 10).astype(float)   # 강한 불리시 다이버전스
+        out["bearish_divergence"] = (rd < -10).astype(float)  # 강한 베어리시 다이버전스
+
     # ── 볼린저 밴드 폭 (변동성 압축/확장 감지) ──
     if "bb_width_pct" in out.columns:
         bbw = out["bb_width_pct"].fillna(0)
