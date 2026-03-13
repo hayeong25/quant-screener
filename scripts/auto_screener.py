@@ -756,6 +756,16 @@ def comprehensive_scoring(
             _n_pass = mask.sum()
             logger.info("컨빅션 완화: %d → %d (통과 %d종목)", _relaxed + 1, _relaxed, _n_pass)
 
+    # 데이터 완전성 보정: 팩터 NaN이 많은 종목은 신뢰도 낮음 → 소폭 감점
+    _factor_cols = [c for c in scored.columns if c.startswith("score_")]
+    if _factor_cols:
+        _nan_rate = scored.loc[combined.index, _factor_cols].isna().mean(axis=1)
+        # NaN 50% 이상 → 최대 -2점, 0% → 보정 없음
+        combined["final_score"] -= (_nan_rate * 4).clip(upper=2)
+        _high_nan = (_nan_rate > 0.5).sum()
+        if _high_nan > 0:
+            logger.info("데이터 불완전 감점: NaN >50%% %d종목", _high_nan)
+
     filtered = combined[mask].sort_values("final_score", ascending=False)
 
     # TOP N 선별 — 상승 추세 + 하락 중 반등 전망 혼합
@@ -779,6 +789,19 @@ def comprehensive_scoring(
 
     logger.info("  상승 추세: %d종목, 하락 중 반등 전망: %d종목",
                 min(n_uptrend, len(uptrend)), min(n_dip, len(dip_buy)))
+
+    # 섹터 집중도 경고
+    if "sector" in top.columns:
+        _sec_counts = top["sector"].value_counts()
+        _top_sec = _sec_counts.iloc[0] if len(_sec_counts) > 0 else 0
+        _top_sec_name = _sec_counts.index[0] if len(_sec_counts) > 0 else "Unknown"
+        _sec_pct = _top_sec / len(top) * 100
+        if _sec_pct > 40:
+            logger.warning("섹터 집중 경고: %s %.0f%% (%d/%d종목)",
+                          _top_sec_name, _sec_pct, _top_sec, len(top))
+        elif len(_sec_counts) > 0:
+            logger.info("TOP %d 섹터 분포: %s", len(top),
+                       ", ".join(f"{s} {c}" for s, c in _sec_counts.head(5).items()))
 
     # scored 형식으로 변환
     score_cols = [c for c in scored.columns if c.startswith("score_")]
