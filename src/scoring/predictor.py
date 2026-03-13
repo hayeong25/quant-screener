@@ -33,7 +33,7 @@ BASE_FEATURE_COLS = [
 ]
 
 # 기술적 피처 (accuracy_report에 추가됨)
-TECH_FEATURE_COLS = ["rsi_14", "ma20_distance_pct"]
+TECH_FEATURE_COLS = ["rsi_14", "ma20_distance_pct", "adx_14"]
 
 # 대안 데이터 피처 (factor_df에서 scoring 시 사용 가능)
 ALT_FEATURE_COLS = [
@@ -95,6 +95,14 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
         out["below_ma20"] = (out["ma20_distance_pct"] < 0).astype(float)
         out["far_below_ma20"] = (out["ma20_distance_pct"] < -5).astype(float)
         out["far_above_ma20"] = (out["ma20_distance_pct"] > 10).astype(float)
+
+    # ── ADX 파생 피처 (추세 강도) ──
+    if "adx_14" in out.columns:
+        out["strong_trend"] = (out["adx_14"] > 25).astype(float)
+        out["weak_trend"] = (out["adx_14"] < 15).astype(float)
+        # 강한 추세 + 강한 모멘텀 = 추세 추종 시그널
+        if "score_momentum" in out.columns:
+            out["trend_momentum"] = out["adx_14"] * out["score_momentum"] / 100
 
     # ── 복합 시그널: value + 기술적 결합 ──
     if "score_value" in out.columns and "rsi_14" in out.columns:

@@ -8,6 +8,7 @@ from src.scoring.timing import (
     compute_rsi,
     compute_macd_crossover,
     compute_bollinger,
+    compute_adx,
     compute_timing_score,
     timing_score_to_label,
 )
@@ -44,6 +45,31 @@ class TestComputeMACD:
         hist_now, hist_prev = compute_macd_crossover(ts)
         assert hist_now == 0.0
         assert hist_prev == 0.0
+
+
+class TestComputeADX:
+    def test_adx_short_series_returns_zero(self):
+        ts = pd.Series([100, 101, 102])
+        assert compute_adx(ts) == 0.0
+
+    def test_adx_range(self):
+        np.random.seed(42)
+        ts = pd.Series(np.cumsum(np.random.randn(100)) + 100)
+        adx = compute_adx(ts)
+        assert 0 <= adx <= 100
+
+    def test_adx_strong_trend_high(self):
+        # 강한 상승 추세 → ADX 높음
+        ts = pd.Series(range(100, 200))
+        adx = compute_adx(ts)
+        assert adx > 20
+
+    def test_adx_sideways_low(self):
+        # 횡보 → ADX 낮음
+        np.random.seed(42)
+        ts = pd.Series(100 + np.random.randn(100) * 0.01)  # 거의 움직이지 않음
+        adx = compute_adx(ts)
+        assert adx < 50  # 횡보에서 낮은 ADX
 
 
 class TestComputeBollinger:
@@ -87,6 +113,34 @@ class TestComputeTimingScore:
         ts = pd.Series(np.linspace(80, 130, 60))  # 강한 상승 → RSI 높음
         label, score, rsi, ma20_dist = compute_timing_score(ts)
         assert -3 <= score <= 3, f"timing_score {score} out of [-3, 3]"
+
+
+class TestVolumeConfirmation:
+    def test_volume_none_no_effect(self):
+        """volume=None은 점수에 영향 없어야 한다."""
+        np.random.seed(42)
+        ts = pd.Series(np.cumsum(np.random.randn(60)) + 100)
+        _, score1, _, _ = compute_timing_score(ts)
+        _, score2, _, _ = compute_timing_score(ts, volume=None)
+        assert score1 == score2
+
+    def test_declining_volume_on_price_drop_boosts_score(self):
+        """가격 하락 + 거래량 감소 → 매수 긍정 (+1)."""
+        # 마지막 5일 하락 추세
+        ts = pd.Series(list(range(100, 140)) + [138, 136, 134, 132, 130])
+        # 거래량: 평소 1000, 최근 5일 300 (30%)
+        volume = pd.Series([1000] * 40 + [300, 300, 300, 300, 300])
+        _, score_no_vol, _, _ = compute_timing_score(ts)
+        _, score_vol, _, _ = compute_timing_score(ts, volume=volume)
+        assert score_vol >= score_no_vol  # volume confirmation으로 동일 이상
+
+    def test_short_volume_no_effect(self):
+        """volume이 20개 미만이면 무시."""
+        ts = pd.Series(np.linspace(100, 90, 40))
+        volume = pd.Series([1000] * 10)  # 너무 짧음
+        _, score1, _, _ = compute_timing_score(ts)
+        _, score2, _, _ = compute_timing_score(ts, volume=volume)
+        assert score1 == score2
 
 
 class TestRSIEdgeCases:

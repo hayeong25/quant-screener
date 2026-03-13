@@ -70,6 +70,40 @@ def compute_bollinger(
     return upper, float(middle), lower
 
 
+# ── ADX 계산 (추세 강도) ──────────────────────────────────────────────
+
+def compute_adx(ts: pd.Series, period: int = 14) -> float:
+    """가격 시계열에서 ADX(Average Directional Index)를 계산한다.
+
+    ADX > 25: 강한 추세, ADX < 20: 약한 추세/횡보.
+    Close-only 시계열에서 True Range의 근사치를 사용한다.
+    """
+    if len(ts) < period * 3:
+        return 0.0
+
+    # Close-only 근사: |close[t] - close[t-1]| 을 True Range로 사용
+    _diff = ts.diff().abs()
+    _up = ts.diff()
+    _down = -ts.diff()
+
+    # +DM / -DM 근사
+    plus_dm = _up.where(_up > 0, 0.0).where(_up > _down, 0.0)
+    minus_dm = _down.where(_down > 0, 0.0).where(_down > _up, 0.0)
+
+    # 스무딩 (Wilder's EWM)
+    tr_smooth = _diff.ewm(com=period - 1, min_periods=period).mean()
+    plus_di = (plus_dm.ewm(com=period - 1, min_periods=period).mean() / tr_smooth.replace(0, float("nan"))) * 100
+    minus_di = (minus_dm.ewm(com=period - 1, min_periods=period).mean() / tr_smooth.replace(0, float("nan"))) * 100
+
+    dx = ((plus_di - minus_di).abs() / (plus_di + minus_di).replace(0, float("nan"))) * 100
+    adx = dx.ewm(com=period - 1, min_periods=period).mean()
+
+    _last = adx.iloc[-1]
+    if hasattr(_last, 'iloc'):
+        _last = _last.iloc[0]
+    return float(_last) if pd.notna(_last) else 0.0
+
+
 # ── 타이밍 점수 → 라벨 매핑 ──────────────────────────────────────────
 
 def timing_score_to_label(score: int) -> str:

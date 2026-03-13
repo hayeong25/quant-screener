@@ -569,6 +569,22 @@ def calculate_factors(
         _rsi_df[_both_zero] = 50.0
         factor_df.loc[_long_enough, "rsi_14"] = _rsi_df.iloc[-1]
 
+        # ADX (추세 강도) — 벡터화 계산
+        _adx_ok = [t for t in _long_enough if _cp_long[t].count() >= 42]
+        if _adx_ok:
+            _cp_adx = _cp_long[_adx_ok]
+            _adx_diff = _cp_adx.diff().abs()
+            _adx_up = _cp_adx.diff()
+            _adx_down = -_cp_adx.diff()
+            _plus_dm = _adx_up.where(_adx_up > 0, 0.0).where(_adx_up > _adx_down, 0.0)
+            _minus_dm = _adx_down.where(_adx_down > 0, 0.0).where(_adx_down > _adx_up, 0.0)
+            _tr_sm = _adx_diff.ewm(com=13, min_periods=14).mean()
+            _plus_di = (_plus_dm.ewm(com=13, min_periods=14).mean() / _tr_sm.replace(0, np.nan)) * 100
+            _minus_di = (_minus_dm.ewm(com=13, min_periods=14).mean() / _tr_sm.replace(0, np.nan)) * 100
+            _dx = ((_plus_di - _minus_di).abs() / (_plus_di + _minus_di).replace(0, np.nan)) * 100
+            _adx_vals = _dx.ewm(com=13, min_periods=14).mean()
+            factor_df.loc[_adx_ok, "adx_14"] = _adx_vals.iloc[-1]
+
         # 52주 최고가 근접도 (전 컬럼 동시 계산)
         # ffill: 공휴일/데이터 공백 날짜의 NaN을 직전 가격으로 채워 rolling이 깨지지 않게 방어
         _high_52w = _cp_long.ffill().rolling(window=252, min_periods=200).max()
