@@ -385,6 +385,22 @@ def compute_sell_signals(
                 _cl_ticker or "?", _cl_hits, urgency,
             )
 
+    # ── 10) 실적 발표 근접 리스크 ──
+    _cl_earnings_days = None
+    if checklist_data is not None:
+        _cl_earnings_days = checklist_data.get("earnings_proximity")
+    if _cl_earnings_days is not None and pd.notna(_cl_earnings_days):
+        _abs_ep = abs(float(_cl_earnings_days))
+        if _abs_ep <= 3:
+            # 실적 발표 직전/직후 + 수익 중 → 수익 확정 권장
+            if pnl_pct >= 3:
+                reasons.append(f"실적 발표 {int(_cl_earnings_days)}일 후 예정, 수익 확정 권장")
+                urgency += 2
+            # 손실 중 + 실적 직전 → 추가 하락 리스크 경고
+            elif pnl_pct < -3:
+                reasons.append(f"실적 발표 {int(_cl_earnings_days)}일 후 예정, 손실 확대 리스크")
+                urgency += 1
+
     # ── 반등 가능성 평가 ──
     # 골든크로스 + MA200 위 = 장기 상승 구조 건재 → 단기 하락은 반등 가능
     _has_golden_cross = False

@@ -515,6 +515,9 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         _ma200_val = _trend_row.get("above_ma200")
         if _ma200_val is not None:
             _cl_data["above_ma200"] = bool(_ma200_val)
+        _ep_val = _fac_row.get("earnings_proximity")
+        if _ep_val is not None:
+            _cl_data["earnings_proximity"] = _ep_val
 
         sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg, checklist_data=_cl_data, regime=_regime_name)
         if sig.urgency >= 5:

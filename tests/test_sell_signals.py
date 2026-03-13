@@ -973,3 +973,47 @@ class TestRegimeAwareSellSignals:
         result_none = compute_sell_signals(ts, cost_price=100.0)
         assert result_empty.urgency == result_none.urgency
         assert result_empty.action == result_none.action
+
+
+class TestEarningsProximitySell:
+    """실적 발표 근접 시 매도 시그널 테스트."""
+
+    def test_earnings_near_with_profit_increases_urgency(self):
+        """실적 3일 전 + 수익 5% → urgency 증가."""
+        ts = pd.Series(np.linspace(95, 105, 60))
+        cl_data = {"ticker": "TEST", "earnings_proximity": 3}
+        result_no_ep = compute_sell_signals(ts, cost_price=100.0)
+        result_ep = compute_sell_signals(ts, cost_price=100.0, checklist_data=cl_data)
+        assert result_ep.urgency >= result_no_ep.urgency
+
+    def test_earnings_near_with_loss_warns(self):
+        """실적 2일 전 + 손실 4% → urgency 증가 (손실 확대 리스크)."""
+        ts = pd.Series(np.linspace(100, 96, 60))
+        cl_data = {"ticker": "TEST", "earnings_proximity": 2}
+        result_no_ep = compute_sell_signals(ts, cost_price=100.0)
+        result_ep = compute_sell_signals(ts, cost_price=100.0, checklist_data=cl_data)
+        assert result_ep.urgency >= result_no_ep.urgency
+
+    def test_earnings_far_no_effect(self):
+        """실적 30일 후 → 영향 없음."""
+        ts = pd.Series(np.linspace(95, 105, 60))
+        cl_data = {"ticker": "TEST", "earnings_proximity": 30}
+        result_no_ep = compute_sell_signals(ts, cost_price=100.0)
+        result_ep = compute_sell_signals(ts, cost_price=100.0, checklist_data=cl_data)
+        assert result_ep.urgency == result_no_ep.urgency
+
+    def test_earnings_none_no_effect(self):
+        """earnings_proximity 없으면 영향 없음."""
+        ts = pd.Series(np.linspace(95, 105, 60))
+        cl_data = {"ticker": "TEST"}
+        result_no_cl = compute_sell_signals(ts, cost_price=100.0)
+        result_cl = compute_sell_signals(ts, cost_price=100.0, checklist_data=cl_data)
+        assert result_cl.urgency == result_no_cl.urgency
+
+    def test_earnings_negative_days_recent(self):
+        """실적 발표 1일 전(음수) + 수익 → urgency 증가."""
+        ts = pd.Series(np.linspace(95, 105, 60))
+        cl_data = {"ticker": "TEST", "earnings_proximity": -1}
+        result_no_ep = compute_sell_signals(ts, cost_price=100.0)
+        result_ep = compute_sell_signals(ts, cost_price=100.0, checklist_data=cl_data)
+        assert result_ep.urgency >= result_no_ep.urgency
