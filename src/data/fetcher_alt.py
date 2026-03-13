@@ -311,12 +311,19 @@ def fetch_macro_signals() -> dict:
                 else:
                     result["vix_trend"] = "stable"
 
-            # VIX 수준별 점수
-            if current_vix > 30:
+            # VIX 수준별 점수 — 적응적 백분위 임계값
+            if len(vix_close) >= 60:
+                _vvals = vix_close.values.astype(float)
+                _vix_fear = float(np.percentile(_vvals, 90))
+                _vix_caution = float(np.percentile(_vvals, 75))
+                _vix_optimism = float(np.percentile(_vvals, 25))
+            else:
+                _vix_fear, _vix_caution, _vix_optimism = 30.0, 20.0, 15.0
+            if current_vix > _vix_fear:
                 macro_score -= 2
-            elif current_vix > 20:
+            elif current_vix > _vix_caution:
                 macro_score -= 1
-            elif current_vix < 15:
+            elif current_vix < _vix_optimism:
                 macro_score += 1
 
             signals_count += 1

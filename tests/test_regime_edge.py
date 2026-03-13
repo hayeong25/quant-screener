@@ -167,33 +167,41 @@ class TestVIXFallback:
         assert "VIX" in result.signals
 
     def test_high_vix_penalty(self):
-        """VIX > 30 → 공포 시그널 + bear 가중."""
+        """VIX 급등(P90 초과) → 공포 시그널 + bear 가중."""
         np.random.seed(42)
         ts = pd.Series(
             np.cumsum(np.random.normal(0, 0.3, 260)) + 100,
             index=pd.bdate_range("2024-01-01", periods=260),
         )
-        vix = pd.Series(np.full(260, 35.0))
+        # 평소 15~20, 최근 40 급등 → P90 초과 확실
+        _vbase = np.random.uniform(15, 20, 240)
+        _vspike = np.full(20, 40.0)
+        vix = pd.Series(np.concatenate([_vbase, _vspike]))
         result = detect_regime(ts, vix_prices=vix)
         assert "공포" in result.signals.get("VIX", "")
 
     def test_low_vix_bonus(self):
-        """VIX < 15 → 낙관 시그널."""
+        """VIX < P25 → 낙관 시그널."""
         ts = pd.Series(
             np.linspace(100, 200, 260),
             index=pd.bdate_range("2024-01-01", periods=260),
         )
-        vix = pd.Series(np.full(260, 12.0))
+        # 평소 20~30, 마지막은 10으로 하락 → P25 미만 확실
+        np.random.seed(42)
+        _vbase = np.random.uniform(20, 30, 240)
+        _vlow = np.full(20, 10.0)
+        vix = pd.Series(np.concatenate([_vbase, _vlow]))
         result = detect_regime(ts, vix_prices=vix)
         assert "낙관" in result.signals.get("VIX", "")
 
     def test_vix_dataframe_squeezed(self):
         """VIX가 DataFrame으로 전달되어도 정상 처리."""
+        np.random.seed(42)
         ts = pd.Series(
             np.linspace(100, 200, 260),
             index=pd.bdate_range("2024-01-01", periods=260),
         )
-        vix_df = pd.DataFrame({"Close": np.full(260, 12.0)})
+        vix_df = pd.DataFrame({"Close": np.random.uniform(15, 25, 260)})
         result = detect_regime(ts, vix_prices=vix_df)
         assert "VIX" in result.signals
 
@@ -715,8 +723,11 @@ class TestFetchVixIntegration:
 
     def test_fetched_vix_passed_to_detect_regime(self):
         """mock fetch_vix 결과가 detect_regime에 올바르게 연결됨."""
+        np.random.seed(42)
+        _vbase = np.random.uniform(20, 30, 240)
+        _vlow = np.full(20, 10.0)
         mock_vix = pd.Series(
-            np.full(260, 12.0),  # VIX < 15 → 낙관
+            np.concatenate([_vbase, _vlow]),  # 마지막 10 → P25 미만 → 낙관
             index=pd.bdate_range("2024-01-01", periods=260),
         )
         ts = pd.Series(
@@ -891,28 +902,36 @@ class TestDataFrameInput:
 
     def test_vix_single_column_dataframe(self):
         """VIX DataFrame 단일 컬럼 → 정상 처리."""
+        np.random.seed(42)
         ts = pd.Series(
             np.linspace(100, 200, 260),
             index=pd.bdate_range("2024-01-01", periods=260),
         )
-        vix_df = pd.DataFrame({"Close": np.full(260, 35.0)})
+        # 평소 15~20, 최근 40 급등 → P90 초과 → 공포
+        _vbase = np.random.uniform(15, 20, 240)
+        _vspike = np.full(20, 40.0)
+        vix_df = pd.DataFrame({"Close": np.concatenate([_vbase, _vspike])})
         result = detect_regime(ts, vix_prices=vix_df)
         assert "공포" in result.signals.get("VIX", "")
 
     def test_vix_multi_column_dataframe_uses_first(self):
         """VIX 다중 컬럼 DataFrame → 첫 번째 컬럼 사용."""
+        np.random.seed(42)
         ts = pd.Series(
             np.linspace(100, 200, 260),
             index=pd.bdate_range("2024-01-01", periods=260),
         )
+        # 평소 20~30, 마지막 10으로 하락 → P25 미만 → 낙관
+        _vbase = np.random.uniform(20, 30, 240)
+        _vlow = np.full(20, 10.0)
         vix_df = pd.DataFrame(
             {
-                "Close": np.full(260, 12.0),
+                "Close": np.concatenate([_vbase, _vlow]),
                 "High": np.full(260, 15.0),
             }
         )
         result = detect_regime(ts, vix_prices=vix_df)
-        # 첫 번째 컬럼 Close=12.0 → 낙관
+        # 첫 번째 컬럼 Close 마지막=10.0 → P25 미만 → 낙관
         assert "낙관" in result.signals.get("VIX", "")
 
 

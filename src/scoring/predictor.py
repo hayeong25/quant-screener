@@ -159,7 +159,9 @@ def _get_macro_features(macro_signals: dict | None = None) -> dict[str, float]:
         features["vix_level"] = float(macro_signals.get("vix_level", 20.0))
         vix_ma = float(macro_signals.get("vix_ma20", features["vix_level"]))
         features["vix_above_ma20"] = 1.0 if features["vix_level"] > vix_ma else 0.0
-        features["vix_high"] = 1.0 if features["vix_level"] > 25 else 0.0
+        # 적응적 VIX 임계값: vix_ma20의 1.3배를 고VIX 기준으로 사용
+        _vix_high_thresh = vix_ma * 1.3 if vix_ma > 10 else 25.0
+        features["vix_high"] = 1.0 if features["vix_level"] > _vix_high_thresh else 0.0
         # 추가 매크로 시그널 (pipeline에서만 가능)
         features["yield_curve_spread"] = float(macro_signals.get("yield_curve_spread", 0.0))
         features["yield_curve_inverted"] = 1.0 if macro_signals.get("yield_curve_signal") == "inverted" else 0.0

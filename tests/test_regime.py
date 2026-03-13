@@ -60,8 +60,11 @@ class TestDetectRegime:
             np.cumsum(np.random.normal(0.3, 0.3, 260)) + 100,
             index=pd.bdate_range("2024-01-01", periods=260),
         )
+        # VIX 평소 15~20, 최근 40으로 급등 → P90 기준 공포 확실
+        _vix_base = np.random.uniform(15, 20, 240)
+        _vix_spike = np.full(20, 40.0)
         vix = pd.Series(
-            np.full(260, 35.0),  # 높은 VIX = 공포
+            np.concatenate([_vix_base, _vix_spike]),
             index=pd.bdate_range("2024-01-01", periods=260),
         )
         result = detect_regime(bench, vix_prices=vix)

@@ -185,19 +185,27 @@ def detect_regime(
     else:
         signals["변동성"] = f"보통 ({vol_20d:.1f}%)"
 
-    # ── 5) VIX (가중치: 1) ──
+    # ── 5) VIX — 적응적 백분위 임계값 (가중치: 1) ──
     if vix_prices is not None:
         vix_prices = vix_prices.dropna()
     if vix_prices is not None and len(vix_prices) >= 5:
         vix_current = float(vix_prices.iloc[-1])
-        if vix_current > 30:
-            signals["VIX"] = f"공포 ({vix_current:.1f})"
+        # 적응적 임계값: 1년 VIX 분포 기반 백분위
+        if len(vix_prices) >= 60:
+            _vp = vix_prices.values.astype(float)
+            vix_fear = float(np.percentile(_vp, 90))      # 상위 10% → 공포
+            vix_caution = float(np.percentile(_vp, 75))    # 상위 25% → 경계
+            vix_optimism = float(np.percentile(_vp, 25))   # 하위 25% → 낙관
+        else:
+            vix_fear, vix_caution, vix_optimism = 30.0, 20.0, 15.0  # fallback
+        if vix_current > vix_fear:
+            signals["VIX"] = f"공포 ({vix_current:.1f}, ≥P90:{vix_fear:.0f})"
             bull_score -= 2
-        elif vix_current > 20:
-            signals["VIX"] = f"경계 ({vix_current:.1f})"
+        elif vix_current > vix_caution:
+            signals["VIX"] = f"경계 ({vix_current:.1f}, ≥P75:{vix_caution:.0f})"
             bull_score -= 1
-        elif vix_current < 15:
-            signals["VIX"] = f"낙관 ({vix_current:.1f})"
+        elif vix_current < vix_optimism:
+            signals["VIX"] = f"낙관 ({vix_current:.1f}, <P25:{vix_optimism:.0f})"
             bull_score += 1
         else:
             signals["VIX"] = f"보통 ({vix_current:.1f})"
