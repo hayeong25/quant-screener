@@ -747,9 +747,22 @@ def predict_returns(
         else:
             ensemble_prob = np.full(len(X), 0.5)
 
-        # 분류기 필터 + 회귀 랭킹 (곱셈 대신 분리)
+        # 모델 합의도: 회귀 모델들이 같은 방향을 예측하면 확신 강화
+        if len(reg_preds) >= 2:
+            _signs = np.array([(p > 0).astype(float) for p in reg_preds])
+            _agreement = np.abs(_signs.mean(axis=0) - 0.5) * 2  # 0~1 (1=만장일치)
+        else:
+            _agreement = np.ones(len(ensemble_reg))
+
+        # 분류기 필터 + 회귀 랭킹 + 합의도 가중
         _prob_filt = ensemble_prob > 0.5
-        ensemble_final = np.where(_prob_filt, ensemble_reg, ensemble_reg * 0.3)
+        # 합의도 높으면 원래 값, 낮으면 감쇄
+        _agree_scale = 0.5 + 0.5 * _agreement  # 0.5~1.0
+        ensemble_final = np.where(
+            _prob_filt,
+            ensemble_reg * _agree_scale,
+            ensemble_reg * 0.3 * _agree_scale,
+        )
 
         # 블랙리스트 페널티 적용
         for ticker in factor_scores.index:
