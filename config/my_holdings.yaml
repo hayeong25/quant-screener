@@ -65,6 +65,11 @@ holdings:
     shares: 1.0
     cost_krw: 442523
 
+  - ticker: "WWD"
+    name: "우드워드"
+    shares: 1.0
+    cost_krw: 544289
+
   - ticker: "GD"
     name: "제너럴 다이내믹스"
     shares: 2.0
