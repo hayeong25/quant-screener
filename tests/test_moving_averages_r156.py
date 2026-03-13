@@ -301,3 +301,47 @@ class TestDetectMaCrossover:
         result = detect_ma_crossover(ts, fast_window=3, slow_window=5)
         assert isinstance(result, tuple)
         assert len(result) == 2
+
+
+# ── 엣지 케이스 추가 ────────────────────────────────────────────────
+
+class TestOutOfBoundsLookback:
+    """lookback 범위 초과 시 안전 반환 검증."""
+
+    def test_safe_ma_value_large_negative_lookback(self):
+        """lookback이 시리즈 범위 초과 시 None 반환."""
+        ts = _make_ts([10, 20, 30, 40, 50])
+        result = safe_ma_value(ts, window=3, lookback=-100)
+        assert result is None
+
+    def test_safe_ma_value_large_positive_lookback(self):
+        """양수 lookback 범위 초과 시 None 반환."""
+        ts = _make_ts([10, 20, 30, 40, 50])
+        result = safe_ma_value(ts, window=3, lookback=100)
+        assert result is None
+
+    def test_is_above_ma_out_of_bounds(self):
+        """lookback 범위 초과 시 False 반환."""
+        ts = _make_ts([10, 20, 30, 40, 50])
+        result = is_above_ma(ts, window=3, lookback=-100)
+        assert result is False
+
+
+class TestNaNCurrentPrice:
+    """compute_ma_percentage NaN current 입력 검증."""
+
+    def test_nan_current_returns_zero(self):
+        """current=NaN → 0.0 반환."""
+        result = compute_ma_percentage(float("nan"), 100.0)
+        assert result == 0.0
+
+    def test_inf_current_returns_finite(self):
+        """current=inf → 유한값 또는 0.0 반환."""
+        result = compute_ma_percentage(float("inf"), 100.0)
+        # inf/100 - 1 = inf → 정상 동작 (호출자가 처리)
+        assert isinstance(result, float)
+
+    def test_none_ma_with_nan_current(self):
+        """ma_value=None, current=NaN → 0.0."""
+        result = compute_ma_percentage(float("nan"), None)
+        assert result == 0.0

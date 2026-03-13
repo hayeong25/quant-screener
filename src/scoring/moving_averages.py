@@ -33,7 +33,10 @@ def safe_ma_value(
     else:
         idx = lookback
 
-    ma_val = ma_series.iloc[idx]
+    try:
+        ma_val = ma_series.iloc[idx]
+    except IndexError:
+        return None
     return float(ma_val) if pd.notna(ma_val) else None
 
 
@@ -51,6 +54,8 @@ def compute_ma_percentage(
         float: 편차율 (%) (예: -3.5 = MA 대비 3.5% 하회)
     """
     if ma_value is None or abs(ma_value) < 1e-10:
+        return 0.0
+    if not pd.notna(current):
         return 0.0
     return (current / ma_value - 1) * 100
 
@@ -78,7 +83,10 @@ def is_above_ma(ts: pd.Series, window: int, lookback: int | None = None) -> bool
     else:
         idx = lookback
 
-    price = ts.iloc[idx]
+    try:
+        price = ts.iloc[idx]
+    except IndexError:
+        return False
     return float(price) > ma_val if pd.notna(price) else False
 
 
