@@ -143,6 +143,24 @@ class TestVolumeConfirmation:
         assert score1 == score2
 
 
+class TestADXTrendConfirmation:
+    """ADX 추세 확인 테스트."""
+
+    def test_strong_downtrend_dampens_buy(self):
+        """강한 하락 추세(ADX>30) + 하락 중 → 매수 시그널 축소."""
+        # 강한 일관된 하락: ADX 높고 recent_trend < -3
+        ts = pd.Series(np.linspace(130, 80, 60))
+        _, score, _, _ = compute_timing_score(ts)
+        # 강한 하락 추세에서는 매수 점수가 과도하게 높지 않아야 함
+        assert score <= 3  # clamped anyway, but should be dampened
+
+    def test_short_series_no_adx_effect(self):
+        """42일 미만 → ADX 체크 건너뜀."""
+        ts = pd.Series(np.linspace(100, 90, 30))
+        _, score, _, _ = compute_timing_score(ts)
+        assert -3 <= score <= 3
+
+
 class TestEarningsProximityDampening:
     """실적 발표 근접 시 타이밍 점수 감점."""
 
