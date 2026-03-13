@@ -641,7 +641,7 @@ def comprehensive_scoring(
     # 공통 인덱스
     common = scored.index.intersection(trend.index)
     combined = pd.DataFrame(index=common)
-    combined["factor_score"] = scored.loc[common, "composite_score"]
+    combined["factor_score"] = scored.loc[common, "composite_score"].fillna(0)
     combined["r_squared"] = trend.loc[common, "r_squared"]
     combined["trend_return"] = trend.loc[common, "trend_return"]
     combined["smoothness"] = trend.loc[common, "smoothness"]
