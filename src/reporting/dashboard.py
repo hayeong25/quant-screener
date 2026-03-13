@@ -1054,6 +1054,7 @@ if my_holdings:
 
     # 레짐별 손절 기준 반영 (meta JSON에서 로드)
     _meta_sell_path = ROOT / "output" / f"meta_{_market_code}.json"
+    _dash_regime_name = ""
     if _meta_sell_path.exists():
         try:
             with open(_meta_sell_path, encoding="utf-8") as _msf:
@@ -1062,6 +1063,7 @@ if my_holdings:
             _regime_stop_d = _regime_adj_d.get("stop_loss_pct")
             if _regime_stop_d is not None:
                 _hold_sell_cfg["stop_loss_pct"] = _regime_stop_d
+            _dash_regime_name = (_meta_sell.get("regime") or {}).get("regime", "")
         except Exception as e:
             logger.debug("레짐 meta 로드 실패: %s", e)
 
@@ -1178,7 +1180,7 @@ if my_holdings:
                                     _hd = (pd.Timestamp.now() - pd.Timestamp(h["buy_date"])).days
                                 except Exception as e:
                                     logger.debug("보유종목 %s buy_date 파싱 실패: %s", tk, e)
-                            _sell_check = compute_sell_signals(ts, _cpu_h, hold_days=_hd, config=_hold_sell_cfg, checklist_data=_build_checklist_data(tk))
+                            _sell_check = compute_sell_signals(ts, _cpu_h, hold_days=_hd, config=_hold_sell_cfg, checklist_data=_build_checklist_data(tk), regime=_dash_regime_name)
                             if _sell_check.urgency >= 5:
                                 add_buy = "추가 매수 비추"
                                 stop_loss = "즉시 매도"
@@ -1514,7 +1516,7 @@ if my_holdings:
                         _hold_days = (pd.Timestamp.now() - _buy_dt).days
                     except Exception as e:
                         logger.debug("보유일 계산 실패 (%s): %s", h.get("ticker"), e)
-                _sig = compute_sell_signals(_sell_ts, _cost_per_unit, hold_days=_hold_days, config=_sell_cfg, checklist_data=_build_checklist_data(_tk))
+                _sig = compute_sell_signals(_sell_ts, _cost_per_unit, hold_days=_hold_days, config=_sell_cfg, checklist_data=_build_checklist_data(_tk), regime=_dash_regime_name)
                 _kr_name = get_korean_name(_tk, h.get("name", _tk))
                 _pnl = _sig.pnl_pct
                 _sell_pct_str = f"{_sig.sell_pct}%" if _sig.sell_pct > 0 else "-"
