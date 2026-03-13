@@ -715,11 +715,20 @@ def comprehensive_scoring(
     _score_cols_for_conv = [c for c in scored.columns if c.startswith("score_")]
     if _score_cols_for_conv and _min_conviction > 1:
         _conv_count = pd.Series(0, index=combined.index)
+        _conv_strength = pd.Series(0.0, index=combined.index)  # 소프트 컨빅션 점수
         for sc in _score_cols_for_conv:
             _sc_vals = scored.loc[combined.index, sc]
             _sc_median = _sc_vals.median()
-            _conv_count += (_sc_vals >= _sc_median).astype(int)
+            _above = _sc_vals >= _sc_median
+            _conv_count += _above.astype(int)
+            # 소프트 점수: 중앙값 대비 얼마나 위인지 (0~1 스케일)
+            _sc_range = _sc_vals.max() - _sc_median
+            if _sc_range > 1e-10:
+                _conv_strength += ((_sc_vals - _sc_median) / _sc_range).clip(lower=0, upper=1)
         combined["conviction_count"] = _conv_count
+        combined["conviction_strength"] = _conv_strength
+        # 소프트 컨빅션 보너스: 강한 합의일수록 final_score 추가 (최대 +2)
+        combined["final_score"] += (_conv_strength / len(_score_cols_for_conv) * 2).clip(upper=2)
         mask = mask & (_conv_count >= _min_conviction)
         logger.info("컨빅션 필터: 최소 %d개 카테고리 상위 50%% → %d종목 통과",
                      _min_conviction, mask.sum())
