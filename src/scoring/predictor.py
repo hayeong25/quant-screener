@@ -204,6 +204,21 @@ def _get_macro_features(macro_signals: dict | None = None) -> dict[str, float]:
     features["yield_curve_inverted"] = 0.0
     features["market_breadth"] = 0.0
 
+    # 달러 강세 지표 (DXY)
+    try:
+        import yfinance as yf
+        dxy = yf.download("DX-Y.NYB", period="1mo", progress=False, timeout=10)
+        if not dxy.empty:
+            _dc = dxy["Close"]
+            if isinstance(_dc, pd.DataFrame):
+                _dc = _dc.iloc[:, 0]
+            features["dxy_level"] = float(_dc.iloc[-1])
+            dxy_ma = float(_dc.rolling(20).mean().iloc[-1]) if len(_dc) >= 20 else features["dxy_level"]
+            features["dxy_strengthening"] = 1.0 if features["dxy_level"] > dxy_ma else 0.0
+    except Exception:
+        features["dxy_level"] = 100.0
+        features["dxy_strengthening"] = 0.0
+
     return features
 
 
