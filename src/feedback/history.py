@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from src.scoring.timing import compute_timing_score, classify_buy_style
+from src.scoring.timing import compute_timing_score, classify_buy_style, compute_adx
 from src.scoring.holdings import recommend_qty
 from src.utils import atomic_csv_write
 
@@ -19,7 +19,7 @@ HISTORY_COLS = [
     "date", "run_time", "source", "ticker", "sector", "regime",
     "composite_score", "factor_score", "trend_score", "sector_mult",
     "buy_timing", "timing_score", "buy_style", "recommended_qty",
-    "price_local", "rsi_14", "ma20_distance_pct",
+    "price_local", "rsi_14", "ma20_distance_pct", "adx_14",
     "score_risk", "score_quality", "score_value",
     "score_momentum", "score_growth",
     "pred_return", "pred_signal", "prob_up",
@@ -77,6 +77,7 @@ def save_recommendations(
         # 가격 기반 타이밍 (공유 모듈)
         price_local = 0.0
         timing_label, t_score, rsi_val, ma20_dist = "판단 불가", 0, 0.0, 0.0
+        adx_val = 0.0
         if ticker in prices.columns:
             ts = prices[ticker].dropna()
             if len(ts) > 0:
@@ -86,6 +87,8 @@ def save_recommendations(
                 if ticker in factors.index and "earnings_proximity" in factors.columns:
                     _ep = factors.loc[ticker, "earnings_proximity"]
                 timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts, volume=_vol, earnings_days=_ep)
+                if len(ts) >= 42:
+                    adx_val = compute_adx(ts)
 
         qty = recommend_qty(comp, t_score)
 
@@ -120,6 +123,7 @@ def save_recommendations(
             "price_local": round(price_local, 4),
             "rsi_14": round(rsi_val, 1),
             "ma20_distance_pct": round(ma20_dist, 2),
+            "adx_14": round(adx_val, 1),
             "score_risk": round(_safe_float(row.get("score_risk", 0)), 2),
             "score_quality": round(_safe_float(row.get("score_quality", 0)), 2),
             "score_value": round(_safe_float(row.get("score_value", 0)), 2),
@@ -152,6 +156,7 @@ def save_recommendations(
 
             price_local = 0.0
             timing_label, t_score, rsi_val, ma20_dist = "판단 불가", 0, 0.0, 0.0
+            adx_val_h = 0.0
             if ticker in prices.columns:
                 ts = prices[ticker].dropna()
                 if len(ts) > 0:
@@ -161,6 +166,8 @@ def save_recommendations(
                     if ticker in factors.index and "earnings_proximity" in factors.columns:
                         _ep_h = factors.loc[ticker, "earnings_proximity"]
                     timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts, volume=_vol_h, earnings_days=_ep_h)
+                    if len(ts) >= 42:
+                        adx_val_h = compute_adx(ts)
 
             qty = recommend_qty(comp, t_score)
 
@@ -194,6 +201,7 @@ def save_recommendations(
                 "price_local": round(price_local, 4),
                 "rsi_14": round(rsi_val, 1),
                 "ma20_distance_pct": round(ma20_dist, 2),
+                "adx_14": round(adx_val_h, 1),
                 "score_risk": round(s_risk, 2),
                 "score_quality": round(s_qual, 2),
                 "score_value": round(s_val, 2),
@@ -236,6 +244,10 @@ def save_recommendations(
                     existing[_mig_col] = ""
                     _needs_rewrite = True
                     logger.info("추천 이력 CSV 마이그레이션: %s 컬럼 추가", _mig_col)
+            if not existing.empty and "adx_14" not in existing.columns:
+                existing["adx_14"] = 0.0
+                _needs_rewrite = True
+                logger.info("추천 이력 CSV 마이그레이션: adx_14 컬럼 추가")
             # 컬럼 순서가 HISTORY_COLS와 다르면 재정렬
             _expected_cols = [c for c in HISTORY_COLS if c in existing.columns]
             if list(existing.columns[:len(_expected_cols)]) != _expected_cols:
