@@ -392,16 +392,16 @@ class TestRegimeStopLossInSellSignals:
         from src.scoring.sell_signals import compute_sell_signals
 
         cost = 100.0
-        # 현재가 94 → pnl = -6%
-        prices = [100] * 30 + [94]
+        # 현재가 95 → pnl = -5%
+        prices = [100] * 30 + [95]
         ts = self._make_ts(prices)
 
-        # 기본 설정 (-7%): -6% > -7% → 손절 미발동
+        # 기본 설정 (-6%): -5% > -6% → 손절 미발동
         sig_default = compute_sell_signals(ts, cost)
         stop_default = any("손절 기준 도달" in r for r in sig_default.reasons)
 
-        # bear 레짐 (-5%): -6% < -5% → 손절 발동
-        sig_bear = compute_sell_signals(ts, cost, config={"stop_loss_pct": -5.0})
+        # bear 레짐 (-4%): -5% < -4% → 손절 발동
+        sig_bear = compute_sell_signals(ts, cost, config={"stop_loss_pct": -4.0})
         stop_bear = any("손절 기준 도달" in r for r in sig_bear.reasons)
 
         assert not stop_default

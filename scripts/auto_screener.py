@@ -39,6 +39,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.factors.registry import FactorRegistry
 from src.scoring.composite import CompositeScorer
+from src.scoring.predictor import train_predictor, predict_returns, apply_prediction_filter, get_prediction_summary
 from src.portfolio.constructor import PortfolioConstructor
 from src.utils import atomic_json_write as _atomic_json_write, atomic_csv_write as _atomic_csv_write
 
@@ -597,6 +598,26 @@ def comprehensive_scoring(
         scoring_input["sector"] = factors["sector"].reindex(scoring_input.index)
     scored = scorer.score(scoring_input)
 
+    # ── ML 예측 모델 적용 ──
+    _prediction_summary = ""
+    try:
+        _pred_models = train_predictor(PROJECT_ROOT / "output", market=_mkt)
+        if _pred_models:
+            _predictions = predict_returns(_pred_models, scored)
+            scored = apply_prediction_filter(scored, _predictions, top_n=top_n)
+            _prediction_summary = get_prediction_summary(_pred_models)
+            logger.info("ML 예측 필터 적용 완료: %d종목", len(scored))
+            # 예측 요약을 파일로 저장 (텔레그램 메시지에서 로드)
+            try:
+                _pred_path = PROJECT_ROOT / "output" / f"prediction_summary_{_mkt}.txt"
+                _pred_path.write_text(_prediction_summary, encoding="utf-8")
+            except OSError:
+                pass
+        else:
+            logger.info("ML 예측 모델 학습 건너뜀 (데이터 부족)")
+    except Exception as e:
+        logger.warning("ML 예측 모듈 오류 (무시): %s", e)
+
     # 공통 인덱스
     common = scored.index.intersection(trend.index)
     combined = pd.DataFrame(index=common)
@@ -705,7 +726,11 @@ def comprehensive_scoring(
     result["composite_score"] = result["final_score"]
     result["rank"] = range(1, len(result) + 1)
 
-    save_cols = score_cols + ["composite_score", "rank"]
+    # 예측 관련 컬럼 포함
+    _pred_cols = [c for c in result.columns if c.startswith("pred_")]
+    save_cols = score_cols + ["composite_score", "rank"] + _pred_cols
+    if "composite_score_original" in result.columns:
+        save_cols.insert(-len(_pred_cols) - 1, "composite_score_original")
 
     # 시장 레짐 반영 (TOP N 축소 — _regime은 위에서 추출됨)
     if _regime is not None:
@@ -743,6 +768,8 @@ def comprehensive_scoring(
                         _cash_ratio * 100, _invest_ratio * 100)
 
     logger.info("종합 스코어링 완료: TOP %d 선별 (필터 통과 %d종목 중)", len(top), len(filtered))
+    # save_cols 중 result에 실제 존재하는 컬럼만 선택
+    save_cols = [c for c in save_cols if c in result.columns]
     return result[save_cols], portfolio
 
 

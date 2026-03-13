@@ -857,6 +857,17 @@ def send_screening_alert(market: str = "US") -> bool:
         if len(followup_alerts) > 10:
             lines.append(f"   ... 외 {len(followup_alerts) - 10}건")
 
+    # ── ML 예측 모델 성능 요약 ──
+    _pred_summary_path = output_dir / f"prediction_summary_{market}.txt"
+    if _pred_summary_path.exists():
+        try:
+            _pred_text = _pred_summary_path.read_text(encoding="utf-8").strip()
+            if _pred_text:
+                lines.append("")
+                lines.append(html_mod.escape(_pred_text))
+        except OSError:
+            pass
+
     msg = "\n".join(lines)
     logger.info("텔레그램 알림 전송 중... (%d자)", len(msg))
     return _split_and_send(msg)

@@ -106,11 +106,11 @@ class TestComputeSellSignals:
         assert has_stop_loss, f"At -11%, stop loss should trigger: {result.reasons}"
 
     def test_just_above_stop_loss(self):
-        """손절 기준 미달(-6.5%)에서는 손절 시그널이 발생하면 안 된다."""
-        ts = pd.Series(np.linspace(100, 93.5, 60))  # ~-6.5%
+        """손절 기준 미달(-5.5%)에서는 손절 시그널이 발생하면 안 된다."""
+        ts = pd.Series(np.linspace(100, 94.5, 60))  # ~-5.5%
         result = compute_sell_signals(ts, cost_price=100.0, hold_days=30)
         has_stop_loss = any("손절 기준 도달" in r for r in result.reasons)
-        assert not has_stop_loss, f"At -6.5%, stop loss should not trigger: {result.reasons}"
+        assert not has_stop_loss, f"At -5.5%, stop loss should not trigger: {result.reasons}"
 
 
 class TestConsecutiveDown:
@@ -295,8 +295,8 @@ class TestTrailingStopCalculationAccuracy:
         """stop_loss_price = cost_price * (1 + stop_loss_pct/100)."""
         ts = pd.Series(np.linspace(100, 103, 60))
         result = compute_sell_signals(ts, cost_price=100.0)
-        # stop_loss_price = 100 * (1 + (-7)/100) = 93.0 (settings.yaml 기본값)
-        assert result.stop_loss_price == pytest.approx(93.0)
+        # stop_loss_price = 100 * (1 + (-6)/100) = 94.0 (settings.yaml 기본값)
+        assert result.stop_loss_price == pytest.approx(94.0)
 
     def test_trailing_stop_with_custom_config(self):
         """커스텀 trailing_stop_pct=10%로 설정 시 계산."""

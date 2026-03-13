@@ -286,11 +286,11 @@ class TestHoldingsScoring:
         assert "손절" in action
 
     def test_above_stop_loss_allows_buy(self):
-        """-6.9% 손실은 -7% 기본 손절 기준 미달이므로 매수 가능."""
+        """-5.9% 손실은 -6% 기본 손절 기준 미달이므로 매수 가능."""
         ts = self._make_ts(100, 100)
         fund = {"returnOnEquity": 0.25, "profitMargins": 0.20}
-        rec, _, _ = assess_holding(ts, -6.9, fund)
-        # -6.9%는 -7% 기본 손절 미달이므로 veto 안 됨
+        rec, _, _ = assess_holding(ts, -5.9, fund)
+        # -5.9%는 -6% 기본 손절 미달이므로 veto 안 됨
         assert "손절 권장" not in rec
 
     def test_stop_loss_veto_overrides_high_score(self):

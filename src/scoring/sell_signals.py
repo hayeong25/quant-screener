@@ -43,7 +43,7 @@ DEFAULT_CONFIG = {
     "profit_target_pct": 15.0,       # 목표 수익률 (%) — 동적 기준 fallback
     "partial_profit_pct": 8.0,       # 부분 익절 기준 (%) — 동적 기준 fallback
     "profit_trailing_stop_pct": 5.0, # 수익 구간 트레일링 스톱 (%) — 동적 기준 fallback
-    "stop_loss_pct": -7.0,           # 손절 기준 (%) — settings.yaml 기본값과 일치
+    "stop_loss_pct": -6.0,           # 손절 기준 (%) — settings.yaml 기본값과 일치
     "trailing_stop_pct": 10.0,       # 트레일링 스톱 (고점 대비 %) — settings.yaml 기본값과 일치
     "rsi_overbought": 75,            # RSI 과매수
     "max_hold_days": 90,             # 최대 보유 기간 (일)
@@ -344,7 +344,7 @@ def compute_sell_signals(
                     _cl_hits += 1
 
         # 체크 ⑤: 손절선 근접 (손절 기준의 70% 이상 손실)
-        _stop_threshold = cfg["stop_loss_pct"] * 0.7  # e.g., -7% × 0.7 = -4.9%
+        _stop_threshold = cfg["stop_loss_pct"] * 0.7  # e.g., -6% × 0.7 = -4.2%
         if pnl_pct <= _stop_threshold:
             _cl_reasons.append(f"⚠ 손절선 근접 ({pnl_pct:+.1f}%, 기준 {cfg['stop_loss_pct']:.0f}%)")
             _cl_hits += 1

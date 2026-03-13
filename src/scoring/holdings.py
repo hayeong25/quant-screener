@@ -295,7 +295,7 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
 
 def assess_holding(
     ts: pd.Series, pnl_pct: float, fund_info: dict,
-    stop_loss_pct: float = -7.0,
+    stop_loss_pct: float = -6.0,
 ) -> tuple[str, str, str]:
     """보유 종목 평가 — 추가 매수 추천 + 손절 판단 + 추천 수량.
 
