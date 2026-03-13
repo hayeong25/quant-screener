@@ -250,6 +250,9 @@ def evaluate_accuracy(
         # 섹터별/레짐별 적중률 분석
         _evaluate_sector_regime_accuracy(accuracy_path)
 
+        # 종합 포트폴리오 성과 (샤프비율 등)
+        _evaluate_portfolio_performance(accuracy_path)
+
         # 적중률 CSV 무한 성장 방지: 360일 이전 데이터 삭제
         _trim_old_accuracy(accuracy_path, keep_days=360)
     except OSError as e:
@@ -390,6 +393,49 @@ def _evaluate_sector_regime_accuracy(accuracy_path: Path) -> None:
                 )
     except Exception as e:
         logger.debug("섹터/레짐별 적중률 분석 오류: %s", e)
+
+
+def _evaluate_portfolio_performance(accuracy_path: Path) -> None:
+    """추천 포트폴리오의 종합 성과를 평가하여 로그에 기록한다.
+
+    샤프 비율, 최대 낙폭 등 핵심 성과 지표를 산출한다.
+    """
+    try:
+        df = pd.read_csv(accuracy_path, on_bad_lines="skip", encoding="utf-8-sig")
+        if df.empty or "return_pct" not in df.columns:
+            return
+
+        for horizon in (7, 14, 30):
+            h_df = df[df["horizon_days"] == horizon].copy()
+            if len(h_df) < 30:
+                continue
+
+            ret = pd.to_numeric(h_df["return_pct"], errors="coerce").dropna()
+            excess = pd.to_numeric(h_df.get("excess_return_pct", pd.Series(dtype=float)), errors="coerce").dropna()
+            if len(ret) < 30:
+                continue
+
+            avg_ret = float(ret.mean())
+            std_ret = float(ret.std())
+            # 샤프 비율 (연율화 근사: √(252/horizon) 스케일링)
+            _ann_factor = (252 / horizon) ** 0.5
+            sharpe = (avg_ret / std_ret * _ann_factor) if std_ret > 0.001 else 0.0
+            win_rate = float((ret > 0).mean() * 100)
+            # 연속 손실 최대 횟수
+            _losses = (ret < 0).astype(int)
+            _consec = _losses.groupby((_losses != _losses.shift()).cumsum()).sum()
+            max_consec_loss = int(_consec.max()) if len(_consec) > 0 else 0
+            # 평균 초과수익
+            avg_excess = float(excess.mean()) if len(excess) > 10 else 0.0
+
+            logger.info(
+                "포트폴리오 성과 (%d일, %d건): 평균 %+.2f%%, 샤프 %.2f, "
+                "승률 %.0f%%, 최대연속손실 %d건, 초과수익 %+.2f%%",
+                horizon, len(ret), avg_ret, sharpe,
+                win_rate, max_consec_loss, avg_excess,
+            )
+    except Exception as e:
+        logger.debug("포트폴리오 성과 평가 오류: %s", e)
 
 
 def _trim_old_accuracy(accuracy_path: Path, keep_days: int = 360) -> None:

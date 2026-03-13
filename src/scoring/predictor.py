@@ -726,6 +726,10 @@ def train_predictor(
             cls_acc * 100,
             top20_return, cv_top20, top20_winrate,
         )
+        # 피처 중요도 상위 5개 로깅
+        _top5 = sorted(importance.items(), key=lambda x: -x[1])[:5]
+        logger.info("  Top-5 피처: %s",
+                    ", ".join(f"{k}({v:.3f})" for k, v in _top5))
 
     return result if result else None
 
