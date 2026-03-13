@@ -292,19 +292,20 @@ def compute_sell_signals(
             urgency += 1
 
     # ── 7) 데스크로스 (MA50 < MA200) ──
-    if len(ts) >= 200:
-        ma50 = ts.rolling(50).mean()
-        ma200 = ts.rolling(200).mean()
-        if pd.notna(ma50.iloc[-1]) and pd.notna(ma200.iloc[-1]):
-            ma50_now = float(ma50.iloc[-1])
-            ma200_now = float(ma200.iloc[-1])
-            # 5일 전 비교로 최근 크로스 감지
-            if pd.notna(ma50.iloc[-5]) and pd.notna(ma200.iloc[-5]):
-                ma50_prev = float(ma50.iloc[-5])
-                ma200_prev = float(ma200.iloc[-5])
-                if ma50_prev >= ma200_prev and ma50_now < ma200_now:
-                    reasons.append("데스크로스 (MA50 < MA200)")
-                    urgency += 2
+    # MA50/MA200 rolling은 1회만 계산 (반등 분석에서도 재사용)
+    _cached_ma50 = ts.rolling(50).mean() if len(ts) >= 50 else None
+    _cached_ma200 = ts.rolling(200).mean() if len(ts) >= 200 else None
+    _cached_ma50_now = float(_cached_ma50.iloc[-1]) if _cached_ma50 is not None and pd.notna(_cached_ma50.iloc[-1]) else None
+    _cached_ma200_now = float(_cached_ma200.iloc[-1]) if _cached_ma200 is not None and pd.notna(_cached_ma200.iloc[-1]) else None
+
+    if _cached_ma200 is not None and _cached_ma50_now is not None and _cached_ma200_now is not None:
+        # 5일 전 비교로 최근 크로스 감지
+        if pd.notna(_cached_ma50.iloc[-5]) and pd.notna(_cached_ma200.iloc[-5]):
+            ma50_prev = float(_cached_ma50.iloc[-5])
+            ma200_prev = float(_cached_ma200.iloc[-5])
+            if ma50_prev >= ma200_prev and _cached_ma50_now < _cached_ma200_now:
+                reasons.append("데스크로스 (MA50 < MA200)")
+                urgency += 2
 
     # ── 8) 보유 기간 경고 ──
     if hold_days >= cfg["max_hold_days"]:
@@ -447,19 +448,13 @@ def compute_sell_signals(
     _rebound_date = ""
     _rebound_likely = False
 
-    if len(ts) >= 200:
-        _ma50_s = ts.rolling(50).mean()
-        _ma200_s = ts.rolling(200).mean()
-        _ma50_v = float(_ma50_s.iloc[-1]) if pd.notna(_ma50_s.iloc[-1]) else None
-        _ma200_v = float(_ma200_s.iloc[-1]) if pd.notna(_ma200_s.iloc[-1]) else None
-        _has_golden_cross = (_ma50_v is not None and _ma200_v is not None and _ma50_v > _ma200_v)
-        _above_ma200 = (_ma200_v is not None and current > _ma200_v)
-    elif len(ts) >= 50:
-        _ma50_raw = ts.rolling(50).mean().iloc[-1]
-        _ma50_v = float(_ma50_raw) if pd.notna(_ma50_raw) else None
-        # MA200 데이터 부족 → MA50 대리 사용 (현재가 > MA50 여부로 추세 건재 판단)
-        # MA50을 계산할 수 있어도 현재가가 그 아래이면 추세 미확인으로 처리
-        _above_ma200 = (_ma50_v is not None and current > _ma50_v)
+    # 캐싱된 MA50/MA200 재사용 (데스크로스 블록에서 1회 계산됨)
+    if _cached_ma200_now is not None and _cached_ma50_now is not None:
+        _has_golden_cross = (_cached_ma50_now > _cached_ma200_now)
+        _above_ma200 = (current > _cached_ma200_now)
+    elif _cached_ma50_now is not None:
+        # MA200 데이터 부족 → MA50 대리 사용
+        _above_ma200 = (current > _cached_ma50_now)
 
     # RSI 30 미만 = 과매도 → 반등 임박
     _rsi_val = rsi if len(ts) >= 20 else 50  # rsi는 기술적 시그널 블록에서 계산됨
