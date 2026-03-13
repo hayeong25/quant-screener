@@ -555,6 +555,15 @@ def calculate_factors(
         _mom_6_1 = (_recent_21 / _past_126 - 1) * 100
         factor_df.loc[_long_enough, "price_momentum_6_1"] = _mom_6_1.iloc[-1]
 
+        # 모멘텀 가속도: 최근 1개월 모멘텀 - 이전 1개월 모멘텀
+        # 양수 = 모멘텀 가속 (상승세 강화), 음수 = 모멘텀 감속 (상승세 약화)
+        _mom_ok = [t for t in _long_enough if _cp_long[t].count() >= 63]
+        if _mom_ok:
+            _cp_mom = _cp_long[_mom_ok]
+            _ret_recent = (_cp_mom.iloc[-1] / _cp_mom.iloc[-21].replace(0, np.nan) - 1) * 100
+            _ret_prev = (_cp_mom.iloc[-21] / _cp_mom.iloc[-42].replace(0, np.nan) - 1) * 100
+            factor_df.loc[_mom_ok, "momentum_acceleration"] = _ret_recent - _ret_prev
+
         # RSI (전 컬럼 동시 계산)
         _delta = _cp_long.diff()
         _gain = _delta.clip(lower=0)

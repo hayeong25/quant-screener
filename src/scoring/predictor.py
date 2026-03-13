@@ -163,6 +163,12 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     if len(_garp_cols) == 3:
         out["garp_score"] = (out["score_value"] + out["score_quality"] + out["score_risk"]) / 3
 
+    # ── 모멘텀 가속도 (추세 강화/약화 감지) ──
+    if "momentum_acceleration" in out.columns:
+        ma_val = out["momentum_acceleration"].fillna(0)
+        out["momentum_accelerating"] = (ma_val > 3).astype(float)   # 가속 중
+        out["momentum_decelerating"] = (ma_val < -3).astype(float)  # 감속 중
+
     # ── RSI 다이버전스 (추세 전환 시그널) ──
     if "rsi_divergence" in out.columns:
         rd = out["rsi_divergence"].fillna(0)

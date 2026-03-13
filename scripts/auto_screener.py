@@ -606,7 +606,7 @@ def comprehensive_scoring(
             _macro = kwargs.get("macro_signals")
             _regime_label = _regime.label if _regime is not None else None
             # 기술적 지표를 scored에 추가 (ML 피처 엔지니어링용)
-            _enrich_cols = ["rsi_14", "ma20_distance_pct", "adx_14", "bb_width_pct", "macd_histogram", "rsi_divergence"] + [
+            _enrich_cols = ["rsi_14", "ma20_distance_pct", "adx_14", "bb_width_pct", "macd_histogram", "rsi_divergence", "momentum_acceleration"] + [
                 c for c in ALT_FEATURE_COLS if c in factors.columns
             ]
             for _ec in _enrich_cols:
