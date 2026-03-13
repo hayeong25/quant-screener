@@ -749,7 +749,20 @@ def send_screening_alert(market: str = "US") -> bool:
             style, _ = classify_buy_style(ts, _fs)
             style_tag = f"[{html_mod.escape(style)}]" if style and style != "판단 불가" else ""
 
+            # ML 예측 태그
+            pred_tag = ""
+            if "pred_signal" in row.index and pd.notna(row.get("pred_signal")):
+                _ps = str(row["pred_signal"])
+                if _ps == "매수":
+                    pred_tag = "🟢"
+                elif _ps == "매도":
+                    pred_tag = "🔴"
+                elif _ps == "중립":
+                    pred_tag = "🟡"
+
             display_name = f"{html_mod.escape(name)} {style_tag}" if style_tag else html_mod.escape(name)
+            if pred_tag:
+                display_name = f"{pred_tag} {display_name}"
             top_buy_now.append(display_name)
         if len(top_buy_now) >= 10:
             break

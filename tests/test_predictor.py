@@ -111,6 +111,41 @@ class TestFeatureEngineering:
         assert "value_rsi_signal" in result.columns
 
 
+    def test_earnings_proximity_features(self):
+        """실적 발표 근접 피처 생성 검증."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0, 70.0],
+            "timing_score": [2, 1],
+            "score_risk": [70.0, 60.0],
+            "score_quality": [60.0, 50.0],
+            "score_value": [75.0, 65.0],
+            "score_momentum": [50.0, 40.0],
+            "score_growth": [40.0, 30.0],
+            "earnings_proximity": [3, 30],  # 3일 vs 30일
+        })
+        result = _engineer_features(df)
+        assert result.loc[0, "earnings_imminent"] == 1.0
+        assert result.loc[1, "earnings_imminent"] == 0.0
+
+    def test_short_squeeze_signal(self):
+        """공매도 스퀴즈 시그널 검증."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0],
+            "timing_score": [2],
+            "score_risk": [70.0],
+            "score_quality": [60.0],
+            "score_value": [75.0],
+            "score_momentum": [50.0],
+            "score_growth": [40.0],
+            "rsi_14": [25.0],
+            "short_pct_float": [15.0],
+        })
+        result = _engineer_features(df)
+        assert result.loc[0, "short_squeeze_signal"] == 1.0
+
+
 class TestTickerBlacklist:
     """티커 블랙리스트 테스트."""
 
@@ -279,6 +314,25 @@ class TestApplyPredictionFilter:
         # min(0.35, max(0.15, 0.10)) = 0.15
         # 80 * 0.85 + 100 * 0.15 = 83.0
         assert abs(result.loc["A", "composite_score"] - 83.0) < 0.5
+
+
+    def test_earnings_proximity_penalty(self):
+        """실적 발표 근접 시 composite_score 감점."""
+        from src.scoring.predictor import apply_prediction_filter
+        scored = pd.DataFrame({
+            "composite_score": [80.0, 80.0],
+            "rank": [1, 2],
+            "earnings_proximity": [3, 30],
+        }, index=["NEAR", "FAR"])
+        predictions = pd.DataFrame({
+            "pred_return": [1.0, 1.0],
+            "prob_up": [0.6, 0.6],
+            "pred_signal": ["매수", "매수"],
+            "pred_confidence": [1.0, 1.0],
+        }, index=["NEAR", "FAR"])
+        result = apply_prediction_filter(scored, predictions)
+        # NEAR는 실적 근접 감점 (-8%)
+        assert result.loc["NEAR", "composite_score"] < result.loc["FAR", "composite_score"]
 
 
 class TestGetPredictionSummary:

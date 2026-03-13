@@ -35,13 +35,21 @@ BASE_FEATURE_COLS = [
 # 기술적 피처 (accuracy_report에 추가됨)
 TECH_FEATURE_COLS = ["rsi_14", "ma20_distance_pct"]
 
+# 대안 데이터 피처 (factor_df에서 scoring 시 사용 가능)
+ALT_FEATURE_COLS = [
+    "earnings_proximity",        # 실적 발표까지 남은 일수
+    "short_pct_float",           # 공매도 비율
+    "insider_net_buy_ratio",     # 내부자 순매수 비율
+    "earnings_surprise_pct",     # 어닝 서프라이즈
+]
+
 
 def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     """피처 엔지니어링 — 교차/비율/기술적/파생 피처를 생성한다."""
     out = df.copy()
 
     # 안전한 float 변환
-    for c in BASE_FEATURE_COLS + TECH_FEATURE_COLS:
+    for c in BASE_FEATURE_COLS + TECH_FEATURE_COLS + ALT_FEATURE_COLS:
         if c in out.columns:
             out[c] = pd.to_numeric(out[c], errors="coerce").fillna(0.0)
 
@@ -92,6 +100,23 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     if "score_value" in out.columns and "rsi_14" in out.columns:
         # 고밸류 + RSI 과매도 = 강한 매수 시그널
         out["value_rsi_signal"] = out["score_value"] * (100 - out["rsi_14"]) / 100
+
+    # ── 실적 발표 근접도 ──
+    if "earnings_proximity" in out.columns:
+        ep = out["earnings_proximity"].fillna(999)
+        out["earnings_imminent"] = (ep.abs() <= 5).astype(float)  # ±5일 이내
+        out["earnings_recent"] = ((ep < 0) & (ep.abs() <= 3)).astype(float)  # 최근 3일 내 발표
+
+    # ── 공매도 스퀴즈 시그널 ──
+    if "short_pct_float" in out.columns and "rsi_14" in out.columns:
+        spf = out["short_pct_float"].fillna(0)
+        rsi = out["rsi_14"].fillna(50)
+        out["short_squeeze_signal"] = ((spf > 10) & (rsi < 30)).astype(float)
+
+    # ── 내부자 + 밸류 복합 ──
+    if "insider_net_buy_ratio" in out.columns and "score_value" in out.columns:
+        ibr = out["insider_net_buy_ratio"].fillna(0)
+        out["insider_value_signal"] = ibr * out["score_value"] / 100
 
     return out
 
@@ -761,6 +786,14 @@ def apply_prediction_filter(
 
             double_penalty = penalty1 & penalty2
             result.loc[double_penalty, "composite_score"] *= 0.85
+
+        # ── 실적 발표 근접 감점 (±5일 이내 → 불확실성 페널티) ──
+        if "earnings_proximity" in result.columns:
+            ep = pd.to_numeric(result["earnings_proximity"], errors="coerce")
+            earnings_risk = ep.abs() <= 5
+            if earnings_risk.any():
+                result.loc[earnings_risk, "composite_score"] *= 0.92
+                logger.info("실적 발표 근접 감점: %d종목", int(earnings_risk.sum()))
 
         # 재순위
         result["rank"] = (
