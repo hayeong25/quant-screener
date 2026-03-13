@@ -1015,6 +1015,8 @@ def _run_feedback_loop(
     config_dir: str,
     today: str,
     market: str,
+    regime: str = "",
+    volume: pd.DataFrame | None = None,
 ) -> None:
     """추천 이력 저장 → 적중률 평가 → 가중치 자동 조정 → 텔레그램 알림."""
     # 추천 이력 저장
@@ -1023,7 +1025,8 @@ def _run_feedback_loop(
         save_recommendations(
             screening=screening, factors=factor_df, trend=trend,
             sector_outlook=sector_outlook, prices=close, spy=spy,
-            output_dir=output_dir, date=today, market=market,
+            output_dir=output_dir, date=today, market=market, regime=regime,
+            volume=volume,
         )
     except Exception as e:
         logger.warning("추천 이력 저장 오류 (무시): %s", e)
@@ -1312,9 +1315,11 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     logger.info("=== 파이프라인 완료 [%s]: %.1f분 소요 ===", market, elapsed / 60)
     logger.info("TOP %d 저장 완료: output/ [%s]", top_n, market)
 
+    _regime_str = regime_info.regime if regime_info is not None else ""
     _run_feedback_loop(
         screening, factor_df, trend, sector_outlook,
-        close, spy, output_dir, config_dir, today, market,
+        close, spy, output_dir, config_dir, today, market, regime=_regime_str,
+        volume=volume,
     )
 
     # 오래된 출력 파일 정리 (30일 이전)

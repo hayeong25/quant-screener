@@ -38,7 +38,8 @@ def _load_transaction_costs(market: str = "US") -> float:
         return 0.0
 
 ACCURACY_COLS = [
-    "rec_date", "eval_date", "ticker", "source", "horizon_days",
+    "rec_date", "eval_date", "ticker", "source", "sector", "regime",
+    "horizon_days",
     "price_at_rec", "price_at_eval",
     "return_pct", "benchmark_return_pct", "excess_return_pct",
     "was_positive", "beat_benchmark",
@@ -203,6 +204,8 @@ def evaluate_accuracy(
                 "eval_date": eval_trade_date.strftime("%Y-%m-%d"),
                 "ticker": ticker,
                 "source": rec.get("source", "top30"),
+                "sector": rec.get("sector", ""),
+                "regime": rec.get("regime", ""),
                 "horizon_days": horizon,
                 "price_at_rec": round(price_at_rec, 4),
                 "price_at_eval": round(price_at_eval, 4),
@@ -243,6 +246,9 @@ def evaluate_accuracy(
 
         # 팩터-수익률 상관관계 분석 (어떤 팩터가 실제 수익을 예측하는지 모니터링)
         _evaluate_factor_correlations(accuracy_path)
+
+        # 섹터별/레짐별 적중률 분석
+        _evaluate_sector_regime_accuracy(accuracy_path)
 
         # 적중률 CSV 무한 성장 방지: 360일 이전 데이터 삭제
         _trim_old_accuracy(accuracy_path, keep_days=360)
@@ -335,6 +341,55 @@ def _evaluate_factor_correlations(accuracy_path: Path) -> None:
                 )
     except Exception as e:
         logger.debug("팩터-수익률 상관 분석 오류: %s", e)
+
+
+def _evaluate_sector_regime_accuracy(accuracy_path: Path) -> None:
+    """섹터별, 레짐별 적중률을 분석하여 로그에 기록한다."""
+    try:
+        df = pd.read_csv(accuracy_path, on_bad_lines="skip", encoding="utf-8-sig")
+        if df.empty or "excess_return_pct" not in df.columns:
+            return
+
+        # 7일 horizon만 분석 (단기 적중률)
+        h_df = df[df["horizon_days"] == 7].copy()
+        if len(h_df) < 20:
+            return
+
+        # 섹터별 적중률
+        if "sector" in h_df.columns:
+            _sectors = h_df["sector"].fillna("").replace("", "Unknown")
+            for sector, grp in h_df.groupby(_sectors):
+                if len(grp) < 10:
+                    continue
+                _ret = pd.to_numeric(grp["excess_return_pct"], errors="coerce")
+                _valid = _ret.dropna()
+                if len(_valid) < 10:
+                    continue
+                _mean = float(_valid.mean())
+                _win = float((_valid > 0).mean() * 100)
+                logger.info(
+                    "섹터별 적중률 (7일): %s — %d건, 초과수익 %+.2f%%, 승률 %.0f%%",
+                    sector, len(_valid), _mean, _win,
+                )
+
+        # 레짐별 적중률
+        if "regime" in h_df.columns:
+            _regimes = h_df["regime"].fillna("").replace("", "unknown")
+            for regime, grp in h_df.groupby(_regimes):
+                if len(grp) < 10:
+                    continue
+                _ret = pd.to_numeric(grp["excess_return_pct"], errors="coerce")
+                _valid = _ret.dropna()
+                if len(_valid) < 10:
+                    continue
+                _mean = float(_valid.mean())
+                _win = float((_valid > 0).mean() * 100)
+                logger.info(
+                    "레짐별 적중률 (7일): %s — %d건, 초과수익 %+.2f%%, 승률 %.0f%%",
+                    regime, len(_valid), _mean, _win,
+                )
+    except Exception as e:
+        logger.debug("섹터/레짐별 적중률 분석 오류: %s", e)
 
 
 def _trim_old_accuracy(accuracy_path: Path, keep_days: int = 360) -> None:

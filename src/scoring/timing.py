@@ -89,10 +89,12 @@ def timing_score_to_label(score: int) -> str:
 
 def compute_timing_score(
     ts: pd.Series,
+    volume: pd.Series | None = None,
 ) -> tuple[str, int, float, float]:
     """가격 시계열에서 매수 타이밍을 분석한다.
 
     RSI(14), MA20 대비, 5일 추세, 1주 평균 대비를 종합하여 점수 산출.
+    거래량 데이터가 제공되면 거래량 확인(volume confirmation) 보정 적용.
 
     Returns:
         (라벨, 점수, RSI값, MA20 대비 %)
@@ -163,6 +165,24 @@ def compute_timing_score(
             score += 1  # 하단 터치 = 과매도
         elif bb_upper > 0 and current >= bb_upper:
             score -= 1  # 상단 터치 = 과매수
+
+    # 거래량 확인 (volume confirmation)
+    if volume is not None and len(volume) >= 20:
+        vol_clean = volume.dropna()
+        if len(vol_clean) >= 20:
+            vol_ma20 = float(vol_clean.rolling(20).mean().iloc[-1])
+            vol_recent = float(vol_clean.iloc[-5:].mean()) if len(vol_clean) >= 5 else 0.0
+            if vol_ma20 > 0:
+                vol_ratio = vol_recent / vol_ma20
+                # 가격 하락 + 거래량 감소 = 매도 압력 약화 → 매수 긍정
+                if recent_trend < -1 and vol_ratio < 0.7:
+                    score += 1
+                # 가격 상승 + 거래량 급증 = 강한 매수세 확인
+                elif recent_trend > 2 and vol_ratio > 1.5:
+                    score += 1
+                # 가격 상승 + 거래량 감소 = 추세 약화 → 매수 주의
+                elif recent_trend > 2 and vol_ratio < 0.5:
+                    score -= 1
 
     # 점수 범위 제한 (-3 ~ +3): 개별 시그널 누적이 추천 수량에 과도한 영향 방지
     score = max(-3, min(3, score))

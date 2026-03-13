@@ -16,7 +16,7 @@ from src.utils import atomic_csv_write
 logger = logging.getLogger(__name__)
 
 HISTORY_COLS = [
-    "date", "run_time", "source", "ticker",
+    "date", "run_time", "source", "ticker", "sector", "regime",
     "composite_score", "factor_score", "trend_score", "sector_mult",
     "buy_timing", "timing_score", "buy_style", "recommended_qty",
     "price_local", "rsi_14", "ma20_distance_pct",
@@ -36,6 +36,8 @@ def save_recommendations(
     output_dir: Path,
     date: str,
     market: str = "US",
+    regime: str = "",
+    volume: pd.DataFrame | None = None,
 ) -> None:
     """TOP 30 + 보유 종목의 추천 결과를 이력 CSV에 append한다."""
     feedback_dir = output_dir / "feedback"
@@ -79,7 +81,8 @@ def save_recommendations(
             ts = prices[ticker].dropna()
             if len(ts) > 0:
                 price_local = _safe_float(ts.iloc[-1], 0.0)
-                timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts)
+                _vol = volume[ticker].dropna() if volume is not None and ticker in volume.columns else None
+                timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts, volume=_vol)
 
         qty = recommend_qty(comp, t_score)
 
@@ -91,11 +94,18 @@ def save_recommendations(
         if ticker in prices.columns and len(ts) >= 20:
             _buy_style, _ = classify_buy_style(ts, _fs)
 
+        # 섹터 정보
+        _sector = ""
+        if ticker in factors.index and "sector" in factors.columns:
+            _sector = str(factors.loc[ticker, "sector"] or "")
+
         rows.append({
             "date": date,
             "run_time": run_time,
             "source": "top30",
             "ticker": ticker,
+            "sector": _sector,
+            "regime": regime,
             "composite_score": round(comp, 2),
             "factor_score": round(factor_s, 2),
             "trend_score": round(trend_s, 2),
@@ -143,7 +153,8 @@ def save_recommendations(
                 ts = prices[ticker].dropna()
                 if len(ts) > 0:
                     price_local = _safe_float(ts.iloc[-1], 0.0)
-                    timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts)
+                    _vol_h = volume[ticker].dropna() if volume is not None and ticker in volume.columns else None
+                    timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts, volume=_vol_h)
 
             qty = recommend_qty(comp, t_score)
 
@@ -154,11 +165,18 @@ def save_recommendations(
                 if len(_ts_h) >= 20:
                     _buy_style_h, _ = classify_buy_style(_ts_h)
 
+            # 보유 종목 섹터 (factors에 있으면 사용)
+            _h_sector = ""
+            if ticker in factors.index and "sector" in factors.columns:
+                _h_sector = str(factors.loc[ticker, "sector"] or "")
+
             rows.append({
                 "date": date,
                 "run_time": run_time,
                 "source": "holding",
                 "ticker": ticker,
+                "sector": _h_sector,
+                "regime": regime,
                 "composite_score": round(comp, 2),
                 "factor_score": 0.0,
                 "trend_score": 0.0,
@@ -207,6 +225,11 @@ def save_recommendations(
                 existing["buy_style"] = ""
                 _needs_rewrite = True
                 logger.info("추천 이력 CSV 마이그레이션: buy_style 컬럼 추가")
+            for _mig_col in ("sector", "regime"):
+                if not existing.empty and _mig_col not in existing.columns:
+                    existing[_mig_col] = ""
+                    _needs_rewrite = True
+                    logger.info("추천 이력 CSV 마이그레이션: %s 컬럼 추가", _mig_col)
             # 컬럼 순서가 HISTORY_COLS와 다르면 재정렬
             _expected_cols = [c for c in HISTORY_COLS if c in existing.columns]
             if list(existing.columns[:len(_expected_cols)]) != _expected_cols:
