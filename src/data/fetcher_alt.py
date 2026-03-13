@@ -471,6 +471,10 @@ def _fetch_all_signals_single_pass(tickers: list[str]) -> pd.DataFrame:
 
     ThreadPoolExecutor로 배치 내 병렬 수집 → 대폭 속도 개선.
     """
+    _COLS = ["insider_net_buy_ratio", "short_pct_float", "earnings_surprise_pct",
+             "earnings_proximity", "institutional_pct"]
+    if not tickers:
+        return pd.DataFrame(columns=_COLS)
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
     results = {}

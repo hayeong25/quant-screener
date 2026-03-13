@@ -382,6 +382,21 @@ class TestRiskEdgeCases:
         assert len(mdd) == 11  # no crash
         assert mdd.min() < 0
 
+    def test_max_drawdown_zero_prices(self):
+        """가격이 0인 경우 → NaN (division by zero 방어)."""
+        close = pd.Series([0.0, 0.0, 0.0, 0.0, 0.0], dtype=float)
+        mdd = RiskFactors.max_drawdown(close, window=5)
+        # 0으로 나누기 방어 → NaN 또는 유한값만 허용 (inf 불가)
+        finite = mdd[np.isfinite(mdd)]
+        assert len(finite) == 0 or (finite <= 0).all()
+        assert not np.isinf(mdd).any()
+
+    def test_max_drawdown_zero_then_positive(self):
+        """가격 0 → 양수 전환 시 크래시 없음."""
+        close = pd.Series([0.0, 0.0, 10.0, 20.0, 15.0], dtype=float)
+        mdd = RiskFactors.max_drawdown(close, window=5)
+        assert not np.isinf(mdd).any()
+
 
 # ── Growth factor negative/edge scenarios ─────────────────────────────
 
