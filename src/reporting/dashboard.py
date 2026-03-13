@@ -804,6 +804,39 @@ if _updated_at:
 else:
     st.caption(_market_status)
 
+# ── 시장 개요 (레짐 + 매크로 시그널) ──
+_regime_data = _meta.get("regime", {})
+_macro_data = _meta.get("macro", {})
+if _regime_data or _macro_data:
+    with st.expander("시장 개요", expanded=True):
+        _ov_cols = st.columns(4)
+        # 레짐
+        _regime_label = _regime_data.get("label", "알 수 없음")
+        _regime_conf = _regime_data.get("confidence", 0)
+        _regime_emoji = {"상승장": "🟢", "하락장": "🔴", "횡보장": "🟡"}.get(_regime_label, "⚪")
+        _ov_cols[0].metric("시장 레짐", f"{_regime_emoji} {_regime_label}", f"확신도 {_regime_conf * 100:.0f}%")
+        # VIX
+        _vix = _macro_data.get("vix_level", 0)
+        _vix_trend = _macro_data.get("vix_trend", "")
+        _vix_emoji = "🔴" if _vix > 25 else ("🟡" if _vix > 18 else "🟢")
+        _ov_cols[1].metric("VIX", f"{_vix_emoji} {_vix:.1f}", _vix_trend)
+        # Fear & Greed
+        _fg = _macro_data.get("fear_greed_value", 0)
+        _fg_label = _macro_data.get("fear_greed_label", "")
+        _fg_emoji = "🔴" if _fg < 30 else ("🟡" if _fg < 50 else "🟢")
+        _ov_cols[2].metric("Fear & Greed", f"{_fg_emoji} {_fg:.0f}", _fg_label)
+        # 수익률 곡선
+        _yc = _macro_data.get("yield_curve_spread", 0)
+        _yc_sig = _macro_data.get("yield_curve_signal", "")
+        _yc_emoji = "🔴" if _yc_sig == "inverted" else ("🟡" if _yc_sig == "flat" else "🟢")
+        _ov_cols[3].metric("수익률 곡선", f"{_yc_emoji} {_yc:.2f}%", _yc_sig)
+
+        # 레짐 시그널 상세
+        _sig_details = _regime_data.get("signals", {})
+        if _sig_details:
+            _sig_text = " | ".join(f"**{k}**: {v}" for k, v in _sig_details.items() if k != "종합점수")
+            st.caption(_sig_text)
+
 # 섹터, 기업명 매핑
 
 _eng_name_map = factors["company_name"] if "company_name" in factors.columns else pd.Series("", index=factors.index)
