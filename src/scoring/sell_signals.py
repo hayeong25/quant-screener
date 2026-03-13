@@ -28,13 +28,15 @@ class SellSignal:
     trailing_stop_price: float | None = None
     pnl_pct: float = 0.0  # 현재 손익률 (%)
     rebound_date: str = ""  # 예상 반등일 (빈 문자열이면 해당 없음)
+    sell_pct: int = 0      # 권장 매도 비율 (0~100%)
 
     @property
     def summary(self) -> str:
         """한 줄 요약 문자열."""
         label = sell_urgency_label(self.urgency)
         reason_str = ", ".join(self.reasons[:3])
-        return f"[{label}] {self.action} | {reason_str}"
+        sell_info = f" ({self.sell_pct}%)" if self.sell_pct > 0 else ""
+        return f"[{label}] {self.action}{sell_info} | {reason_str}"
 
 
 # ── 기본 설정 ──────────────────────────────────────────────────────────
@@ -489,6 +491,17 @@ def compute_sell_signals(
     else:
         action = "보유"
 
+    # 권장 매도 비율 결정
+    if action == "전량 매도":
+        _sell_pct = 100
+    elif action == "일부 매도":
+        # urgency에 따라 30~70%
+        _sell_pct = min(70, max(30, urgency * 15))
+    elif action == "보유 (반등 대기)":
+        _sell_pct = 0
+    else:
+        _sell_pct = 0
+
     return SellSignal(
         action=action,
         urgency=urgency,
@@ -498,6 +511,7 @@ def compute_sell_signals(
         pnl_pct=round(pnl_pct, 2),
         # 수익 구간(_is_profit_sell)에서는 반등 날짜 미노출 (dashboard 혼란 방지)
         rebound_date=_rebound_date if not _is_profit_sell else "",
+        sell_pct=_sell_pct,
     )
 
 

@@ -529,6 +529,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                 "label": sell_urgency_label(sig.urgency),
                 "pnl_pct": sig.pnl_pct,
                 "reasons": sig.reasons[:3],
+                "sell_pct": sig.sell_pct,
             })
             _seen_tickers.add(tk)
 
@@ -854,10 +855,12 @@ def send_screening_alert(market: str = "US") -> bool:
             _pnl = float(sa['pnl_pct']) if pd.notna(sa.get('pnl_pct')) else 0
             _pnl_tag = "익절" if _pnl > 0 else "손절"
             _action = sa.get("action", "전량 매도")
+            _sell_pct = sa.get("sell_pct", 0)
             if _action == "전량 매도":
                 _label = f"{_pnl_tag} 전량 매도"
             elif _action == "일부 매도":
-                _label = f"{_pnl_tag} 일부 매도 권장"
+                _pct_str = f" {_sell_pct}%" if _sell_pct > 0 else ""
+                _label = f"{_pnl_tag} 일부 매도{_pct_str} 권장"
             else:
                 _label = _action
             lines.append(

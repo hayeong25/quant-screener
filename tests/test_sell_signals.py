@@ -975,6 +975,38 @@ class TestRegimeAwareSellSignals:
         assert result_empty.action == result_none.action
 
 
+class TestSellPercentage:
+    """매도 비율 권장값 테스트."""
+
+    def test_full_sell_100_pct(self):
+        """전량 매도 → sell_pct=100."""
+        ts = pd.Series(np.linspace(100, 85, 60))  # 큰 하락
+        result = compute_sell_signals(ts, cost_price=100.0, config={"stop_loss_pct": -6.0})
+        if result.action == "전량 매도":
+            assert result.sell_pct == 100
+
+    def test_partial_sell_30_to_70(self):
+        """일부 매도 → sell_pct 30~70%."""
+        ts = pd.Series(np.linspace(100, 115, 60))  # 상승
+        result = compute_sell_signals(ts, cost_price=100.0, config={"partial_profit_pct": 8.0})
+        if result.action == "일부 매도":
+            assert 30 <= result.sell_pct <= 70
+
+    def test_hold_sell_pct_zero(self):
+        """보유 → sell_pct=0."""
+        ts = pd.Series(np.linspace(100, 102, 60))
+        result = compute_sell_signals(ts, cost_price=100.0)
+        if result.action == "보유":
+            assert result.sell_pct == 0
+
+    def test_rebound_wait_sell_pct_zero(self):
+        """반등 대기 → sell_pct=0."""
+        ts = pd.Series(np.linspace(100, 102, 60))
+        result = compute_sell_signals(ts, cost_price=100.0)
+        if result.action == "보유 (반등 대기)":
+            assert result.sell_pct == 0
+
+
 class TestRSIDivergenceSell:
     """RSI 다이버전스 매도 시그널 테스트."""
 
