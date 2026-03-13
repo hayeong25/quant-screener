@@ -468,3 +468,244 @@ class TestMacroSignalsNormalOperation:
             result = fetch_macro_signals()
 
         assert -1.0 <= result["market_breadth_score"] <= 1.0
+
+
+# ── 개별 수집 함수 단위 테스트 (yfinance mock) ────────────────────────
+
+class TestSafeTickerInfo:
+    """_safe_ticker_info 단위 테스트."""
+
+    def test_normal_info(self):
+        from src.data.fetcher_alt import _safe_ticker_info
+
+        class FakeTicker:
+            info = {"symbol": "AAPL", "shortPercentOfFloat": 0.05}
+        assert _safe_ticker_info(FakeTicker()) == {"symbol": "AAPL", "shortPercentOfFloat": 0.05}
+
+    def test_info_raises_exception(self):
+        from src.data.fetcher_alt import _safe_ticker_info
+
+        class BadTicker:
+            @property
+            def info(self):
+                raise RuntimeError("network error")
+        assert _safe_ticker_info(BadTicker()) == {}
+
+    def test_info_returns_non_dict(self):
+        from src.data.fetcher_alt import _safe_ticker_info
+
+        class WeirdTicker:
+            info = "not a dict"
+        assert _safe_ticker_info(WeirdTicker()) == {}
+
+    def test_info_returns_none(self):
+        from src.data.fetcher_alt import _safe_ticker_info
+
+        class NoneTicker:
+            info = None
+        assert _safe_ticker_info(NoneTicker()) == {}
+
+
+class TestFetchInsiderSignals:
+    """fetch_insider_signals 단위 테스트."""
+
+    def test_empty_tickers(self):
+        from src.data.fetcher_alt import fetch_insider_signals
+
+        result = fetch_insider_signals([])
+        assert isinstance(result, pd.DataFrame)
+        assert result.empty
+        assert "insider_net_buy_ratio" in result.columns
+
+    def test_buy_transactions(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_insider_signals
+
+        txns = pd.DataFrame({
+            "Start Date": pd.to_datetime(["2026-03-01", "2026-03-05", "2026-02-15"]),
+            "Text": ["Purchase", "Purchase", "Sale"],
+        })
+        mock_ticker = MagicMock()
+        mock_ticker.insider_transactions = txns
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_insider_signals(["AAPL"])
+        assert "insider_net_buy_ratio" in result.columns
+        # 2 buys, 1 sell → ratio = (2-1)/3 = 0.3333
+        assert abs(result.loc["AAPL", "insider_net_buy_ratio"] - 0.3333) < 0.01
+
+    def test_no_transactions(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_insider_signals
+
+        mock_ticker = MagicMock()
+        mock_ticker.insider_transactions = None
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_insider_signals(["AAPL"])
+        assert pd.isna(result.loc["AAPL", "insider_net_buy_ratio"])
+
+    def test_empty_transactions_df(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_insider_signals
+
+        mock_ticker = MagicMock()
+        mock_ticker.insider_transactions = pd.DataFrame()
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_insider_signals(["AAPL"])
+        assert pd.isna(result.loc["AAPL", "insider_net_buy_ratio"])
+
+    def test_all_sells(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_insider_signals
+
+        txns = pd.DataFrame({
+            "Start Date": pd.to_datetime(["2026-03-01", "2026-03-05"]),
+            "Text": ["Sale of shares", "Disposition"],
+        })
+        mock_ticker = MagicMock()
+        mock_ticker.insider_transactions = txns
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_insider_signals(["AAPL"])
+        assert result.loc["AAPL", "insider_net_buy_ratio"] == -1.0
+
+    def test_exception_per_ticker(self):
+        from unittest.mock import patch
+        from src.data.fetcher_alt import fetch_insider_signals
+
+        with patch("yfinance.Ticker", side_effect=RuntimeError("boom")):
+            result = fetch_insider_signals(["FAIL"])
+        assert pd.isna(result.loc["FAIL", "insider_net_buy_ratio"])
+
+
+class TestFetchShortInterest:
+    """fetch_short_interest 단위 테스트."""
+
+    def test_empty_tickers(self):
+        from src.data.fetcher_alt import fetch_short_interest
+        result = fetch_short_interest([])
+        assert isinstance(result, pd.DataFrame)
+        assert len(result) == 0
+
+    def test_valid_short_pct(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_short_interest
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {"shortPercentOfFloat": 0.15}
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_short_interest(["AAPL"])
+        assert abs(result.loc["AAPL", "short_pct_float"] - 15.0) < 0.01
+
+    def test_no_short_data(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_short_interest
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {}
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_short_interest(["AAPL"])
+        assert pd.isna(result.loc["AAPL", "short_pct_float"])
+
+    def test_zero_short_pct(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_short_interest
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {"shortPercentOfFloat": 0.0}
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_short_interest(["AAPL"])
+        assert result.loc["AAPL", "short_pct_float"] == 0.0
+
+
+class TestFetchEarningsSignals:
+    """fetch_earnings_signals 단위 테스트."""
+
+    def test_empty_tickers(self):
+        from src.data.fetcher_alt import fetch_earnings_signals
+        result = fetch_earnings_signals([])
+        assert isinstance(result, pd.DataFrame)
+        assert len(result) == 0
+
+    def test_valid_earnings(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_earnings_signals
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {"earningsQuarterlyGrowth": 0.12}
+        mock_ticker.calendar = {"Earnings Date": ["2026-04-15"]}
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_earnings_signals(["AAPL"])
+        assert abs(result.loc["AAPL", "earnings_surprise_pct"] - 12.0) < 0.01
+        assert pd.notna(result.loc["AAPL", "earnings_proximity"])
+
+    def test_no_earnings_info(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_earnings_signals
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {}
+        mock_ticker.calendar = {}
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_earnings_signals(["AAPL"])
+        assert pd.isna(result.loc["AAPL", "earnings_surprise_pct"])
+
+    def test_calendar_as_dataframe(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_earnings_signals
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {}
+        cal_df = pd.DataFrame({"col": ["2026-05-01"]})
+        mock_ticker.calendar = cal_df
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_earnings_signals(["AAPL"])
+        assert pd.notna(result.loc["AAPL", "earnings_proximity"])
+
+
+class TestFetchInstitutionalSignals:
+    """fetch_institutional_signals 단위 테스트."""
+
+    def test_empty_tickers(self):
+        from src.data.fetcher_alt import fetch_institutional_signals
+        result = fetch_institutional_signals([])
+        assert isinstance(result, pd.DataFrame)
+        assert len(result) == 0
+
+    def test_valid_institutional_pct(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_institutional_signals
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {"heldPercentInstitutions": 0.85}
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_institutional_signals(["AAPL"])
+        assert abs(result.loc["AAPL", "institutional_pct"] - 85.0) < 0.01
+
+    def test_no_institutional_data(self):
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_institutional_signals
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {}
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_institutional_signals(["AAPL"])
+        assert pd.isna(result.loc["AAPL", "institutional_pct"])
+
+    def test_exception_graceful(self):
+        from unittest.mock import patch
+        from src.data.fetcher_alt import fetch_institutional_signals
+
+        with patch("yfinance.Ticker", side_effect=RuntimeError("fail")):
+            result = fetch_institutional_signals(["FAIL"])
+        assert pd.isna(result.loc["FAIL", "institutional_pct"])

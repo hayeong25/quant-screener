@@ -930,7 +930,7 @@ for ticker in top30_tickers:
 
     # 단타/스윙 예상 매도일
     _sell_by = ""
-    if buy_style in ("단타", "스윙(1~4주)"):
+    if buy_style in ("단타", "스윙(1~4주)") and not prices_3m.empty and ticker in prices_3m.columns:
         try:
             _sell_by = estimate_sell_date(buy_style, ts, _factor_scores)
         except Exception as e:
@@ -1266,9 +1266,9 @@ if _trade_csv.exists():
         """매도 거래에 평균 매수단가 대비 손익 계산."""
         sells = tdf[tdf["type"] == "매도"].copy()
         if sells.empty:
-            sells["avg_buy_price"] = []
-            sells["pnl_pct"] = []
-            sells["pnl_type"] = []
+            sells["avg_buy_price"] = pd.Series(dtype="float64")
+            sells["pnl_pct"] = pd.Series(dtype="float64")
+            sells["pnl_type"] = pd.Series(dtype="object")
             return sells
         # 매수 내역으로 종목별 평균 매수단가 계산 (가중평균)
         buys = tdf[tdf["type"] == "매수"].copy()

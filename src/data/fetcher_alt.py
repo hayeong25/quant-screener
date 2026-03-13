@@ -40,6 +40,8 @@ def fetch_insider_signals(tickers: list[str]) -> pd.DataFrame:
         DataFrame(index=ticker, columns=[insider_net_buy_ratio])
         값: -1 (순매도) ~ +1 (순매수), 0=데이터 없음
     """
+    if not tickers:
+        return pd.DataFrame(columns=["insider_net_buy_ratio"])
     import yfinance as yf
 
     results = {}
@@ -107,6 +109,8 @@ def fetch_short_interest(tickers: list[str]) -> pd.DataFrame:
     Returns:
         DataFrame(index=ticker, columns=[short_pct_float])
     """
+    if not tickers:
+        return pd.DataFrame(columns=["short_pct_float"])
     import yfinance as yf
 
     results = {}
@@ -145,6 +149,8 @@ def fetch_earnings_signals(tickers: list[str]) -> pd.DataFrame:
             earnings_proximity,     # 다음 실적까지 남은 일수 (음수=최근 발표됨)
         ])
     """
+    if not tickers:
+        return pd.DataFrame(columns=["earnings_surprise_pct", "earnings_proximity"])
     import yfinance as yf
 
     results = {}
@@ -203,6 +209,8 @@ def fetch_institutional_signals(tickers: list[str]) -> pd.DataFrame:
     Returns:
         DataFrame(index=ticker, columns=[institutional_pct])
     """
+    if not tickers:
+        return pd.DataFrame(columns=["institutional_pct"])
     import yfinance as yf
 
     results = {}
