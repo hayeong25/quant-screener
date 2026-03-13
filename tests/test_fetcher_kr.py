@@ -52,8 +52,9 @@ class TestFetchKoreanUniverse:
         assert sector_map["005930.KS"] == "반도체"
         assert sector_map["035720.KQ"] == "소프트웨어"
 
+    @patch("src.data.fetcher_kr.time.sleep")
     @patch("FinanceDataReader.StockListing")
-    def test_kospi_top_n_limits(self, mock_listing):
+    def test_kospi_top_n_limits(self, mock_listing, mock_sleep):
         """kospi_top_n 제한이 적용되는지 확인."""
         desc_df = self._make_desc_df([])
         kospi_df = self._make_listing_df([
@@ -76,8 +77,9 @@ class TestFetchKoreanUniverse:
 
         assert len(tickers) == 5
 
+    @patch("src.data.fetcher_kr.time.sleep")
     @patch("FinanceDataReader.StockListing")
-    def test_zero_marcap_excluded(self, mock_listing):
+    def test_zero_marcap_excluded(self, mock_listing, mock_sleep):
         """시가총액이 0인 종목은 제외된다."""
         desc_df = self._make_desc_df([])
         kospi_df = self._make_listing_df([
@@ -99,8 +101,9 @@ class TestFetchKoreanUniverse:
         assert len(tickers) == 1
         assert "999999.KS" not in tickers
 
+    @patch("src.data.fetcher_kr.time.sleep")
     @patch("FinanceDataReader.StockListing")
-    def test_missing_sector_not_in_sector_map(self, mock_listing):
+    def test_missing_sector_not_in_sector_map(self, mock_listing, mock_sleep):
         """KRX-DESC에 없는 종목은 sector_map에 포함되지 않는다."""
         desc_df = self._make_desc_df([
             {"Code": "005930", "Sector": "반도체"},
@@ -124,8 +127,9 @@ class TestFetchKoreanUniverse:
         assert "005930.KS" in sector_map
         assert "000660.KS" not in sector_map
 
+    @patch("src.data.fetcher_kr.time.sleep")
     @patch("FinanceDataReader.StockListing")
-    def test_empty_desc_sector_and_code(self, mock_listing):
+    def test_empty_desc_sector_and_code(self, mock_listing, mock_sleep):
         """KRX-DESC에 빈 Code/Sector가 있으면 무시된다."""
         desc_df = self._make_desc_df([
             {"Code": "", "Sector": "반도체"},
@@ -152,8 +156,9 @@ class TestFetchKoreanUniverse:
         assert "005930.KS" not in sector_map  # Sector가 빈 문자열
         assert "000660.KS" in sector_map
 
+    @patch("src.data.fetcher_kr.time.sleep")
     @patch("FinanceDataReader.StockListing")
-    def test_kospi_failure_still_returns_kosdaq(self, mock_listing):
+    def test_kospi_failure_still_returns_kosdaq(self, mock_listing, mock_sleep):
         """KOSPI 수집 실패 시에도 KOSDAQ 종목이 반환된다."""
         desc_df = self._make_desc_df([])
         kosdaq_df = self._make_listing_df([
@@ -178,8 +183,9 @@ class TestFetchKoreanUniverse:
         assert len(tickers) == 1
         assert "035720.KQ" in tickers
 
+    @patch("src.data.fetcher_kr.time.sleep")
     @patch("FinanceDataReader.StockListing")
-    def test_both_fail_returns_empty(self, mock_listing):
+    def test_both_fail_returns_empty(self, mock_listing, mock_sleep):
         """KOSPI, KOSDAQ 모두 실패 시 빈 리스트를 반환한다."""
         desc_df = self._make_desc_df([])
 
@@ -197,8 +203,9 @@ class TestFetchKoreanUniverse:
         assert name_map == {}
         assert sector_map == {}
 
+    @patch("src.data.fetcher_kr.time.sleep")
     @patch("FinanceDataReader.StockListing")
-    def test_krx_desc_failure_graceful(self, mock_listing):
+    def test_krx_desc_failure_graceful(self, mock_listing, mock_sleep):
         """KRX-DESC 수집 실패 시에도 종목은 수집되고 섹터만 비어있다."""
         kospi_df = self._make_listing_df([
             {"Code": "005930", "Name": "삼성전자", "Marcap": 500_000_000},
@@ -224,8 +231,9 @@ class TestFetchKoreanUniverse:
         assert "005930.KS" in tickers
         assert sector_map == {}  # 섹터 매핑 없음
 
+    @patch("src.data.fetcher_kr.time.sleep")
     @patch("FinanceDataReader.StockListing")
-    def test_ticker_format_ks_kq(self, mock_listing):
+    def test_ticker_format_ks_kq(self, mock_listing, mock_sleep):
         """KOSPI는 .KS, KOSDAQ은 .KQ 접미사를 붙인다."""
         desc_df = self._make_desc_df([])
         kospi_df = self._make_listing_df([
