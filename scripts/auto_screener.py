@@ -675,6 +675,16 @@ def comprehensive_scoring(
     momentum = factors.loc[combined.index, "price_momentum_12_1"] if "price_momentum_12_1" in factors.columns else pd.Series(0, index=combined.index)
     combined["final_score"] += (momentum.fillna(0) > 0).astype(float) * _tb_mom - _tb_mom_base
 
+    # 리스크-퀄리티 복합 보너스: 저위험(score_risk 상위) + 고품질 → 안전한 고성과 종목
+    if "score_risk" in scored.columns and "score_quality" in scored.columns:
+        _sr = scored.loc[common, "score_risk"].fillna(50)
+        _sq = scored.loc[common, "score_quality"].fillna(50)
+        # 리스크>65 & 퀄리티>65 → +1.5 보너스
+        _rq_mask = (_sr > 65) & (_sq > 65)
+        combined.loc[_rq_mask, "final_score"] += 1.5
+        # 리스크<35 → -1.0 감점 (고위험 종목 추가 페널티)
+        combined.loc[_sr < 35, "final_score"] -= 1.0
+
     # 안정성 필터 (이미 로드된 universe.yaml에서 추출)
     _stab = _uni_all.get("stability_filter", {})
     _max_beta = _stab.get("max_beta", 1.5)
