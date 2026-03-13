@@ -141,8 +141,10 @@ def save_recommendations(
         with open(holdings_path, encoding="utf-8") as f:
             holdings = (yaml.safe_load(f) or {}).get(_holdings_key, [])
 
+        if not isinstance(holdings, list):
+            holdings = []
         for h in holdings:
-            if "ticker" not in h:
+            if not isinstance(h, dict) or "ticker" not in h:
                 logger.warning("보유종목 설정에 ticker 누락: %s", h)
                 continue
             ticker = h["ticker"]
@@ -293,7 +295,8 @@ def _trim_old_history(history_path: Path, keep_days: int = 180) -> None:
             return
         cutoff = (pd.Timestamp.now() - pd.Timedelta(days=keep_days)).strftime("%Y%m%d")
         before = len(df)
-        df = df[df["date"].astype(str) >= cutoff]
+        _date_str = df["date"].astype(str)
+        df = df[(_date_str != "nan") & (_date_str != "NaN") & (_date_str >= cutoff)]
         if len(df) < before:
             atomic_csv_write(history_path, df)
             logger.info("추천 이력 정리: %d → %d건 (%d일 이전 삭제)", before, len(df), keep_days)
