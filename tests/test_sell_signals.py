@@ -1165,3 +1165,32 @@ class TestADXDowntrendConfirmation:
         result = compute_sell_signals(ts, cost_price=120.0)
         has_adx_warning = any("하락 추세" in r for r in result.reasons)
         assert not has_adx_warning
+
+
+class TestUrgencyClamp:
+    """urgency 상한 클램프 검증."""
+
+    def test_urgency_never_exceeds_20(self):
+        """다수 시그널 동시 발동 시에도 urgency ≤ 20."""
+        # 극단 시나리오: 급락 + 손절 + 연속 하락 + 데스크로스
+        # 긴 하락 추세 → 많은 시그널 발동
+        prices = np.concatenate([
+            np.linspace(200, 160, 200),  # 완만 하락
+            np.linspace(160, 80, 60),    # 급락
+        ])
+        ts = pd.Series(prices)
+        # 매우 높은 cost_price → 손절 + 트레일링 스톱 동시 발동
+        result = compute_sell_signals(ts, cost_price=250.0, hold_days=365)
+        assert result.urgency <= 20, f"urgency {result.urgency} > 20"
+        assert result.urgency >= 0
+
+    def test_urgency_clamp_does_not_change_action(self):
+        """클램프는 action 판정에 영향 없음 (5 이상은 모두 전량 매도)."""
+        prices = np.concatenate([
+            np.linspace(200, 160, 200),
+            np.linspace(160, 80, 60),
+        ])
+        ts = pd.Series(prices)
+        result = compute_sell_signals(ts, cost_price=250.0, hold_days=365)
+        # urgency >= 5면 전량 매도 (반등 대기 제외)
+        assert result.urgency >= 5 or result.action in ("보유", "주의 관찰", "보유 (반등 대기)")

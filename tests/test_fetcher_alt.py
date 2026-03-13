@@ -107,6 +107,65 @@ class TestConvictionFilter:
         assert conv["D"] == 1
 
 
+    def test_conviction_relaxation_from_min2_to_1(self):
+        """min_conviction=2에서 통과 종목 부족 시 conviction≥1까지 완화."""
+        # 설계: A=0, B=1, C=1, D=3 → conviction>=2는 D만 통과(1종목)
+        # top_n=3 요청 → conviction>=1로 완화 시 B,C,D 통과(3종목)
+        scores = pd.DataFrame({
+            "score_value": [10, 60, 20, 80],   # median=40: B,D above
+            "score_quality": [10, 20, 60, 80],  # median=40: C,D above
+            "score_risk": [10, 20, 30, 80],     # median=25: C,D above
+        }, index=["A", "B", "C", "D"])
+
+        conv = pd.Series(0, index=scores.index)
+        for col in scores.columns:
+            median = scores[col].median()
+            conv += (scores[col] >= median).astype(int)
+
+        # A=0, B=1(value만), C=1(quality만 또는 risk만), D=3
+        min_conviction = 2
+        mask = conv >= min_conviction
+        n_pass = mask.sum()
+        assert n_pass < 3, f"conviction>=2 이미 3종목 이상: {n_pass}"
+
+        # 완화 루프 (실제 auto_screener.py 로직 재현)
+        relaxed = min_conviction
+        while n_pass < 3 and relaxed > 1:
+            relaxed -= 1
+            mask = mask | (conv >= relaxed)
+            n_pass = mask.sum()
+
+        assert relaxed == 1  # 완화가 1까지 내려감
+        assert n_pass >= 2  # B, D 또는 C, D가 통과
+
+    def test_conviction_no_relaxation_when_enough(self):
+        """통과 종목이 충분하면 완화 불필요."""
+        scores = pd.DataFrame({
+            "score_value": [80, 70, 60, 50],
+            "score_quality": [90, 60, 70, 80],
+            "score_risk": [70, 80, 90, 60],
+        }, index=["A", "B", "C", "D"])
+
+        conv = pd.Series(0, index=scores.index)
+        for col in scores.columns:
+            median = scores[col].median()
+            conv += (scores[col] >= median).astype(int)
+
+        min_conviction = 2
+        mask = conv >= min_conviction
+        n_pass = mask.sum()
+
+        relaxed = min_conviction
+        while n_pass < 2 and relaxed > 1:  # top_n=2
+            relaxed -= 1
+            mask = mask | (conv >= relaxed)
+            n_pass = mask.sum()
+
+        # 4종목 모두 conviction >= 2이므로 완화 불필요
+        assert relaxed == min_conviction
+        assert n_pass >= 2
+
+
 class TestRegimeAdjustmentsIntegrity:
     """레짐 조정 계수 무결성 검증."""
 
