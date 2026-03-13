@@ -887,10 +887,18 @@ for ticker in top30_tickers:
     if _sell_by and _style_display != "-":
         _style_display = f"{_style_display} (~{_sell_by})"
 
+    # ML 예측 시그널
+    _pred_signal = "-"
+    if ticker in screening.index and "pred_signal" in screening.columns:
+        _ps = screening.loc[ticker, "pred_signal"]
+        if pd.notna(_ps) and str(_ps):
+            _pred_signal = str(_ps)
+
     row_dict = {
         "기업명": name_kr,
         "티커": ticker,
         "상승 가능성": upside,
+        "AI 예측": _pred_signal,
         "투자 스타일": _style_display,
         "매수 타이밍": buy_timing,
         "익절가(원)": f"₩{_sell_targets['익절가']:,}" if _sell_targets["익절가"] else "-",
@@ -939,6 +947,16 @@ with _col_etf:
         st.dataframe(div_etf_df.reset_index(), height=_shared_height, hide_index=True)
     else:
         st.warning("배당 ETF 데이터를 불러오지 못했습니다.")
+
+# ── AI 예측 모델 요약 (prediction_summary 파일에서 로드) ──
+_pred_summary_path = _output_dir / f"prediction_summary_{_market_code}.txt"
+if _pred_summary_path.exists():
+    try:
+        _pred_text = _pred_summary_path.read_text(encoding="utf-8").strip()
+        if _pred_text:
+            st.caption(_pred_text)
+    except OSError:
+        pass
 
 st.markdown("---")
 
