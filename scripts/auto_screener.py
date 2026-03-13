@@ -801,16 +801,37 @@ def comprehensive_scoring(
     logger.info("  상승 추세: %d종목, 하락 중 반등 전망: %d종목",
                 min(n_uptrend, len(uptrend)), min(n_dip, len(dip_buy)))
 
-    # 섹터 집중도 경고
+    # 섹터 집중도 제한: 단일 섹터 최대 40% (초과 시 차순위 종목으로 대체)
+    _max_sector_pct = _uni_all.get("scoring", {}).get("max_sector_pct", 0.40)
+    if "sector" in top.columns and len(top) >= 10:
+        _max_per_sector = max(3, int(len(top) * _max_sector_pct))
+        _sec_counts = top["sector"].value_counts()
+        _over_sectors = _sec_counts[_sec_counts > _max_per_sector]
+        if not _over_sectors.empty:
+            _to_remove = []
+            for _sec_name, _sec_cnt in _over_sectors.items():
+                _excess = _sec_cnt - _max_per_sector
+                _sec_tickers = top[top["sector"] == _sec_name].index
+                # 해당 섹터 내 점수 낮은 종목부터 제외
+                _sec_ranked = top.loc[_sec_tickers].sort_values("final_score", ascending=True)
+                _to_remove.extend(_sec_ranked.index[:_excess].tolist())
+                logger.info("섹터 집중 제한: %s %d→%d종목 (초과 %d종목 제외)",
+                            _sec_name, _sec_cnt, _max_per_sector, _excess)
+            if _to_remove:
+                top = top.drop(index=_to_remove)
+                # 제외한 만큼 다른 섹터에서 보충
+                _candidates = filtered[~filtered.index.isin(top.index)]
+                if not _candidates.empty:
+                    _n_fill = len(_to_remove)
+                    _fill = _candidates.sort_values("final_score", ascending=False).head(_n_fill)
+                    top = pd.concat([top, _fill])
+                    top = top.sort_values("final_score", ascending=False)
+                    logger.info("섹터 분산 보충: %d종목 추가", len(_fill))
+
+    # 섹터 분포 로그
     if "sector" in top.columns:
         _sec_counts = top["sector"].value_counts()
-        _top_sec = _sec_counts.iloc[0] if len(_sec_counts) > 0 else 0
-        _top_sec_name = _sec_counts.index[0] if len(_sec_counts) > 0 else "Unknown"
-        _sec_pct = _top_sec / len(top) * 100
-        if _sec_pct > 40:
-            logger.warning("섹터 집중 경고: %s %.0f%% (%d/%d종목)",
-                          _top_sec_name, _sec_pct, _top_sec, len(top))
-        elif len(_sec_counts) > 0:
+        if len(_sec_counts) > 0:
             logger.info("TOP %d 섹터 분포: %s", len(top),
                        ", ".join(f"{s} {c}" for s, c in _sec_counts.head(5).items()))
 
