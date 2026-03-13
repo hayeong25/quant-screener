@@ -39,7 +39,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.factors.registry import FactorRegistry
 from src.scoring.composite import CompositeScorer
-from src.scoring.predictor import train_predictor, predict_returns, apply_prediction_filter, get_prediction_summary
+from src.scoring.predictor import train_predictor, predict_returns, apply_prediction_filter, get_prediction_summary, ALT_FEATURE_COLS
 from src.portfolio.constructor import PortfolioConstructor
 from src.utils import atomic_json_write as _atomic_json_write, atomic_csv_write as _atomic_csv_write
 
@@ -605,6 +605,13 @@ def comprehensive_scoring(
         if _pred_models:
             _macro = kwargs.get("macro_signals")
             _regime_label = _regime.label if _regime is not None else None
+            # 기술적 지표를 scored에 추가 (ML 피처 엔지니어링용)
+            _enrich_cols = ["rsi_14", "ma20_distance_pct"] + [
+                c for c in ALT_FEATURE_COLS if c in factors.columns
+            ]
+            for _ec in _enrich_cols:
+                if _ec in factors.columns and _ec not in scored.columns:
+                    scored[_ec] = factors[_ec].reindex(scored.index)
             _predictions = predict_returns(
                 _pred_models, scored,
                 macro_signals=_macro, regime_name=_regime_label,
