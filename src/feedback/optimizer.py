@@ -58,7 +58,10 @@ def _load_baseline_weights(config_dir: str, market: str = "US") -> dict:
 
 def _softmax(x: np.ndarray) -> np.ndarray:
     """softmax로 합계 1.0 제약 보장."""
-    e = np.exp(x - np.max(x))
+    _max = np.max(x)
+    if not np.isfinite(_max):
+        return np.ones_like(x) / len(x)
+    e = np.exp(x - _max)
     return e / (e.sum() + 1e-10)
 
 
