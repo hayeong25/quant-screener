@@ -277,7 +277,16 @@ def train_predictor(
         X_all = _engineer_features(df[feat_cols])
         feature_cols = [c for c in X_all.columns if c not in ("rec_date", "ticker")]
         X = X_all[feature_cols].astype(float).fillna(0)
-        y_reg = df["return_pct"].astype(float)
+
+        # 타겟: 초과수익률 우선 (벤치마크 대비 성과), 없으면 절대수익률
+        if "excess_return_pct" in df.columns:
+            y_reg = df["excess_return_pct"].astype(float)
+        else:
+            y_reg = df["return_pct"].astype(float)
+        # 극단값 윈소라이즈 (상/하위 2.5% → 경계값으로 대체)
+        q_low = y_reg.quantile(0.025)
+        q_high = y_reg.quantile(0.975)
+        y_reg = y_reg.clip(q_low, q_high)
         y_cls = (y_reg > 0).astype(int)
 
         # 티커 블랙리스트 (전체 데이터 기준)
