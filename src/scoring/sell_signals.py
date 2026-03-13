@@ -387,7 +387,20 @@ def compute_sell_signals(
                 _cl_ticker or "?", _cl_hits, urgency,
             )
 
-    # ── 10) RSI 다이버전스 (가격-RSI 괴리) ──
+    # ── 10) 과열 이격률 경고 (MA20 대비 급등) ──
+    if len(ts) >= 20:
+        _ma20_val = float(ts.rolling(20).mean().iloc[-1])
+        if pd.notna(_ma20_val) and abs(_ma20_val) > 1e-10:
+            _gap_pct = (current / _ma20_val - 1) * 100
+            # MA20 대비 +10% 이상 이격 = 과열 → 조정 경고
+            if _gap_pct >= 10:
+                reasons.append(f"MA20 대비 이격 과열 (+{_gap_pct:.1f}%)")
+                urgency += 1
+                # 이격률 +15% 이상이면 추가 경고
+                if _gap_pct >= 15:
+                    urgency += 1
+
+    # ── 11) RSI 베어리시 다이버전스 ──
     if len(ts) >= 34:
         _rsi_now = compute_rsi(ts)
         _rsi_20ago = compute_rsi(ts.iloc[:-20]) if len(ts) >= 40 else _rsi_now
@@ -400,7 +413,7 @@ def compute_sell_signals(
             reasons.append(f"RSI 베어리시 다이버전스 (가격 +{_price_chg_pct:.1f}%, RSI {_rsi_chg:+.0f})")
             urgency += 1
 
-    # ── 11) 실적 발표 근접 리스크 ──
+    # ── 12) 실적 발표 근접 리스크 ──
     _cl_earnings_days = None
     if checklist_data is not None:
         _cl_earnings_days = checklist_data.get("earnings_proximity")

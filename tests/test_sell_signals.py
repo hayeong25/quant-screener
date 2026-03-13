@@ -1074,3 +1074,37 @@ class TestEarningsProximitySell:
         result_no_ep = compute_sell_signals(ts, cost_price=100.0)
         result_ep = compute_sell_signals(ts, cost_price=100.0, checklist_data=cl_data)
         assert result_ep.urgency >= result_no_ep.urgency
+
+
+class TestMA20GapOverheat:
+    """MA20 대비 이격률 과열 경고 테스트."""
+
+    def test_gap_10pct_triggers_warning(self):
+        """MA20 대비 +10% 이격 시 과열 경고 발생."""
+        # 50일간 안정적 → 마지막 1일만 급등 (MA20은 ~100 유지)
+        base = [100.0] * 49 + [111.0]  # 현재가 111, MA20 ≈ 100.5 → 이격 ~10.4%
+        ts = pd.Series(base)
+        # cost_price를 현재가 근처로 설정하여 profit target 미발동
+        result = compute_sell_signals(ts, cost_price=110.0)
+        has_gap_warning = any("이격 과열" in r for r in result.reasons)
+        assert has_gap_warning, f"이격 과열 경고 미발생: {result.reasons}"
+
+    def test_gap_15pct_stronger_urgency(self):
+        """MA20 대비 +15% 이상 이격 시 추가 긴급도."""
+        # +16% 이격
+        base_high = [100.0] * 49 + [116.0]
+        ts_high = pd.Series(base_high)
+        result_high = compute_sell_signals(ts_high, cost_price=115.0)
+        # +11% 이격
+        base_low = [100.0] * 49 + [111.0]
+        ts_low = pd.Series(base_low)
+        result_low = compute_sell_signals(ts_low, cost_price=110.0)
+        assert result_high.urgency >= result_low.urgency
+
+    def test_no_gap_warning_below_10pct(self):
+        """MA20 대비 이격 10% 미만 시 과열 경고 없음."""
+        # 안정적 점진 상승 → MA20 대비 이격 작음
+        ts = pd.Series(np.linspace(100, 108, 60))
+        result = compute_sell_signals(ts, cost_price=107.0)
+        has_gap_warning = any("이격 과열" in r for r in result.reasons)
+        assert not has_gap_warning
