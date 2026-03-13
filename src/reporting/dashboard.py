@@ -1110,6 +1110,9 @@ if my_holdings:
         _ma200 = _trow.get("above_ma200")
         if _ma200 is not None:
             _cl["above_ma200"] = bool(_ma200)
+        _ep = _frow.get("earnings_proximity")
+        if _ep is not None:
+            _cl["earnings_proximity"] = _ep
         return _cl
 
     # 보유 종목 평가 — 공유 모듈 사용
