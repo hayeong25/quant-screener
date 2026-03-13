@@ -680,6 +680,17 @@ def comprehensive_scoring(
     # R² > 0.6 → 최대 +2, R² < 0.2 → -1 (불안정 추세 감점)
     combined["final_score"] += (_r2 - 0.4).clip(lower=-0.4, upper=0.4) * 5
 
+    # 거래량-모멘텀 확인 보너스: 가격 상승 + 거래량 증가 = 건전한 상승세
+    if "volume_momentum" in factors.columns and "price_momentum_6_1" in factors.columns:
+        _vm = factors.loc[common, "volume_momentum"].fillna(1.0)
+        _pm = factors.loc[common, "price_momentum_6_1"].fillna(0)
+        # 가격↑ + 거래량↑ → 건전한 상승 (보너스 +1)
+        _confirmed_up = (_pm > 5) & (_vm > 1.2)
+        combined.loc[_confirmed_up, "final_score"] += 1.0
+        # 가격↑ + 거래량↓ → 허약한 상승 (감점 -0.5)
+        _weak_up = (_pm > 10) & (_vm < 0.7)
+        combined.loc[_weak_up, "final_score"] -= 0.5
+
     # 리스크-퀄리티 복합 보너스: 저위험(score_risk 상위) + 고품질 → 안전한 고성과 종목
     if "score_risk" in scored.columns and "score_quality" in scored.columns:
         _sr = scored.loc[common, "score_risk"].fillna(50)

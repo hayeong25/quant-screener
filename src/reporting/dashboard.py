@@ -1513,10 +1513,12 @@ if my_holdings:
                 _sig = compute_sell_signals(_sell_ts, _cost_per_unit, hold_days=_hold_days, config=_sell_cfg, checklist_data=_build_checklist_data(_tk))
                 _kr_name = get_korean_name(_tk, h.get("name", _tk))
                 _pnl = _sig.pnl_pct
+                _sell_pct_str = f"{_sig.sell_pct}%" if _sig.sell_pct > 0 else "-"
                 _sell_rows.append({
                     "종목": _kr_name,
                     "매도 판단": _sig.action,
                     "긴급도": sell_urgency_label(_sig.urgency),
+                    "매도 비율": _sell_pct_str,
                     "수익률": f"{_pnl:+.1f}%",
                     "예상 반등": _sig.rebound_date if _sig.rebound_date else "-",
                     "사유": " / ".join(_sig.reasons[:3]),
