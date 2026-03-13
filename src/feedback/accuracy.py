@@ -241,6 +241,9 @@ def evaluate_accuracy(
         # ML 예측 정확도 평가 (pred_return vs actual return_pct)
         _evaluate_prediction_accuracy(accuracy_path)
 
+        # 팩터-수익률 상관관계 분석 (어떤 팩터가 실제 수익을 예측하는지 모니터링)
+        _evaluate_factor_correlations(accuracy_path)
+
         # 적중률 CSV 무한 성장 방지: 360일 이전 데이터 삭제
         _trim_old_accuracy(accuracy_path, keep_days=360)
     except OSError as e:
@@ -285,6 +288,53 @@ def _evaluate_prediction_accuracy(accuracy_path: Path) -> None:
             )
     except Exception as e:
         logger.debug("ML 예측 정확도 평가 오류: %s", e)
+
+
+def _evaluate_factor_correlations(accuracy_path: Path) -> None:
+    """팩터 점수와 실제 초과수익률의 상관관계를 분석한다.
+
+    어떤 팩터가 실제로 수익을 예측하는지 모니터링하여
+    가중치 최적화의 근거 데이터를 제공한다.
+    """
+    try:
+        df = pd.read_csv(accuracy_path, on_bad_lines="skip", encoding="utf-8-sig")
+        if df.empty or "excess_return_pct" not in df.columns:
+            return
+
+        _score_cols = [c for c in df.columns if c.startswith("score_")]
+        if len(_score_cols) < 3:
+            return
+
+        # 7일, 14일 horizon에서 분석 (단기 적중률 위주)
+        for horizon in (7, 14):
+            h_df = df[df["horizon_days"] == horizon].copy()
+            if len(h_df) < 30:
+                continue
+
+            corrs = {}
+            for sc in _score_cols:
+                _vals = pd.to_numeric(h_df[sc], errors="coerce")
+                _ret = pd.to_numeric(h_df["excess_return_pct"], errors="coerce")
+                _valid = _vals.notna() & _ret.notna()
+                if _valid.sum() < 20:
+                    continue
+                corr = _vals[_valid].corr(_ret[_valid])
+                if pd.notna(corr):
+                    corrs[sc.replace("score_", "")] = round(corr, 3)
+
+            if corrs:
+                # 양의 상관 = 유용한 팩터, 음의 상관 = 해로운 팩터
+                sorted_corrs = sorted(corrs.items(), key=lambda x: -x[1])
+                _pos = [f"{k}({v:+.3f})" for k, v in sorted_corrs if v > 0]
+                _neg = [f"{k}({v:+.3f})" for k, v in sorted_corrs if v < 0]
+                logger.info(
+                    "팩터-수익률 상관 (%d일, %d건): 양(+)=%s, 음(-)=%s",
+                    horizon, len(h_df),
+                    ", ".join(_pos) if _pos else "없음",
+                    ", ".join(_neg) if _neg else "없음",
+                )
+    except Exception as e:
+        logger.debug("팩터-수익률 상관 분석 오류: %s", e)
 
 
 def _trim_old_accuracy(accuracy_path: Path, keep_days: int = 360) -> None:
