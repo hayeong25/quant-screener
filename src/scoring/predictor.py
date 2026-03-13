@@ -457,7 +457,10 @@ def train_predictor(
             else:
                 ensemble_prob = np.full(len(X_val), 0.5)
 
-            ensemble_final = ensemble_reg * ensemble_prob
+            # 분류기 필터 + 회귀 랭킹 (곱셈 대신 분리)
+            # prob>0.5인 종목만 대상, 회귀 예측으로 순위 결정
+            _prob_filter = ensemble_prob > 0.5
+            ensemble_final = np.where(_prob_filter, ensemble_reg, ensemble_reg * 0.3)
 
             # 폴드 스코어: TOP20 평균 수익률 (실전 성과 지표)
             top_n = max(1, int(len(ensemble_final) * 0.2))
@@ -579,7 +582,9 @@ def train_predictor(
         else:
             ens_prob = np.full(len(X_val_final), 0.5)
 
-        ens_final = ens_reg * ens_prob
+        # 분류기 필터 + 회귀 랭킹 (곱셈 대신 분리)
+        _prob_filter_f = ens_prob > 0.5
+        ens_final = np.where(_prob_filter_f, ens_reg, ens_reg * 0.3)
 
         # 성능 메트릭
         mae = mean_absolute_error(y_val_reg_final, ens_reg)
@@ -742,7 +747,9 @@ def predict_returns(
         else:
             ensemble_prob = np.full(len(X), 0.5)
 
-        ensemble_final = ensemble_reg * ensemble_prob
+        # 분류기 필터 + 회귀 랭킹 (곱셈 대신 분리)
+        _prob_filt = ensemble_prob > 0.5
+        ensemble_final = np.where(_prob_filt, ensemble_reg, ensemble_reg * 0.3)
 
         # 블랙리스트 페널티 적용
         for ticker in factor_scores.index:
