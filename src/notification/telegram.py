@@ -785,9 +785,29 @@ def send_screening_alert(market: str = "US") -> bool:
     # 데이터 수집률 경고 (50% 미만 시 알림에 표시)
     _coverage_pct = meta.get("universe_coverage_pct", 100.0)
     _coverage_warn = f" ⚠️ 데이터 수집률 {_coverage_pct:.0f}%" if _coverage_pct < 50 else ""
+    # 레짐/매크로 컨텍스트
+    _regime_info = meta.get("regime", {})
+    _macro_info = meta.get("macro", {})
+    _regime_label = _regime_info.get("label", "")
+    _regime_emoji = {"상승장": "🟢", "하락장": "🔴", "횡보장": "🟡"}.get(_regime_label, "")
+    _vix_val = _macro_info.get("vix_level", 0)
+    _fg_val = _macro_info.get("fear_greed_value", 0)
+    _regime_line = ""
+    if _regime_label:
+        _parts = [f"{_regime_emoji}{_regime_label}"]
+        if _vix_val:
+            _parts.append(f"VIX {_vix_val:.1f}")
+        if _fg_val:
+            _parts.append(f"F&amp;G {_fg_val:.0f}")
+        _regime_line = f"🌐 {' | '.join(_parts)}"
+
     lines = [
         f"📊 <b>Quant Screener {market_label}</b>  ({updated}){_coverage_warn}",
         f"📅 <b>실행일: {action_date}</b>",
+    ]
+    if _regime_line:
+        lines.append(_regime_line)
+    lines += [
         "",
         f"<b>1. TOP 추천</b> (지금 매수 → {action_date} 실행)",
     ]
