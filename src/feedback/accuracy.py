@@ -237,10 +237,12 @@ def evaluate_accuracy(
 
     try:
         if accuracy_path.exists():
-            new_df.to_csv(accuracy_path, mode="a", header=False, index=False, encoding="utf-8-sig")
+            existing_df = pd.read_csv(accuracy_path, on_bad_lines="skip", encoding="utf-8-sig")
+            combined = pd.concat([existing_df, new_df], ignore_index=True)
         else:
-            new_df.to_csv(accuracy_path, index=False, encoding="utf-8-sig")
-        logger.info("적중률 평가 완료: %d건 추가", len(new_rows))
+            combined = new_df
+        atomic_csv_write(accuracy_path, combined)
+        logger.info("적중률 평가 완료: %d건 추가 (총 %d건)", len(new_rows), len(combined))
 
         # ML 예측 정확도 평가 (pred_return vs actual return_pct)
         _evaluate_prediction_accuracy(accuracy_path)

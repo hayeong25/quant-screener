@@ -267,9 +267,12 @@ def save_recommendations(
             if new_df.empty:
                 logger.info("추천 이력: 중복 — 새 기록 없음 (%s)", date)
                 return
-            new_df.to_csv(history_path, mode="a", header=False, index=False, encoding="utf-8-sig")
+            # 빈/all-NA DataFrame 제외 (FutureWarning 방지)
+            _dfs = [df for df in (existing, new_df) if not df.empty]
+            combined = pd.concat(_dfs, ignore_index=True) if _dfs else new_df
+            atomic_csv_write(history_path, combined)
         else:
-            new_df.to_csv(history_path, index=False, encoding="utf-8-sig")
+            atomic_csv_write(history_path, new_df)
 
         logger.info("추천 이력 저장: %d건 (%s)", len(new_df), date)
 
