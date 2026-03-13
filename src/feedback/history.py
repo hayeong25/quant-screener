@@ -22,6 +22,7 @@ HISTORY_COLS = [
     "price_local", "rsi_14", "ma20_distance_pct",
     "score_risk", "score_quality", "score_value",
     "score_momentum", "score_growth",
+    "pred_return", "pred_signal", "prob_up",
 ]
 
 
@@ -111,6 +112,9 @@ def save_recommendations(
             "score_value": round(_safe_float(row.get("score_value", 0)), 2),
             "score_momentum": round(_safe_float(row.get("score_momentum", 0)), 2),
             "score_growth": round(_safe_float(row.get("score_growth", 0)), 2),
+            "pred_return": round(_safe_float(row.get("pred_return", 0)), 4),
+            "pred_signal": str(row.get("pred_signal", "")),
+            "prob_up": round(_safe_float(row.get("prob_up", 0)), 4),
         })
 
     # --- 보유 종목 ---
@@ -171,6 +175,9 @@ def save_recommendations(
                 "score_value": round(s_val, 2),
                 "score_momentum": round(s_mom, 2),
                 "score_growth": round(s_grow, 2),
+                "pred_return": 0.0,
+                "pred_signal": "",
+                "prob_up": 0.0,
             })
 
     if not rows:

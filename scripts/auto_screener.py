@@ -609,7 +609,15 @@ def comprehensive_scoring(
                 _pred_models, scored,
                 macro_signals=_macro, regime_name=_regime_label,
             )
-            scored = apply_prediction_filter(scored, _predictions, top_n=top_n)
+            # CV TOP20 승률을 모델 신뢰도로 활용 (적응적 가중치)
+            _cv_winrates = [
+                d["metrics"].get("top20_winrate", 50.0) / 100.0
+                for d in _pred_models.values() if "metrics" in d
+            ]
+            _model_conf = sum(_cv_winrates) / len(_cv_winrates) if _cv_winrates else None
+            scored = apply_prediction_filter(
+                scored, _predictions, top_n=top_n, model_confidence=_model_conf,
+            )
             _prediction_summary = get_prediction_summary(_pred_models)
             logger.info("ML 예측 필터 적용 완료: %d종목", len(scored))
             # 예측 요약을 파일로 저장 (텔레그램 메시지에서 로드)

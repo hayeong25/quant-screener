@@ -226,14 +226,13 @@ class TestApplyPredictionFilter:
         assert result.loc["B", "composite_score"] < scored.loc["B", "composite_score"]
         assert result.loc["A", "rank"] < result.loc["B", "rank"]
 
-    def test_prediction_weight_is_25pct(self):
-        """예측 반영 비중이 25%인지 확인."""
+    def test_prediction_weight_default_25pct(self):
+        """기본 예측 반영 비중이 25%인지 확인."""
         from src.scoring.predictor import apply_prediction_filter
         scored = pd.DataFrame({
             "composite_score": [80.0],
             "rank": [1],
         }, index=["A"])
-        # pred_return=+5 → pred_score = (5+5)/10*100 = 100
         predictions = pd.DataFrame({
             "pred_return": [5.0],
             "prob_up": [0.8],
@@ -243,6 +242,43 @@ class TestApplyPredictionFilter:
         result = apply_prediction_filter(scored, predictions)
         # 80 * 0.75 + 100 * 0.25 = 85.0
         assert abs(result.loc["A", "composite_score"] - 85.0) < 0.5
+
+    def test_adaptive_weight_high_confidence(self):
+        """모델 신뢰도 높으면 예측 반영 비중 증가."""
+        from src.scoring.predictor import apply_prediction_filter
+        scored = pd.DataFrame({
+            "composite_score": [80.0],
+            "rank": [1],
+        }, index=["A"])
+        predictions = pd.DataFrame({
+            "pred_return": [5.0],
+            "prob_up": [0.8],
+            "pred_signal": ["매수"],
+            "pred_confidence": [4.0],
+        }, index=["A"])
+        # 승률 70% → weight 30%
+        result = apply_prediction_filter(scored, predictions, model_confidence=0.70)
+        # 80 * 0.70 + 100 * 0.30 = 86.0
+        assert abs(result.loc["A", "composite_score"] - 86.0) < 0.5
+
+    def test_adaptive_weight_low_confidence(self):
+        """모델 신뢰도 낮으면 예측 반영 비중 감소."""
+        from src.scoring.predictor import apply_prediction_filter
+        scored = pd.DataFrame({
+            "composite_score": [80.0],
+            "rank": [1],
+        }, index=["A"])
+        predictions = pd.DataFrame({
+            "pred_return": [5.0],
+            "prob_up": [0.8],
+            "pred_signal": ["매수"],
+            "pred_confidence": [4.0],
+        }, index=["A"])
+        # 승률 50% → weight 10% (0.5-0.4=0.1)
+        result = apply_prediction_filter(scored, predictions, model_confidence=0.50)
+        # min(0.35, max(0.15, 0.10)) = 0.15
+        # 80 * 0.85 + 100 * 0.15 = 83.0
+        assert abs(result.loc["A", "composite_score"] - 83.0) < 0.5
 
 
 class TestGetPredictionSummary:

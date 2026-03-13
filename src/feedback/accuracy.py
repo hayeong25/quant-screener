@@ -46,6 +46,7 @@ ACCURACY_COLS = [
     "score_risk", "score_quality", "score_value",
     "score_momentum", "score_growth",
     "rsi_14", "ma20_distance_pct",
+    "pred_return", "prob_up",
 ]
 
 
@@ -220,6 +221,8 @@ def evaluate_accuracy(
                 "score_growth": rec.get("score_growth", 0),
                 "rsi_14": rec.get("rsi_14", np.nan),
                 "ma20_distance_pct": rec.get("ma20_distance_pct", np.nan),
+                "pred_return": rec.get("pred_return", np.nan),
+                "prob_up": rec.get("prob_up", np.nan),
             })
 
     if not new_rows:

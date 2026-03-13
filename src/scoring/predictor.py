@@ -709,8 +709,14 @@ def apply_prediction_filter(
     scored_df: pd.DataFrame,
     predictions: pd.DataFrame,
     top_n: int = 30,
+    model_confidence: float | None = None,
 ) -> pd.DataFrame:
-    """예측 기반 재순위 — composite_score 25% 반영 + 강력 페널티."""
+    """예측 기반 재순위 — 적응적 가중치 + 강력 페널티.
+
+    Args:
+        model_confidence: CV TOP20 승률 (0~1). 높을수록 예측 반영 비중 증가.
+            None이면 기본 25%.
+    """
     if predictions.empty or "pred_return" not in predictions.columns:
         return scored_df
 
@@ -726,8 +732,12 @@ def apply_prediction_filter(
 
         result["composite_score_original"] = result["composite_score"]
 
-        # ── 핵심: 예측 반영 비중 25% ──
-        pred_weight = 0.25
+        # ── 적응적 예측 반영 비중: CV 성과에 따라 15%~35% ──
+        if model_confidence is not None and model_confidence > 0:
+            # 승률 50% → 15%, 60% → 25%, 70%+ → 35%
+            pred_weight = min(0.35, max(0.15, (model_confidence - 0.4) * 1.0))
+        else:
+            pred_weight = 0.25
         result["composite_score"] = (
             result["composite_score"] * (1 - pred_weight) + pred_score * pred_weight
         )
