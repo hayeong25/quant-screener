@@ -1323,6 +1323,16 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         "pipeline_duration_sec": round(time.time() - start, 1),
         "market_breadth_pct": _breadth_pct,
     }
+    # 스코어링 분포 요약
+    _score_cats = [c for c in screening.columns if c.startswith("score_")]
+    if _score_cats and "composite_score" in screening.columns:
+        meta["score_summary"] = {
+            "composite_mean": round(float(screening["composite_score"].mean()), 1),
+            "composite_std": round(float(screening["composite_score"].std()), 1),
+            "composite_min": round(float(screening["composite_score"].min()), 1),
+            "composite_max": round(float(screening["composite_score"].max()), 1),
+        }
+
     if regime_info is not None:
         meta["regime"] = {
             "label": regime_info.label,
