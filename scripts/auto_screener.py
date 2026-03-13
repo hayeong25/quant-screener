@@ -677,7 +677,7 @@ def comprehensive_scoring(
 
     # 추세 일관성 보너스: R² 높은 종목 = 더 예측 가능한 움직임 → 보너스
     _r2 = combined["r_squared"].fillna(0)
-    # R² > 0.6 → 최대 +2, R² < 0.2 → -1 (불안정 추세 감점)
+    # R²=0.8 → +2, R²=0.6 → +1, R²=0.2 → -1, R²=0 → -2 (불안정 추세 감점)
     combined["final_score"] += (_r2 - 0.4).clip(lower=-0.4, upper=0.4) * 5
 
     # 거래량-모멘텀 확인 보너스: 가격 상승 + 거래량 증가 = 건전한 상승세

@@ -103,6 +103,7 @@ class TestPipelineLock:
         """acquire 없이 release 호출해도 크래시 없음."""
         lock = _PipelineLock(tmp_path, "US")
         lock.release()  # _acquired=False → no-op
+        assert not (tmp_path / ".pipeline_US.lock").exists()
 
 
 # ── _cleanup_old_outputs ───────────────────────────────────────────
@@ -145,12 +146,14 @@ class TestCleanupOldOutputs:
         bad = tmp_path / "data_99999999.csv"
         bad.write_text("bad date", encoding="utf-8")
 
-        # 크래시 없이 실행
+        # 크래시 없이 실행, 파일은 유지
         _cleanup_old_outputs(tmp_path, keep_days=30)
+        assert bad.exists()
 
     def test_empty_directory(self, tmp_path):
         """빈 디렉토리에서 크래시 없음."""
         _cleanup_old_outputs(tmp_path, keep_days=30)
+        assert list(tmp_path.iterdir()) == []
 
 
 # ── _atomic_csv_write ──────────────────────────────────────────────

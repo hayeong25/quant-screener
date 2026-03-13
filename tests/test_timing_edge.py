@@ -27,7 +27,7 @@ class TestEmptySeries:
 
     def test_compute_rsi_empty(self):
         ts = pd.Series(dtype=float)
-        # ewm on empty series may produce NaN; should not raise
+        # 빈 시계열 → iloc[-1] 접근 시 IndexError 발생 예상
         with pytest.raises((IndexError, ValueError, KeyError)):
             compute_rsi(ts)
 
