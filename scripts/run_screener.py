@@ -1130,9 +1130,10 @@ def main() -> None:
     output_dir.mkdir(exist_ok=True)
 
     today = pd.Timestamp.now().strftime("%Y%m%d")
-    scored_df.to_csv(output_dir / f"screening_{today}.csv", encoding="utf-8-sig")
-    portfolio.to_csv(output_dir / f"portfolio_{today}.csv", encoding="utf-8-sig")
-    factor_df.to_csv(output_dir / f"factors_{today}.csv", encoding="utf-8-sig")
+    from src.utils import atomic_csv_write
+    atomic_csv_write(output_dir / f"screening_{today}.csv", scored_df)
+    atomic_csv_write(output_dir / f"portfolio_{today}.csv", portfolio)
+    atomic_csv_write(output_dir / f"factors_{today}.csv", factor_df)
     logger.info("결과 저장: output/ 디렉토리")
 
 
