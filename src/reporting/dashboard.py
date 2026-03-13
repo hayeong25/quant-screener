@@ -841,6 +841,21 @@ if _regime_data or _macro_data:
             _sig_text = " | ".join(f"**{k}**: {v}" for k, v in _sig_details.items() if k != "종합점수")
             st.caption(_sig_text)
 
+# ── 섹터 분포 (TOP 30 내 섹터별 집중도) ──
+if "sector" in factors.columns:
+    _top30_idx = screening.head(30).index
+    _top30_sectors = factors.loc[_top30_idx.intersection(factors.index), "sector"].fillna("Unknown")
+    if len(_top30_sectors) > 0:
+        _sector_counts = _top30_sectors.value_counts()
+        with st.expander("섹터 분포 (TOP 30)", expanded=False):
+            _sc_cols = st.columns(min(len(_sector_counts), 6))
+            for i, (sec, cnt) in enumerate(_sector_counts.head(6).items()):
+                _pct = cnt / len(_top30_sectors) * 100
+                _sc_cols[i].metric(sec, f"{cnt}종목", f"{_pct:.0f}%")
+            if len(_sector_counts) > 6:
+                _rest = _sector_counts.iloc[6:].sum()
+                st.caption(f"기타 {len(_sector_counts) - 6}개 섹터: {_rest}종목")
+
 # 섹터, 기업명 매핑
 
 _eng_name_map = factors["company_name"] if "company_name" in factors.columns else pd.Series("", index=factors.index)

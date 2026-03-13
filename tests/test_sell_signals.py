@@ -943,3 +943,33 @@ class TestAnalyzeFollowupSell:
         result = analyze_followup_sell(ts, 100.0, "", 0.0, [])
         assert result["current_pnl_pct"] == 0.0
         assert result["pnl_change"] == 0.0
+
+
+class TestRegimeAwareSellSignals:
+    """레짐별 매도 기준 조정 테스트."""
+
+    def test_bear_regime_tighter_stop_loss(self):
+        """bear 레짐에서 손절 기준이 완화(-7→-5)되어야 한다."""
+        ts = pd.Series(np.linspace(100, 94, 60))  # -6% 하락
+        # 기본: -7% 미달 → 손절 미발동
+        result_none = compute_sell_signals(ts, cost_price=100.0)
+        # bear: -5%로 기준 변경 → 발동 가능
+        result_bear = compute_sell_signals(ts, cost_price=100.0, regime="bear")
+        # bear에서 urgency가 더 높거나 같아야 함
+        assert result_bear.urgency >= result_none.urgency
+
+    def test_bull_regime_looser_stop_loss(self):
+        """bull 레짐에서 손절 기준이 더 느슨해야 한다."""
+        ts = pd.Series(np.linspace(100, 92.5, 60))  # -7.5% 하락
+        result_bear = compute_sell_signals(ts, cost_price=100.0, regime="bear")
+        result_bull = compute_sell_signals(ts, cost_price=100.0, regime="bull")
+        # bear에서 urgency가 bull보다 높거나 같아야
+        assert result_bear.urgency >= result_bull.urgency
+
+    def test_empty_regime_matches_default(self):
+        """regime="" → 기본값과 동일."""
+        ts = pd.Series(np.linspace(100, 95, 60))
+        result_empty = compute_sell_signals(ts, cost_price=100.0, regime="")
+        result_none = compute_sell_signals(ts, cost_price=100.0)
+        assert result_empty.urgency == result_none.urgency
+        assert result_empty.action == result_none.action
