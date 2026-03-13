@@ -145,6 +145,62 @@ class TestFeatureEngineering:
         result = _engineer_features(df)
         assert result.loc[0, "short_squeeze_signal"] == 1.0
 
+    def test_bb_width_features(self):
+        """볼린저 밴드 폭 피처 생성 검증."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0, 80.0],
+            "timing_score": [2, 2],
+            "score_risk": [70.0, 70.0],
+            "score_quality": [60.0, 60.0],
+            "score_value": [75.0, 75.0],
+            "score_momentum": [50.0, 50.0],
+            "score_growth": [40.0, 40.0],
+            "bb_width_pct": [3.0, 20.0],  # 압축 vs 확장
+        })
+        result = _engineer_features(df)
+        assert result.loc[0, "volatility_compressed"] == 1.0
+        assert result.loc[1, "volatility_compressed"] == 0.0
+        assert result.loc[0, "volatility_expanded"] == 0.0
+        assert result.loc[1, "volatility_expanded"] == 1.0
+
+    def test_macd_histogram_features(self):
+        """MACD 히스토그램 피처 생성 검증."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0, 80.0],
+            "timing_score": [2, 2],
+            "score_risk": [70.0, 70.0],
+            "score_quality": [60.0, 60.0],
+            "score_value": [75.0, 75.0],
+            "score_momentum": [50.0, 50.0],
+            "score_growth": [40.0, 40.0],
+            "macd_histogram": [1.0, -1.0],
+        })
+        result = _engineer_features(df)
+        assert result.loc[0, "macd_strong_bull"] == 1.0
+        assert result.loc[1, "macd_strong_bear"] == 1.0
+        assert "macd_momentum" in result.columns
+
+    def test_short_mean_reversion_feature(self):
+        """공매도 평균회귀 시그널 검증."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0, 80.0],
+            "timing_score": [2, 2],
+            "score_risk": [70.0, 70.0],
+            "score_quality": [60.0, 60.0],
+            "score_value": [75.0, 75.0],
+            "score_momentum": [50.0, 50.0],
+            "score_growth": [40.0, 40.0],
+            "rsi_14": [25.0, 60.0],
+            "short_pct_float": [20.0, 5.0],
+        })
+        result = _engineer_features(df)
+        assert result.loc[0, "short_squeeze_strong"] == 1.0
+        assert result.loc[1, "short_squeeze_strong"] == 0.0
+        assert result.loc[0, "short_mean_reversion"] > result.loc[1, "short_mean_reversion"]
+
 
 class TestTickerBlacklist:
     """티커 블랙리스트 테스트."""

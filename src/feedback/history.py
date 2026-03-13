@@ -82,7 +82,10 @@ def save_recommendations(
             if len(ts) > 0:
                 price_local = _safe_float(ts.iloc[-1], 0.0)
                 _vol = volume[ticker].dropna() if volume is not None and ticker in volume.columns else None
-                timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts, volume=_vol)
+                _ep = None
+                if ticker in factors.index and "earnings_proximity" in factors.columns:
+                    _ep = factors.loc[ticker, "earnings_proximity"]
+                timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts, volume=_vol, earnings_days=_ep)
 
         qty = recommend_qty(comp, t_score)
 
@@ -154,7 +157,10 @@ def save_recommendations(
                 if len(ts) > 0:
                     price_local = _safe_float(ts.iloc[-1], 0.0)
                     _vol_h = volume[ticker].dropna() if volume is not None and ticker in volume.columns else None
-                    timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts, volume=_vol_h)
+                    _ep_h = None
+                    if ticker in factors.index and "earnings_proximity" in factors.columns:
+                        _ep_h = factors.loc[ticker, "earnings_proximity"]
+                    timing_label, t_score, rsi_val, ma20_dist = compute_timing_score(ts, volume=_vol_h, earnings_days=_ep_h)
 
             qty = recommend_qty(comp, t_score)
 

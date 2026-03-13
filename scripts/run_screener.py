@@ -585,6 +585,30 @@ def calculate_factors(
             _adx_vals = _dx.ewm(com=13, min_periods=14).mean()
             factor_df.loc[_adx_ok, "adx_14"] = _adx_vals.iloc[-1]
 
+        # 볼린저 밴드 폭 (변동성 압축/확장 감지 — ML 피처)
+        _bb_ok = [t for t in _long_enough if _cp_long[t].count() >= 20]
+        if _bb_ok:
+            _cp_bb = _cp_long[_bb_ok]
+            _bb_mid = _cp_bb.rolling(20).mean()
+            _bb_std = _cp_bb.rolling(20).std()
+            _bb_upper = _bb_mid + 2 * _bb_std
+            _bb_lower = _bb_mid - 2 * _bb_std
+            _bb_width = ((_bb_upper - _bb_lower) / _bb_mid.replace(0, np.nan)) * 100
+            factor_df.loc[_bb_ok, "bb_width_pct"] = _bb_width.iloc[-1]
+
+        # MACD 히스토그램 (추세 강도 연속 피처 — ML 피처)
+        _macd_ok = [t for t in _long_enough if _cp_long[t].count() >= 36]
+        if _macd_ok:
+            _cp_macd = _cp_long[_macd_ok]
+            _ema12 = _cp_macd.ewm(span=12, adjust=False).mean()
+            _ema26 = _cp_macd.ewm(span=26, adjust=False).mean()
+            _macd_line = _ema12 - _ema26
+            _signal_line = _macd_line.ewm(span=9, adjust=False).mean()
+            _histogram = _macd_line - _signal_line
+            # 가격 대비 정규화 (크기를 비교 가능하게)
+            _hist_pct = (_histogram / _cp_macd.replace(0, np.nan)) * 100
+            factor_df.loc[_macd_ok, "macd_histogram"] = _hist_pct.iloc[-1]
+
         # 52주 최고가 근접도 (전 컬럼 동시 계산)
         # ffill: 공휴일/데이터 공백 날짜의 NaN을 직전 가격으로 채워 rolling이 깨지지 않게 방어
         _high_52w = _cp_long.ffill().rolling(window=252, min_periods=200).max()

@@ -124,11 +124,18 @@ def timing_score_to_label(score: int) -> str:
 def compute_timing_score(
     ts: pd.Series,
     volume: pd.Series | None = None,
+    earnings_days: float | None = None,
 ) -> tuple[str, int, float, float]:
     """가격 시계열에서 매수 타이밍을 분석한다.
 
     RSI(14), MA20 대비, 5일 추세, 1주 평균 대비를 종합하여 점수 산출.
     거래량 데이터가 제공되면 거래량 확인(volume confirmation) 보정 적용.
+    실적 발표 근접 시(±5일) 불확실성 감점을 적용한다.
+
+    Args:
+        ts: 가격 시계열
+        volume: 거래량 시계열 (선택)
+        earnings_days: 다음 실적 발표까지 남은 일수 (음수=최근 발표, 선택)
 
     Returns:
         (라벨, 점수, RSI값, MA20 대비 %)
@@ -217,6 +224,22 @@ def compute_timing_score(
                 # 가격 상승 + 거래량 감소 = 추세 약화 → 매수 주의
                 elif recent_trend > 2 and vol_ratio < 0.5:
                     score -= 1
+
+    # 실적 발표 근접 감점 (±5일 이내 → 불확실성으로 매수 시그널 약화)
+    if earnings_days is not None and pd.notna(earnings_days):
+        abs_days = abs(float(earnings_days))
+        if abs_days <= 2:
+            # 발표 직전/직후: 강한 감점 (2점 중립 방향 이동)
+            if score > 0:
+                score = max(0, score - 2)
+            elif score < 0:
+                score = min(0, score + 2)
+        elif abs_days <= 5:
+            # 발표 근접: 약한 감점 (1점 중립 방향 이동)
+            if score > 0:
+                score = max(0, score - 1)
+            elif score < 0:
+                score = min(0, score + 1)
 
     # 점수 범위 제한 (-3 ~ +3): 개별 시그널 누적이 추천 수량에 과도한 영향 방지
     score = max(-3, min(3, score))

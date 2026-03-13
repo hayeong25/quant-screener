@@ -143,6 +143,74 @@ class TestVolumeConfirmation:
         assert score1 == score2
 
 
+class TestEarningsProximityDampening:
+    """실적 발표 근접 시 타이밍 점수 감점."""
+
+    def test_earnings_none_no_effect(self):
+        """earnings_days=None → 점수 변화 없음."""
+        np.random.seed(42)
+        ts = pd.Series(np.cumsum(np.random.randn(60)) + 100)
+        _, score1, _, _ = compute_timing_score(ts)
+        _, score2, _, _ = compute_timing_score(ts, earnings_days=None)
+        assert score1 == score2
+
+    def test_earnings_nan_no_effect(self):
+        """earnings_days=NaN → 점수 변화 없음."""
+        np.random.seed(42)
+        ts = pd.Series(np.cumsum(np.random.randn(60)) + 100)
+        _, score1, _, _ = compute_timing_score(ts)
+        _, score2, _, _ = compute_timing_score(ts, earnings_days=float("nan"))
+        assert score1 == score2
+
+    def test_earnings_far_no_effect(self):
+        """실적 발표 30일 후 → 감점 없음."""
+        np.random.seed(42)
+        ts = pd.Series(np.cumsum(np.random.randn(60)) + 100)
+        _, score1, _, _ = compute_timing_score(ts)
+        _, score2, _, _ = compute_timing_score(ts, earnings_days=30)
+        assert score1 == score2
+
+    def test_earnings_imminent_dampens_positive(self):
+        """실적 2일 전, 매수 시그널 → 강한 감점."""
+        # 강한 하락 시리즈 → 높은 매수 점수
+        ts = pd.Series(np.linspace(120, 80, 60))
+        _, score_no_ep, _, _ = compute_timing_score(ts)
+        _, score_ep, _, _ = compute_timing_score(ts, earnings_days=2)
+        if score_no_ep > 0:
+            assert score_ep < score_no_ep
+
+    def test_earnings_imminent_dampens_negative(self):
+        """실적 1일 전, 매도 시그널 → 감점 (중립 방향)."""
+        # 강한 상승 → 매도 시그널
+        ts = pd.Series(np.linspace(80, 130, 60))
+        _, score_no_ep, _, _ = compute_timing_score(ts)
+        _, score_ep, _, _ = compute_timing_score(ts, earnings_days=1)
+        if score_no_ep < 0:
+            assert score_ep > score_no_ep
+
+    def test_earnings_near_5days_mild_dampen(self):
+        """실적 4일 전 → 약한 감점 (1점)."""
+        ts = pd.Series(np.linspace(120, 80, 60))
+        _, score_no_ep, _, _ = compute_timing_score(ts)
+        _, score_ep, _, _ = compute_timing_score(ts, earnings_days=4)
+        if score_no_ep > 0:
+            assert score_ep <= score_no_ep
+
+    def test_earnings_recent_negative_days(self):
+        """실적 발표 후 1일(음수) → 강한 감점."""
+        ts = pd.Series(np.linspace(120, 80, 60))
+        _, score_no_ep, _, _ = compute_timing_score(ts)
+        _, score_ep, _, _ = compute_timing_score(ts, earnings_days=-1)
+        if score_no_ep > 0:
+            assert score_ep < score_no_ep
+
+    def test_score_still_clamped(self):
+        """실적 근접 감점 후에도 [-3, 3] 범위 유지."""
+        ts = pd.Series(np.linspace(120, 80, 60))
+        _, score, _, _ = compute_timing_score(ts, earnings_days=1)
+        assert -3 <= score <= 3
+
+
 class TestRSIEdgeCases:
     """RSI 극단값 테스트."""
 

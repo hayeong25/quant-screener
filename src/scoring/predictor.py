@@ -163,6 +163,30 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     if len(_garp_cols) == 3:
         out["garp_score"] = (out["score_value"] + out["score_quality"] + out["score_risk"]) / 3
 
+    # ── 볼린저 밴드 폭 (변동성 압축/확장 감지) ──
+    if "bb_width_pct" in out.columns:
+        bbw = out["bb_width_pct"].fillna(0)
+        out["volatility_compressed"] = (bbw < 5).astype(float)   # 변동성 압축 → 돌파 임박
+        out["volatility_expanded"] = (bbw > 15).astype(float)    # 과다 변동성
+
+    # ── MACD 히스토그램 크기 (추세 강도) ──
+    if "macd_histogram" in out.columns:
+        mh = out["macd_histogram"].fillna(0)
+        out["macd_strong_bull"] = (mh > 0.5).astype(float)
+        out["macd_strong_bear"] = (mh < -0.5).astype(float)
+        # MACD 크기 × 모멘텀: 추세 확인 강도
+        if "score_momentum" in out.columns:
+            out["macd_momentum"] = mh * out["score_momentum"] / 100
+
+    # ── 공매도 평균회귀 시그널 (high short% + oversold = 숏스퀴즈 셋업) ──
+    if "short_pct_float" in out.columns and "rsi_14" in out.columns:
+        spf = out["short_pct_float"].fillna(0)
+        rsi = out["rsi_14"].fillna(50)
+        # 공매도 15%+ & RSI<35 → 강한 숏스퀴즈 후보
+        out["short_squeeze_strong"] = ((spf > 15) & (rsi < 35)).astype(float)
+        # 연속 피처: 공매도비율 × (100-RSI) / 100 → 과매도일수록 반등 압력↑
+        out["short_mean_reversion"] = (spf * (100 - rsi) / 100).clip(upper=30)
+
     return out
 
 
