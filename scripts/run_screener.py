@@ -618,6 +618,17 @@ def calculate_factors(
             _hist_pct = (_histogram / _cp_macd.replace(0, np.nan)) * 100
             factor_df.loc[_macd_ok, "macd_histogram"] = _hist_pct.iloc[-1]
 
+        # 지지선/저항선 근접도 (현재가와 최근 고/저점 대비)
+        _sr_ok = [t for t in _long_enough if _cp_long[t].count() >= 60]
+        if _sr_ok:
+            _cp_sr = _cp_long[_sr_ok]
+            _high_60 = _cp_sr.iloc[-60:].max()
+            _low_60 = _cp_sr.iloc[-60:].min()
+            _curr = _cp_sr.iloc[-1]
+            _range = (_high_60 - _low_60).replace(0, np.nan)
+            # 0 = 저점, 1 = 고점 (현재가가 60일 범위에서 어디에 위치하는지)
+            factor_df.loc[_sr_ok, "price_position_60d"] = ((_curr - _low_60) / _range).clip(0, 1)
+
         # RSI 다이버전스 (가격-RSI 괴리 → 추세 전환 시그널)
         # 20일 전 대비: 가격 상승 + RSI 하락 = 베어리시, 가격 하락 + RSI 상승 = 불리시
         _rsi_div_ok = [t for t in _long_enough if t in _rsi_df.columns and _rsi_df[t].count() >= 20]

@@ -202,6 +202,26 @@ class TestFeatureEngineering:
         assert result.loc[0, "short_mean_reversion"] > result.loc[1, "short_mean_reversion"]
 
 
+    def test_price_position_features(self):
+        """가격 위치 피처 생성 검증."""
+        from src.scoring.predictor import _engineer_features
+        df = pd.DataFrame({
+            "composite_score": [80.0, 80.0, 80.0],
+            "timing_score": [2, 2, 2],
+            "score_risk": [70.0, 70.0, 70.0],
+            "score_quality": [60.0, 60.0, 60.0],
+            "score_value": [75.0, 75.0, 75.0],
+            "score_momentum": [50.0, 50.0, 50.0],
+            "score_growth": [40.0, 40.0, 40.0],
+            "price_position_60d": [0.1, 0.9, 0.5],
+        })
+        result = _engineer_features(df)
+        assert result.loc[0, "near_support"] == 1.0
+        assert result.loc[1, "near_resistance"] == 1.0
+        assert result.loc[2, "near_support"] == 0.0
+        assert result.loc[2, "near_resistance"] == 0.0
+        assert "value_at_support" in result.columns
+
     def test_momentum_acceleration_features(self):
         """모멘텀 가속도 피처 생성 검증."""
         from src.scoring.predictor import _engineer_features

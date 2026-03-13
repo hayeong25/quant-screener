@@ -163,6 +163,15 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     if len(_garp_cols) == 3:
         out["garp_score"] = (out["score_value"] + out["score_quality"] + out["score_risk"]) / 3
 
+    # ── 가격 위치 (60일 범위 내 위치) ──
+    if "price_position_60d" in out.columns:
+        pp = out["price_position_60d"].fillna(0.5)
+        out["near_support"] = (pp < 0.15).astype(float)    # 저점 근접 = 지지선
+        out["near_resistance"] = (pp > 0.85).astype(float)  # 고점 근접 = 저항선
+        # 밸류 + 지지선 근접 = 강한 매수 시그널
+        if "score_value" in out.columns:
+            out["value_at_support"] = out["score_value"] * (1 - pp) / 100
+
     # ── 모멘텀 가속도 (추세 강화/약화 감지) ──
     if "momentum_acceleration" in out.columns:
         ma_val = out["momentum_acceleration"].fillna(0)
