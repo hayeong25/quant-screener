@@ -606,6 +606,54 @@ class TestKrFlowEmptyWarning:
 # ── _run_hourly_loop ──────────────────────────────────────────────
 
 
+class TestSectorCapReplacement:
+    """섹터 집중도 제한 보충 로직 테스트."""
+
+    def test_replacement_excludes_over_represented_sectors(self):
+        """보충 종목 선택 시 이미 한도에 도달한 섹터를 제외해야 한다."""
+        from scripts.auto_screener import comprehensive_scoring
+
+        np.random.seed(99)
+        # 70종목: Tech 40개, Health 15개, Finance 15개
+        sectors = ["Technology"] * 40 + ["Healthcare"] * 15 + ["Financial Services"] * 15
+        tickers = [f"T{i:03d}" for i in range(70)]
+        factors = pd.DataFrame({
+            "pe_ratio": np.random.uniform(10, 30, 70),
+            "pb_ratio": np.random.uniform(1, 5, 70),
+            "roe": np.random.uniform(5, 25, 70),
+            "beta": np.random.uniform(0.5, 1.5, 70),
+            "volatility_annual": np.random.uniform(0.15, 0.35, 70),
+            "max_drawdown": np.random.uniform(-0.4, -0.05, 70),
+            "downside_volatility": np.random.uniform(0.1, 0.3, 70),
+            "rsi_14": np.random.uniform(30, 70, 70),
+            "price_momentum_12_1": np.random.uniform(-10, 30, 70),
+            "sector": sectors,
+        }, index=tickers)
+
+        trend = pd.DataFrame({
+            "r_squared": np.random.uniform(0.3, 0.9, 70),
+            "trend_return": np.random.uniform(-5, 20, 70),
+            "smoothness": np.random.uniform(2, 30, 70),
+            "pos_months": np.random.randint(3, 10, 70),
+            "above_ma200": [True] * 50 + [False] * 20,
+            "golden_cross": [True] * 45 + [False] * 25,
+        }, index=tickers)
+
+        config_dir = str(Path(__file__).resolve().parent.parent / "config")
+        result, _ = comprehensive_scoring(
+            factors, trend, {s: 1.0 for s in set(sectors)},
+            config_dir, top_n=30, market="US",
+        )
+
+        if "sector" in factors.columns and len(result) >= 10:
+            sec_counts = factors.loc[result.index, "sector"].value_counts()
+            max_allowed = max(3, int(len(result) * 0.40))
+            for sec_name, count in sec_counts.items():
+                assert count <= max_allowed + 1, (
+                    f"섹터 '{sec_name}'이 {count}종목으로 한도 {max_allowed}을 초과"
+                )
+
+
 from scripts.auto_screener import _run_hourly_loop
 
 

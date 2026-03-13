@@ -819,8 +819,11 @@ def comprehensive_scoring(
                             _sec_name, _sec_cnt, _max_per_sector, _excess)
             if _to_remove:
                 top = top.drop(index=_to_remove)
-                # 제외한 만큼 다른 섹터에서 보충
+                # 제외한 만큼 다른 섹터에서 보충 (한도 도달 섹터 제외)
+                _at_limit_sectors = set(_over_sectors.index)
                 _candidates = filtered[~filtered.index.isin(top.index)]
+                if "sector" in _candidates.columns:
+                    _candidates = _candidates[~_candidates["sector"].isin(_at_limit_sectors)]
                 if not _candidates.empty:
                     _n_fill = len(_to_remove)
                     _fill = _candidates.sort_values("final_score", ascending=False).head(_n_fill)
