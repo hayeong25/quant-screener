@@ -883,6 +883,7 @@ class TestDataFrameInput:
 
     def test_multi_column_dataframe_uses_first_column(self):
         """다중 컬럼 DataFrame → 첫 번째 컬럼 사용, 크래시 없음."""
+        np.random.seed(42)
         df = pd.DataFrame(
             {
                 "Close": np.linspace(100, 200, 260),

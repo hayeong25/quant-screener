@@ -68,8 +68,9 @@ class TestApplyUniverseFilter:
             yaml.dump(cfg, f)
         return str(path)
 
-    @pytest.fixture
+    @pytest.fixture(autouse=False)
     def sample_data(self):
+        np.random.seed(42)
         tickers = ["AAPL", "TINY", "PENNY", "SPY_ETF", "UTIL", "NEW"]
         factor_df = pd.DataFrame(
             {"pe_ratio": [15, 25, 10, 12, 20, 30],
