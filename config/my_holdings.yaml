@@ -42,42 +42,28 @@ holdings:
     shares: 3.0
     cost_krw: 336854
 
-  - ticker: "MLI"
-    name: "뮬러 인더스트리스"
-    shares: 8.0
-    cost_krw: 1353052
-    buy_date: "2026-02-19"
-    buy_usd: 118.47
-
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 0.379419
-    cost_krw: 171678
+    shares: 0.401360
+    cost_krw: 181523
     buy_date: "2025-12-01"
 
   - ticker: "GOOG"
     name: "알파벳 C"
-    shares: 0.379237
-    cost_krw: 171618
+    shares: 0.401219
+    cost_krw: 181463
     buy_date: "2025-12-01"
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.84044
-    cost_krw: 3202628
+    shares: 8.866586
+    cost_krw: 3212473
     buy_date: "2025-12-01"
 
-  - ticker: "WWD"
-    name: "우드워드"
+  - ticker: "WTS"
+    name: "와츠 워터 테크놀로지스"
     shares: 1.0
-    cost_krw: 544289
-
-  - ticker: "INCY"
-    name: "인사이트"
-    shares: 4.0
-    cost_krw: 572468
-    buy_date: "2026-02-19"
-    buy_usd: 100.39
+    cost_krw: 442523
 
   - ticker: "GD"
     name: "제너럴 다이내믹스"
