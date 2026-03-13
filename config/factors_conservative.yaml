@@ -19,7 +19,7 @@ normalization:
 
 categories:
   risk:
-    weight: 0.25                       # 안정성 최우선 (0.30→0.25, sentiment 도입분 조정)
+    weight: 0.28                       # 두 번째 강한 예측력 (r=+0.361@14d)
     factors:
       - name: "beta"
         weight: 0.25
@@ -35,7 +35,7 @@ categories:
         direction: "asc"               # 하방 변동성
 
   quality:
-    weight: 0.25                       # 우량 기업 선호 (0.30→0.25)
+    weight: 0.21                       # 약한 음의 상관 → 유지 (합계 1.00 맞춤)
     factors:
       - name: "roic"
         weight: 0.20
@@ -60,7 +60,7 @@ categories:
         direction: "desc"
 
   value:
-    weight: 0.25                       # 데이터 분석: 가장 높은 예측력 (r=+0.25)
+    weight: 0.32                       # 가장 강한 예측력 (r=+0.324@14d)
     factors:
       - name: "ev_to_ebitda"
         weight: 0.25
@@ -79,7 +79,7 @@ categories:
         direction: "asc"
 
   momentum:
-    weight: 0.05                       # 급등주 회피 (예측력 0)
+    weight: 0.02                       # 적극 해로움 (r=-0.300@14d) → 최소화
     factors:
       - name: "price_momentum_12_1"
         weight: 0.30
@@ -98,7 +98,7 @@ categories:
         direction: "desc"
 
   growth:
-    weight: 0.05                       # 성장보다 안정 (0.10→0.05)
+    weight: 0.02                       # 적극 해로움 (r=-0.245@14d) → 최소화
     factors:
       - name: "revenue_growth_yoy"
         weight: 0.20

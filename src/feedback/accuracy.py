@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import yaml
 
@@ -44,6 +45,7 @@ ACCURACY_COLS = [
     "composite_score", "timing_score", "recommended_qty",
     "score_risk", "score_quality", "score_value",
     "score_momentum", "score_growth",
+    "rsi_14", "ma20_distance_pct",
 ]
 
 
@@ -216,6 +218,8 @@ def evaluate_accuracy(
                 "score_value": rec.get("score_value", 0),
                 "score_momentum": rec.get("score_momentum", 0),
                 "score_growth": rec.get("score_growth", 0),
+                "rsi_14": rec.get("rsi_14", np.nan),
+                "ma20_distance_pct": rec.get("ma20_distance_pct", np.nan),
             })
 
     if not new_rows:

@@ -328,9 +328,41 @@ def fetch_macro_signals() -> dict:
         # 최대 +2 (positive curve + low VIX), 최소 -5 (inverted + high VIX + rising)
         result["market_breadth_score"] = max(-1.0, min(1.0, macro_score / 3))
 
-    logger.info("매크로 시그널: yield_curve=%s (%.2f), VIX=%.1f (%s), 종합=%.2f",
+    # Fear & Greed Index (CNN)
+    result["fear_greed_value"] = np.nan
+    result["fear_greed_label"] = "unknown"
+    try:
+        import fear_and_greed as _fg
+        fg = _fg.get()
+        result["fear_greed_value"] = round(float(fg.value), 1)
+        result["fear_greed_label"] = fg.description
+
+        # 역발상: 극도의 공포 = 매수 기회, 극도의 탐욕 = 주의
+        if fg.value < 25:
+            macro_score += 1  # 극도의 공포 → 반전 매수 기회
+            result["fear_greed_label"] = "extreme_fear"
+        elif fg.value < 40:
+            result["fear_greed_label"] = "fear"
+        elif fg.value > 75:
+            macro_score -= 1  # 극도의 탐욕 → 조정 위험
+            result["fear_greed_label"] = "extreme_greed"
+        elif fg.value > 60:
+            result["fear_greed_label"] = "greed"
+        else:
+            result["fear_greed_label"] = "neutral"
+
+        signals_count += 1
+    except Exception as e:
+        logger.debug("Fear & Greed Index 수집 실패: %s", e)
+
+    # 종합 매크로 점수 재계산 (-1 ~ +1)
+    if signals_count > 0:
+        result["market_breadth_score"] = max(-1.0, min(1.0, macro_score / 3))
+
+    logger.info("매크로 시그널: yield_curve=%s (%.2f), VIX=%.1f (%s), F&G=%.0f (%s), 종합=%.2f",
                 result["yield_curve_signal"], result.get("yield_curve_spread", 0),
                 result.get("vix_level", 0), result["vix_trend"],
+                result.get("fear_greed_value", 0), result.get("fear_greed_label", "?"),
                 result["market_breadth_score"])
     return result
 
