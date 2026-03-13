@@ -809,7 +809,7 @@ _regime_data = _meta.get("regime", {})
 _macro_data = _meta.get("macro", {})
 if _regime_data or _macro_data:
     with st.expander("시장 개요", expanded=True):
-        _ov_cols = st.columns(4)
+        _ov_cols = st.columns(5)
         # 레짐
         _regime_label = _regime_data.get("label", "알 수 없음")
         _regime_conf = _regime_data.get("confidence", 0)
@@ -830,6 +830,10 @@ if _regime_data or _macro_data:
         _yc_sig = _macro_data.get("yield_curve_signal", "")
         _yc_emoji = "🔴" if _yc_sig == "inverted" else ("🟡" if _yc_sig == "flat" else "🟢")
         _ov_cols[3].metric("수익률 곡선", f"{_yc_emoji} {_yc:.2f}%", _yc_sig)
+        # 시장 광폭 (MA200 위 종목 비율)
+        _breadth = _meta.get("market_breadth_pct", 0)
+        _breadth_emoji = "🟢" if _breadth > 60 else ("🟡" if _breadth > 40 else "🔴")
+        _ov_cols[4].metric("시장 광폭", f"{_breadth_emoji} {_breadth:.0f}%", "MA200 위 비율")
 
         # 레짐 시그널 상세
         _sig_details = _regime_data.get("signals", {})

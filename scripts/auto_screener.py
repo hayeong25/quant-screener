@@ -730,8 +730,16 @@ def comprehensive_scoring(
         # 소프트 컨빅션 보너스: 강한 합의일수록 final_score 추가 (최대 +2)
         combined["final_score"] += (_conv_strength / len(_score_cols_for_conv) * 2).clip(upper=2)
         mask = mask & (_conv_count >= _min_conviction)
+        _n_pass = mask.sum()
         logger.info("컨빅션 필터: 최소 %d개 카테고리 상위 50%% → %d종목 통과",
-                     _min_conviction, mask.sum())
+                     _min_conviction, _n_pass)
+        # 안전망: 통과 종목이 top_n 미만이면 conviction 단계적 완화
+        _relaxed = _min_conviction
+        while _n_pass < top_n and _relaxed > 2:
+            _relaxed -= 1
+            mask = mask | (_conv_count >= _relaxed)
+            _n_pass = mask.sum()
+            logger.info("컨빅션 완화: %d → %d (통과 %d종목)", _relaxed + 1, _relaxed, _n_pass)
 
     filtered = combined[mask].sort_values("final_score", ascending=False)
 
@@ -1281,6 +1289,14 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     suffix = f"{market}_{today}"
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")  # 저장 시점 기준으로 갱신
 
+    # 시장 광폭 지표: MA200 위 종목 비율
+    _breadth_pct = 0.0
+    if "above_ma200" in trend.columns:
+        _n_above = trend["above_ma200"].sum()
+        _n_total = len(trend)
+        _breadth_pct = round(_n_above / max(_n_total, 1) * 100, 1)
+        logger.info("시장 광폭: MA200 위 %.1f%% (%d/%d)", _breadth_pct, _n_above, _n_total)
+
     meta = {
         "last_updated": timestamp,
         "market": market,
@@ -1290,6 +1306,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         "selected_count": len(screening),
         "sector_outlook": sector_outlook,
         "pipeline_duration_sec": round(time.time() - start, 1),
+        "market_breadth_pct": _breadth_pct,
     }
     if regime_info is not None:
         meta["regime"] = {

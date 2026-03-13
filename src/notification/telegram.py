@@ -799,6 +799,9 @@ def send_screening_alert(market: str = "US") -> bool:
             _parts.append(f"VIX {_vix_val:.1f}")
         if _fg_val:
             _parts.append(f"F&amp;G {_fg_val:.0f}")
+        _breadth_val = meta.get("market_breadth_pct", 0)
+        if _breadth_val:
+            _parts.append(f"광폭 {_breadth_val:.0f}%")
         _regime_line = f"🌐 {' | '.join(_parts)}"
 
     lines = [
