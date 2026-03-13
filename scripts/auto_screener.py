@@ -735,9 +735,10 @@ def comprehensive_scoring(
     )
 
     # 컨빅션 필터: N개 이상의 카테고리에서 상위 50%인 종목만 통과
-    _min_conviction = 2  # 기본값
+    _conv_cfg = _uni_all.get("conviction", {})
+    _min_conviction = _conv_cfg.get("min_categories_above_median", 2)
     if _regime is not None:
-        _min_conviction = _regime.adjustments.get("min_conviction", 2)
+        _min_conviction = _regime.adjustments.get("min_conviction", _min_conviction)
     _score_cols_for_conv = [c for c in scored.columns if c.startswith("score_")]
     if _score_cols_for_conv and _min_conviction > 1:
         _conv_count = pd.Series(0, index=combined.index)

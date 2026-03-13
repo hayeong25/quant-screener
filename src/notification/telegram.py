@@ -677,7 +677,7 @@ def send_screening_alert(market: str = "US") -> bool:
     if not meta_path.exists() and market == "US":
         meta_path = output_dir / "meta.json"
     if not meta_path.exists():
-        logger.warning("meta_%s.json 없음 — 알림 건너뜀", market)
+        logger.info("meta_%s.json 없음 — 알림 건너뜀 (첫 실행 시 정상)", market)
         return False
 
     try:
