@@ -976,6 +976,19 @@ class TestRegimeAwareSellSignals:
         assert result_empty.urgency == result_none.urgency
         assert result_empty.action == result_none.action
 
+    def test_bull_regime_wider_profit_trailing_stop(self):
+        """bull 레짐에서 수익 구간 트레일링 스톱이 기본보다 넓어야 한다 (수익 더 가져감)."""
+        # 상승 후 소폭 하락 (고점 대비 -6%): 기본값(5%)이면 발동, bull(6.5%)이면 미발동
+        prices = list(np.linspace(100, 130, 50)) + list(np.linspace(130, 122.5, 10))
+        ts = pd.Series(prices)
+        # 기본값: 동적 익절 기준 사용 방지 (테스트 격리)
+        cfg = {"dynamic_profit_targets": False, "profit_trailing_stop_pct": 5.0,
+               "trailing_stop_pct": 10.0, "partial_profit_pct": 8.0}
+        result_default = compute_sell_signals(ts, cost_price=100.0, config=cfg)
+        result_bull = compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bull")
+        # bull에서 트레일링 스톱이 넓으므로 urgency가 같거나 낮아야
+        assert result_bull.urgency <= result_default.urgency
+
 
 class TestSellPercentage:
     """매도 비율 권장값 테스트."""
