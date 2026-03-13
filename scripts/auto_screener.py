@@ -675,6 +675,11 @@ def comprehensive_scoring(
     momentum = factors.loc[combined.index, "price_momentum_12_1"] if "price_momentum_12_1" in factors.columns else pd.Series(0, index=combined.index)
     combined["final_score"] += (momentum.fillna(0) > 0).astype(float) * _tb_mom - _tb_mom_base
 
+    # 추세 일관성 보너스: R² 높은 종목 = 더 예측 가능한 움직임 → 보너스
+    _r2 = combined["r_squared"].fillna(0)
+    # R² > 0.6 → 최대 +2, R² < 0.2 → -1 (불안정 추세 감점)
+    combined["final_score"] += (_r2 - 0.4).clip(lower=-0.4, upper=0.4) * 5
+
     # 리스크-퀄리티 복합 보너스: 저위험(score_risk 상위) + 고품질 → 안전한 고성과 종목
     if "score_risk" in scored.columns and "score_quality" in scored.columns:
         _sr = scored.loc[common, "score_risk"].fillna(50)
@@ -684,6 +689,16 @@ def comprehensive_scoring(
         combined.loc[_rq_mask, "final_score"] += 1.5
         # 리스크<35 → -1.0 감점 (고위험 종목 추가 페널티)
         combined.loc[_sr < 35, "final_score"] -= 1.0
+
+        # 하락장 방어 보너스: 저변동성 + 고품질 종목 우대
+        if _regime is not None and _regime.regime == "bear":
+            _defense_score = (_sr + _sq) / 2
+            # 방어 점수 75+ → +3, 65~75 → +1.5
+            combined.loc[_defense_score >= 75, "final_score"] += 3.0
+            combined.loc[(_defense_score >= 65) & (_defense_score < 75), "final_score"] += 1.5
+            logger.info("하락장 방어 보너스 적용: 75+점 %d종목, 65~75점 %d종목",
+                        (_defense_score >= 75).sum(),
+                        ((_defense_score >= 65) & (_defense_score < 75)).sum())
 
     # 안정성 필터 (이미 로드된 universe.yaml에서 추출)
     _stab = _uni_all.get("stability_filter", {})
