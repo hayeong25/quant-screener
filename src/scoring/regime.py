@@ -240,7 +240,7 @@ def detect_regime(
         if abs(macro_breadth) > 0.3:
             signals["매크로종합"] = f"{macro_breadth:+.2f}"
 
-    # ── 레짐 판정 (임계값 강화: ±2로 조정) ──
+    # ── 레짐 판정 (비대칭 임계값: bull≥3, bear≤-2 — 하락 조기 감지) ──
     if bull_score >= 3:
         regime = "bull"
         label = "상승장"
