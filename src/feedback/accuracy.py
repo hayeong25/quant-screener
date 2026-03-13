@@ -238,10 +238,53 @@ def evaluate_accuracy(
             new_df.to_csv(accuracy_path, index=False, encoding="utf-8-sig")
         logger.info("적중률 평가 완료: %d건 추가", len(new_rows))
 
+        # ML 예측 정확도 평가 (pred_return vs actual return_pct)
+        _evaluate_prediction_accuracy(accuracy_path)
+
         # 적중률 CSV 무한 성장 방지: 360일 이전 데이터 삭제
         _trim_old_accuracy(accuracy_path, keep_days=360)
     except OSError as e:
         logger.error("적중률 평가 저장 실패: %s", e)
+
+
+def _evaluate_prediction_accuracy(accuracy_path: Path) -> None:
+    """저장된 ML 예측의 실제 정확도를 평가하여 로그에 기록한다."""
+    try:
+        df = pd.read_csv(accuracy_path, on_bad_lines="skip", encoding="utf-8-sig")
+        if df.empty or "pred_return" not in df.columns or "return_pct" not in df.columns:
+            return
+
+        # pred_return이 있는 행만 (ML 예측이 저장된 후의 데이터)
+        has_pred = df["pred_return"].notna() & (df["pred_return"].abs() > 0.001)
+        pred_df = df[has_pred]
+        if len(pred_df) < 10:
+            return
+
+        for horizon in pred_df["horizon_days"].unique():
+            h_df = pred_df[pred_df["horizon_days"] == horizon]
+            if len(h_df) < 5:
+                continue
+
+            actual = h_df["return_pct"].astype(float)
+            predicted = h_df["pred_return"].astype(float)
+
+            # 방향 적중률
+            direction_correct = ((predicted > 0) == (actual > 0)).mean() * 100
+
+            # 예측 양수 종목의 실제 수익률
+            pred_pos = predicted > 0
+            if pred_pos.sum() > 0:
+                actual_pos_return = actual[pred_pos].mean()
+            else:
+                actual_pos_return = 0.0
+
+            logger.info(
+                "ML 예측 검증 (%d일, %d건): 방향적중 %.1f%%, "
+                "예측↑종목 실제수익 %+.2f%%",
+                int(horizon), len(h_df), direction_correct, actual_pos_return,
+            )
+    except Exception as e:
+        logger.debug("ML 예측 정확도 평가 오류: %s", e)
 
 
 def _trim_old_accuracy(accuracy_path: Path, keep_days: int = 360) -> None:
