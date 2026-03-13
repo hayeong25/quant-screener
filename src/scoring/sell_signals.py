@@ -109,6 +109,7 @@ def compute_sell_signals(
     hold_days: int = 0,
     config: dict | None = None,
     checklist_data: dict | None = None,
+    regime: str = "",
 ) -> SellSignal:
     """보유 종목에 대한 매도 시그널을 분석한다.
 
@@ -127,6 +128,15 @@ def compute_sell_signals(
         SellSignal
     """
     cfg = {**DEFAULT_CONFIG, **(config or {})}
+
+    # 레짐별 손절 기준 조정: bear → 더 빠른 손절, bull → 더 느슨한 손절
+    if regime == "bear":
+        cfg["stop_loss_pct"] = max(cfg["stop_loss_pct"], cfg.get("stop_loss_pct", -7) + 2)  # -7 → -5
+        cfg["profit_target_pct"] = cfg.get("profit_target_pct", 15) * 0.7  # 익절 목표 30% 낮춤
+    elif regime == "bull":
+        cfg["stop_loss_pct"] = min(cfg["stop_loss_pct"], cfg.get("stop_loss_pct", -7) - 1)  # -7 → -8
+        cfg["profit_trailing_stop_pct"] = cfg.get("profit_trailing_stop_pct", -5) * 0.8  # 트레일링 완화
+
     reasons: list[str] = []
     urgency = 0
 

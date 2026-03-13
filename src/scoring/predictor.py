@@ -141,6 +141,20 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     if "score_quality" in out.columns and "score_risk" in out.columns:
         out["quality_defense"] = (out["score_quality"] + out["score_risk"]) / 2
 
+    # ── 모멘텀 품질: 고모멘텀 + MA20 위 = 확인된 상승 추세 ──
+    if "score_momentum" in out.columns and "ma20_distance_pct" in out.columns:
+        _above_ma20 = (out["ma20_distance_pct"] > 0).astype(float)
+        out["confirmed_momentum"] = out["score_momentum"] * _above_ma20 / 100
+        # 모멘텀 높은데 MA20 아래 = 약화 중인 모멘텀 (위험)
+        out["fading_momentum"] = (
+            (out["score_momentum"] > 60) & (out["ma20_distance_pct"] < -2)
+        ).astype(float)
+
+    # ── 밸류+퀄리티+리스크 종합: GARP 스타일 종합 점수 ──
+    _garp_cols = [c for c in ("score_value", "score_quality", "score_risk") if c in out.columns]
+    if len(_garp_cols) == 3:
+        out["garp_score"] = (out["score_value"] + out["score_quality"] + out["score_risk"]) / 3
+
     return out
 
 

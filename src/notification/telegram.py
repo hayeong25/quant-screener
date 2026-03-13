@@ -387,6 +387,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             sell_cfg = (yaml.safe_load(f) or {}).get("sell_signals")
 
     # 레짐별 손절 기준 반영 (meta JSON에서 로드)
+    _regime_name = ""
     _meta_path = PROJECT_ROOT / "output" / f"meta_{market}.json"
     if _meta_path.exists():
         try:
@@ -399,6 +400,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                     sell_cfg = {}
                 sell_cfg["stop_loss_pct"] = _regime_stop
                 logger.debug("레짐 손절 기준 적용: %.1f%%", _regime_stop)
+            _regime_name = (_meta.get("regime") or {}).get("regime", "")
         except Exception as e:
             logger.debug("레짐 meta 로드 실패: %s", e)
 
@@ -514,7 +516,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         if _ma200_val is not None:
             _cl_data["above_ma200"] = bool(_ma200_val)
 
-        sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg, checklist_data=_cl_data)
+        sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg, checklist_data=_cl_data, regime=_regime_name)
         if sig.urgency >= 5:
             sell_alerts.append({
                 "name": nm,
