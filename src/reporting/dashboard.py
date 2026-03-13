@@ -1419,10 +1419,10 @@ if _trade_csv.exists():
                                      "qty", "price_krw", "avg_buy_price",
                                      "amount_krw", "pnl_pct", "pnl_type"]].copy()
             _detail["date"] = _detail["date"].dt.strftime("%m/%d")
-            _detail["avg_buy_price"] = _detail["avg_buy_price"].apply(lambda x: f"{x:,.0f}")
-            _detail["price_krw"] = _detail["price_krw"].apply(lambda x: f"{x:,.0f}")
-            _detail["amount_krw"] = _detail["amount_krw"].apply(lambda x: f"{x:,.0f}")
-            _detail["pnl_pct"] = _detail["pnl_pct"].apply(lambda x: f"{x:+.1f}%")
+            _detail["avg_buy_price"] = _detail["avg_buy_price"].apply(lambda x: f"{x:,.0f}" if pd.notna(x) else "-")
+            _detail["price_krw"] = _detail["price_krw"].apply(lambda x: f"{x:,.0f}" if pd.notna(x) else "-")
+            _detail["amount_krw"] = _detail["amount_krw"].apply(lambda x: f"{x:,.0f}" if pd.notna(x) else "-")
+            _detail["pnl_pct"] = _detail["pnl_pct"].apply(lambda x: f"{x:+.1f}%" if pd.notna(x) else "-")
             _detail.columns = ["날짜", "종목명", "코드",
                                "수량", "매도단가", "평균매수단가",
                                "매도금액", "수익률", "구분"]
