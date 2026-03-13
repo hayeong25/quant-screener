@@ -7,7 +7,7 @@ import yaml
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
-from scripts.run_screener import _safe_float, apply_universe_filter, _extract_financial_statements, _fetch_wiki_table
+from scripts.run_screener import _safe_float, apply_universe_filter, _extract_financial_statements, _fetch_wiki_table, calculate_factors
 
 
 class TestSafeFloat:
@@ -327,3 +327,61 @@ class TestFetchWikiTable:
         result = _fetch_wiki_table("http://example.com", "ticker", "company")
         assert len(result) == 1
         assert result.iloc[0]["symbol"] == "AAPL"
+
+
+class TestMA20DistanceFactor:
+    """calculate_factors에서 ma20_distance_pct 팩터 계산 테스트."""
+
+    def test_ma20_distance_pct_computed(self):
+        """253일 이상 가격 데이터가 있으면 ma20_distance_pct가 계산된다."""
+        np.random.seed(42)
+        n_days = 300
+        dates = pd.bdate_range("2025-01-01", periods=n_days)
+        # 상승 추세: 100에서 시작, 매일 0.1% 상승 + 노이즈
+        prices = 100 * (1 + 0.001 * np.arange(n_days) + np.random.randn(n_days) * 0.005)
+        close = pd.DataFrame({"AAPL": prices}, index=dates)
+        spy = pd.Series(prices * 0.5, index=dates)
+        volume = pd.DataFrame({"AAPL": np.random.randint(1_000_000, 10_000_000, n_days)}, index=dates)
+
+        fundamentals = pd.DataFrame({
+            "trailingPE": [25.0],
+            "priceToBook": [5.0],
+            "enterpriseToEbitda": [15.0],
+            "freeCashflow": [1e9],
+            "marketCap": [1e12],
+            "totalDebt": [1e10],
+            "totalCash": [5e9],
+            "ebitda": [5e10],
+            "trailingEps": [6.0],
+            "returnOnEquity": [0.25],
+            "returnOnAssets": [0.10],
+            "grossMargins": [0.40],
+            "debtToEquity": [50.0],
+            "operatingCashflow": [1e10],
+            "revenueGrowth": [0.15],
+            "earningsGrowth": [0.20],
+            "totalRevenue": [3e11],
+            "grossProfits": [1.2e11],
+            "netIncomeToCommon": [5e10],
+            "sharesOutstanding": [1.6e10],
+            "currentRatio": [1.5],
+            "sector": ["Technology"],
+            "beta": [1.1],
+            "averageVolume": [5e7],
+            "quoteType": ["EQUITY"],
+            "priceToSalesTrailing12Months": [8.0],
+            "operatingMargins": [0.30],
+            "interestExpense": [-1e9],
+            "pegRatio": [1.5],
+            "trailingPegRatio": [1.4],
+            "targetMeanPrice": [200.0],
+            "recommendationMean": [2.0],
+            "currentPrice": [float(prices[-1])],
+        }, index=["AAPL"])
+
+        result = calculate_factors(fundamentals, close, spy, volume)
+        assert "ma20_distance_pct" in result.columns
+        val = result.loc["AAPL", "ma20_distance_pct"]
+        assert pd.notna(val), "ma20_distance_pct should not be NaN"
+        # MA20 대비 거리이므로 합리적 범위 (-30% ~ +30%)
+        assert -30 < val < 30, f"ma20_distance_pct={val} out of range"

@@ -578,6 +578,14 @@ def calculate_factors(
         _rsi_df[_both_zero] = 50.0
         factor_df.loc[_long_enough, "rsi_14"] = _rsi_df.iloc[-1]
 
+        # MA20 대비 거리 (%, 벡터화) — ML 피처 + 타이밍 분석용
+        _ma20_ok = [t for t in _long_enough if _cp_long[t].count() >= 20]
+        if _ma20_ok:
+            _cp_ma20 = _cp_long[_ma20_ok]
+            _ma20_vals = _cp_ma20.rolling(20).mean()
+            _ma20_dist = ((_cp_ma20 - _ma20_vals) / _ma20_vals.replace(0, np.nan)) * 100
+            factor_df.loc[_ma20_ok, "ma20_distance_pct"] = _ma20_dist.iloc[-1]
+
         # ADX (추세 강도) — 벡터화 계산
         _adx_ok = [t for t in _long_enough if _cp_long[t].count() >= 42]
         if _adx_ok:
