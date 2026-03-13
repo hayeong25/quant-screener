@@ -118,6 +118,29 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
         ibr = out["insider_net_buy_ratio"].fillna(0)
         out["insider_value_signal"] = ibr * out["score_value"] / 100
 
+    # ── 스코어 일관성: 카테고리 간 점수 분산이 낮으면 균형 잡힌 종목 ──
+    _cat_cols = [c for c in ("score_value", "score_risk", "score_quality",
+                              "score_momentum", "score_growth") if c in out.columns]
+    if len(_cat_cols) >= 3:
+        out["score_consistency"] = 100 - out[_cat_cols].std(axis=1).fillna(50)
+        # 고일관성 + 고밸류 = 안전한 고품질 종목
+        if "score_value" in out.columns:
+            out["consistent_value"] = out["score_consistency"] * out["score_value"] / 100
+
+    # ── 밸류-모멘텀 다이버전스: 밸류 높은데 모멘텀 낮음 = 잠재적 반등 ──
+    if "score_value" in out.columns and "score_momentum" in out.columns:
+        _val = out["score_value"]
+        _mom = out["score_momentum"]
+        out["value_momentum_divergence"] = (_val - _mom).clip(lower=0)
+        # 밸류 > 60 & 모멘텀 < 40 → 강한 반등 후보
+        out["mean_reversion_signal"] = (
+            (_val > 60) & (_mom < 40)
+        ).astype(float)
+
+    # ── 퀄리티 방어 시그널: 고품질 + 고리스크점수(=저위험) = 하방 방어력 ──
+    if "score_quality" in out.columns and "score_risk" in out.columns:
+        out["quality_defense"] = (out["score_quality"] + out["score_risk"]) / 2
+
     return out
 
 
