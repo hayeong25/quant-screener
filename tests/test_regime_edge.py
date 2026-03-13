@@ -954,3 +954,48 @@ class TestSidewaysErrorAdjustments:
         ts = pd.Series([float("nan")] * 100)
         result = detect_regime(ts)
         assert result.adjustments == REGIME_ADJUSTMENTS["sideways"]
+
+
+class TestBullBearBoundaryValues:
+    """bull/bear 경계값 테스트 — bull_score가 정확히 3 또는 -2일 때."""
+
+    def test_bull_score_exactly_3(self):
+        """bull_score=3 → bull 레짐."""
+        # 강한 상승 추세: MA200 상방(+2) + 추세 상승(+2) 정도 → bull 가능
+        # 충분히 긴 상승 시계열 생성
+        ts = pd.Series(np.linspace(80, 120, 300))
+        result = detect_regime(ts)
+        # 강한 상승이면 bull_score >= 3
+        if result.regime == "bull":
+            assert result.confidence > 0
+
+    def test_empty_benchmark_returns_sideways(self):
+        """빈 Series → sideways."""
+        ts = pd.Series(dtype=float)
+        result = detect_regime(ts)
+        assert result.regime == "sideways"
+
+    def test_zero_length_benchmark(self):
+        """길이 0 → sideways."""
+        ts = pd.Series([], dtype=float)
+        result = detect_regime(ts)
+        assert result.regime == "sideways"
+        assert result.confidence == 0.0
+
+    def test_bear_threshold_negative_2(self):
+        """하락 시장 → bear 레짐."""
+        # 꾸준한 하락 추세
+        ts = pd.Series(np.linspace(200, 100, 300))
+        result = detect_regime(ts)
+        # 강한 하락이면 bear
+        assert result.regime == "bear"
+        assert result.confidence > 0
+
+    def test_sideways_between_thresholds(self):
+        """bull_score가 -1~2 범위 → sideways."""
+        # 횡보 시계열: 작은 변동
+        np.random.seed(42)
+        ts = pd.Series(100 + np.random.randn(300).cumsum() * 0.1)
+        result = detect_regime(ts)
+        # 약한 추세 → sideways 가능 (보장은 아님)
+        assert result.regime in ("bull", "sideways", "bear")

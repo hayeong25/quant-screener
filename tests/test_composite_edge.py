@@ -332,3 +332,83 @@ class TestRebalancerEdgeCases:
         target = pd.DataFrame({"weight": [0.500, 0.500]}, index=["A", "B"])
         orders = reb.compute_orders(current, target, min_trade_threshold=0.005)
         assert len(orders) == 0  # 0.001 < 0.005 → 무시
+
+
+class TestAllNanEdgeCases:
+    """모든 팩터가 NaN인 극단 케이스 테스트."""
+
+    def test_single_ticker_all_nan(self):
+        """한 종목만 모든 팩터 NaN — rank는 bottom, 나머지 정상."""
+        reg = _make_registry([
+            ("f1", "cat1", 0.5, "desc"),
+            ("f2", "cat1", 0.5, "desc"),
+        ])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "f1": [10, 20, 30, 40, float("nan")],
+            "f2": [50, 40, 30, 20, float("nan")],
+        }, index=["A", "B", "C", "D", "E"])
+        result = scorer.score(df)
+        # E는 모든 팩터 NaN → composite NaN → rank bottom
+        assert result.loc["E", "rank"] == 5
+        assert pd.isna(result.loc["E", "composite_score"])
+        # 나머지는 정상 rank (1~4)
+        assert set(result.loc[["A", "B", "C", "D"], "rank"].values) == {1, 2, 3, 4}
+
+
+class TestSingleSectorNeutral:
+    """단일 섹터 + sector_neutral 모드 edge case."""
+
+    def test_all_same_sector_sector_neutral(self):
+        """모든 종목이 동일 섹터 — sector_neutral도 크래시 없이 동작."""
+        reg = _make_registry(
+            [("roe", "quality", 1.0, "desc")],
+            sector_neutral=True,
+        )
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "roe": [5, 10, 15, 20, 25, 30],
+            "sector": ["Tech"] * 6,
+        }, index=[f"T{i}" for i in range(6)])
+        result = scorer.score(df)
+        # 크래시 없이 정상 순위 산출
+        assert len(result) == 6
+        assert result.loc["T5", "rank"] == 1  # ROE=30 최고
+        assert result.loc["T0", "rank"] == 6  # ROE=5 최저
+
+    def test_single_sector_under_5_tickers(self):
+        """한 섹터에 5개 미만 종목 — global fallback 사용."""
+        reg = _make_registry(
+            [("roe", "quality", 1.0, "desc")],
+            sector_neutral=True,
+        )
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "roe": [10, 20, 30],
+            "sector": ["Tech", "Tech", "Tech"],
+        }, index=["A", "B", "C"])
+        result = scorer.score(df)
+        # 3종목 < 5 → global fallback, 크래시 없이 동작
+        assert len(result) == 3
+        assert result.loc["C", "rank"] == 1
+
+
+class TestTimingVolumeZero:
+    """거래량 전부 0인 edge case."""
+
+    def test_all_zero_volume_no_crash(self):
+        """거래량이 모두 0인 경우 크래시 없이 타이밍 산출."""
+        from src.scoring.timing import compute_timing_score
+        ts = pd.Series(np.linspace(100, 110, 30))
+        vol = pd.Series([0.0] * 30)
+        label, score, rsi, ma20_dist = compute_timing_score(ts, volume=vol)
+        assert isinstance(label, str)
+        assert isinstance(score, int)
+
+    def test_volume_nan_mixed_no_crash(self):
+        """거래량에 NaN 혼재 시 크래시 없이 동작."""
+        from src.scoring.timing import compute_timing_score
+        ts = pd.Series(np.linspace(100, 105, 25))
+        vol = pd.Series([float("nan")] * 10 + [1000] * 15)
+        label, score, rsi, ma20_dist = compute_timing_score(ts, volume=vol)
+        assert isinstance(label, str)
