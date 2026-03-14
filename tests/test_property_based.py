@@ -776,3 +776,91 @@ class TestNormalizerInvariants:
         assert z.iloc[0:2].notna().all()
         p = Normalizer.percentile_rank(s)
         assert p.iloc[0:2].notna().all()
+
+
+# ── compute_timing_score 불변식 ──────────────────────────────────
+
+
+class TestTimingScoreInvariants:
+    """타이밍 스코어의 수학적 불변식 검증."""
+
+    @given(prices=st.lists(
+        st.floats(min_value=1.0, max_value=10000.0, allow_nan=False, allow_infinity=False),
+        min_size=50, max_size=400,
+    ).map(pd.Series))
+    @settings(max_examples=30)
+    def test_score_bounded(self, prices):
+        """타이밍 점수는 -3 ~ +3 범위."""
+        label, score, rsi, pct = compute_timing_score(prices)
+        assert -3 <= score <= 3, f"score {score} out of [-3, 3]"
+
+    @given(prices=st.lists(
+        st.floats(min_value=1.0, max_value=10000.0, allow_nan=False, allow_infinity=False),
+        min_size=50, max_size=400,
+    ).map(pd.Series))
+    @settings(max_examples=30)
+    def test_rsi_bounded(self, prices):
+        """RSI는 0~100 범위."""
+        _, _, rsi, _ = compute_timing_score(prices)
+        assert 0 <= rsi <= 100, f"RSI {rsi} out of [0, 100]"
+
+    @given(prices=st.lists(
+        st.floats(min_value=1.0, max_value=10000.0, allow_nan=False, allow_infinity=False),
+        min_size=50, max_size=400,
+    ).map(pd.Series))
+    @settings(max_examples=30)
+    def test_label_is_valid(self, prices):
+        """라벨은 정의된 문자열 중 하나."""
+        label, _, _, _ = compute_timing_score(prices)
+        valid_labels = {"지금 매수", "매수 괜찮음", "중립", "조금 대기", "대기 권장"}
+        assert label in valid_labels, f"invalid label: {label}"
+
+    def test_short_series_returns_default(self):
+        """20일 미만 → 판단 불가."""
+        ts = pd.Series([100.0] * 10)
+        label, score, rsi, pct = compute_timing_score(ts)
+        assert label == "판단 불가"
+        assert score == 0
+
+
+# ── safe_ma_value 불변식 ─────────────────────────────────────────
+
+
+class TestMovingAverageInvariants:
+    """이동평균 함수의 불변식 검증."""
+
+    @given(prices=st.lists(
+        st.floats(min_value=1.0, max_value=10000.0, allow_nan=False, allow_infinity=False),
+        min_size=20, max_size=200,
+    ).map(pd.Series))
+    @settings(max_examples=30)
+    def test_ma_within_price_range(self, prices):
+        """이동평균은 가격 범위 내에 있다."""
+        ma = safe_ma_value(prices, 20)
+        if ma is not None:
+            assert prices.min() <= ma + 1e-6
+            assert ma <= prices.max() + 1e-6
+
+    @given(prices=st.lists(
+        st.floats(min_value=1.0, max_value=10000.0, allow_nan=False, allow_infinity=False),
+        min_size=20, max_size=200,
+    ).map(pd.Series))
+    @settings(max_examples=30)
+    def test_ma_percentage_finite(self, prices):
+        """MA 대비 편차율은 유한한 값."""
+        ma = safe_ma_value(prices, 20)
+        pct = compute_ma_percentage(float(prices.iloc[-1]), ma)
+        assert pd.notna(pct)
+        assert abs(pct) < 1e10  # 합리적 범위
+
+    def test_insufficient_data_returns_none(self):
+        """데이터 부족 시 None 반환."""
+        ts = pd.Series([100.0] * 10)
+        assert safe_ma_value(ts, 20) is None
+
+    def test_crossover_insufficient_data(self):
+        """데이터 부족 시 크로스오버 없음."""
+        ts = pd.Series([100.0] * 50)
+        golden, dead = detect_ma_crossover(ts, 50, 200)
+        assert golden is False
+        assert dead is False
