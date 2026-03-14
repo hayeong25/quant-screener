@@ -108,7 +108,9 @@ def load_checklist_data(
         scr_df = load_latest_csv(output_dir, "screening", market_code)
         if not scr_df.empty and len(scr_df.columns) > 0:
             tcol = "ticker" if "ticker" in scr_df.columns else scr_df.columns[0]
-            screening_tickers = set(scr_df[tcol].astype(str).tolist())
+            screening_tickers = set(
+                t for t in scr_df[tcol].dropna().astype(str).tolist() if t != "nan"
+            )
     except Exception as e:
         logger.debug("체크리스트 screening 로드 실패: %s", e)
 
