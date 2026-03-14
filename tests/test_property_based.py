@@ -9,7 +9,9 @@ from hypothesis.extra.pandas import series as pd_series
 
 from src.backtest.metrics import PerformanceMetrics
 from src.scoring.normalizer import Normalizer
-from src.scoring.timing import compute_rsi, compute_bollinger
+from src.scoring.timing import compute_rsi, compute_bollinger, compute_timing_score, compute_adx
+from src.scoring.sell_signals import compute_sell_signals, SellSignal, sell_urgency_label
+from src.scoring.holdings import compute_holding_score, upside_label
 
 
 # ── Hypothesis 전략 ──────────────────────────────────────────────────
@@ -195,3 +197,149 @@ class TestBollingerInvariants:
         for val in (upper, mid, lower):
             if not np.isnan(val):
                 assert np.isfinite(val)
+
+
+# ── sell_signals 불변식 ──────────────────────────────────────────────
+
+
+class TestSellSignalInvariants:
+    """매도 시그널의 불변식 검증."""
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_sell_signal_valid_action(self, prices):
+        """action은 항상 유효한 값이다."""
+        assume(len(prices) >= 5)
+        result = compute_sell_signals(prices, cost_price=float(prices.iloc[0]))
+        valid_actions = {"보유", "주의 관찰", "일부 매도", "전량 매도", "보유 (반등 대기)"}
+        assert result.action in valid_actions
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_sell_signal_urgency_bounded(self, prices):
+        """urgency는 0~20 범위이다."""
+        assume(len(prices) >= 5)
+        result = compute_sell_signals(prices, cost_price=float(prices.iloc[0]))
+        assert 0 <= result.urgency <= 20
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_sell_signal_pnl_finite(self, prices):
+        """pnl_pct는 유한한 값이다."""
+        assume(len(prices) >= 5)
+        result = compute_sell_signals(prices, cost_price=float(prices.iloc[0]))
+        assert np.isfinite(result.pnl_pct)
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_sell_signal_sell_pct_range(self, prices):
+        """sell_pct는 0~100 범위이다."""
+        assume(len(prices) >= 5)
+        result = compute_sell_signals(prices, cost_price=float(prices.iloc[0]))
+        assert 0 <= result.sell_pct <= 100
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_sell_signal_reasons_nonempty(self, prices):
+        """reasons는 항상 비어있지 않다."""
+        assume(len(prices) >= 5)
+        result = compute_sell_signals(prices, cost_price=float(prices.iloc[0]))
+        assert len(result.reasons) >= 1
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_sell_signal_consistency(self, prices):
+        """action과 urgency의 일관성 검증."""
+        assume(len(prices) >= 5)
+        result = compute_sell_signals(prices, cost_price=float(prices.iloc[0]))
+        if result.action == "전량 매도":
+            assert result.urgency >= 5
+            assert result.sell_pct == 100
+        elif result.action == "보유":
+            assert result.urgency == 0
+            assert result.sell_pct == 0
+
+
+# ── timing_score 불변식 ──────────────────────────────────────────────
+
+
+class TestTimingScoreInvariants:
+    """타이밍 점수의 불변식 검증."""
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_timing_score_range(self, prices):
+        """타이밍 점수는 [-3, 3] 범위이다."""
+        assume(len(prices) >= 20)
+        _, score, _, _ = compute_timing_score(prices)
+        assert -3 <= score <= 3
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_timing_rsi_range(self, prices):
+        """타이밍 RSI는 [0, 100] 범위이다."""
+        assume(len(prices) >= 20)
+        _, _, rsi, _ = compute_timing_score(prices)
+        assert 0 <= rsi <= 100
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_timing_returns_tuple(self, prices):
+        """compute_timing_score는 항상 4-tuple을 반환한다."""
+        result = compute_timing_score(prices)
+        assert len(result) == 4
+        assert isinstance(result[0], str)
+        assert isinstance(result[1], int)
+
+
+# ── compute_adx 불변식 ───────────────────────────────────────────────
+
+
+class TestADXInvariants:
+    """ADX의 불변식 검증."""
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_adx_non_negative(self, prices):
+        """ADX는 0 이상이다."""
+        adx = compute_adx(prices)
+        assert adx >= 0
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_adx_finite(self, prices):
+        """ADX는 유한한 값이다."""
+        adx = compute_adx(prices)
+        assert np.isfinite(adx)
+
+
+# ── holdings 불변식 ──────────────────────────────────────────────────
+
+
+class TestHoldingsInvariants:
+    """보유 종목 점수의 불변식 검증."""
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_holding_score_is_int(self, prices):
+        """holding_score는 항상 int이다."""
+        score = compute_holding_score(prices, 0.0, {})
+        assert isinstance(score, int)
+
+    @given(score=st.one_of(
+        st.floats(min_value=-100, max_value=200, allow_nan=False),
+        st.just(float("nan")),
+    ))
+    @settings(max_examples=30)
+    def test_upside_label_never_crashes(self, score):
+        """upside_label은 어떤 입력에도 크래시하지 않는다."""
+        result = upside_label(score)
+        assert isinstance(result, str)
+
+    @given(urgency=st.integers(min_value=-10, max_value=100))
+    @settings(max_examples=30)
+    def test_urgency_label_never_crashes(self, urgency):
+        """sell_urgency_label은 어떤 정수에도 크래시하지 않는다."""
+        result = sell_urgency_label(urgency)
+        assert isinstance(result, str)
+        assert result in {"안전", "주의 관찰", "매도 권장", "즉시 매도"}
