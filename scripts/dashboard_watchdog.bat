@@ -16,7 +16,7 @@ REM Log rotation: delete if over 2MB
 
 REM Streamlit already running? → exit (중복 방지)
 REM Note: Remove encoding param to use system default (Windows handles tasklist output correctly)
-%PYTHON% -c "import subprocess;r=subprocess.run(['tasklist','/v','/fo','csv'],capture_output=True,text=True,shell=True);exit(0 if 'streamlit' in r.stdout.lower() else 1)" 2>nul
+%PYTHON% -c "import subprocess;r=subprocess.run(['tasklist','/v','/fo','csv'],capture_output=True,text=True);exit(0 if 'streamlit' in r.stdout.lower() else 1)" 2>nul
 if %errorlevel%==0 (
     echo [%date% %time%] Streamlit already running. Exiting watchdog. >> output\dashboard_watchdog.log
     exit /b 0
