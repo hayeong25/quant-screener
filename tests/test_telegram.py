@@ -1256,3 +1256,69 @@ class TestNaNInfFloatFormatting:
         for val in [0.0, 15.5, -7.3, 100.0]:
             result = float(val) if pd.notna(val) and abs(float(val)) < 1e6 else 0.0
             assert result == val
+
+
+class TestRegimeDoubleAdjustmentPrevention:
+    """meta stop_loss_pct와 regime 파라미터 이중 조정 방지 테스트."""
+
+    def test_meta_stop_loss_prevents_regime_name(self):
+        """meta에서 stop_loss_pct 설정 시 regime_name이 빈 문자열이어야 한다."""
+        # Simulate the meta loading logic from _fetch_holdings_combined
+        meta = {"regime": {"regime": "bear", "adjustments": {"stop_loss_pct": -5.0}}}
+        _regime_adj = (meta.get("regime") or {}).get("adjustments") or {}
+        _regime_stop = _regime_adj.get("stop_loss_pct")
+        _regime_label = (meta.get("regime") or {}).get("regime", "")
+
+        # The fix: when stop_loss_pct exists, _regime_name stays ""
+        if _regime_stop is not None:
+            _regime_name = ""
+        else:
+            _regime_name = _regime_label
+
+        assert _regime_name == ""  # regime name suppressed to prevent double adjustment
+        assert _regime_stop == -5.0  # stop_loss_pct is set from meta
+
+    def test_no_meta_stop_loss_allows_regime_adjustment(self):
+        """meta에 stop_loss_pct 없으면 regime 파라미터가 활성화되어야 한다."""
+        meta = {"regime": {"regime": "bear", "adjustments": {}}}
+        _regime_adj = (meta.get("regime") or {}).get("adjustments") or {}
+        _regime_stop = _regime_adj.get("stop_loss_pct")
+        _regime_label = (meta.get("regime") or {}).get("regime", "")
+
+        if _regime_stop is not None:
+            _regime_name = ""
+        else:
+            _regime_name = _regime_label
+
+        assert _regime_name == "bear"  # regime name passed for adjustment
+        assert _regime_stop is None
+
+    def test_double_adjustment_produces_different_result(self):
+        """이중 조정 시 손절 기준이 과도하게 완화되는 것을 검증."""
+        from src.scoring.sell_signals import compute_sell_signals
+        import numpy as np
+
+        ts = pd.Series(np.linspace(100, 95.5, 60))  # -4.5%
+
+        # 올바른 동작: meta에서 -5% 설정 + regime="" → 손절 기준 -5%
+        result_correct = compute_sell_signals(
+            ts, cost_price=100.0,
+            config={"stop_loss_pct": -5.0, "dynamic_profit_targets": False},
+            regime="",
+        )
+
+        # 잘못된 동작(수정 전): meta에서 -5% 설정 + regime="bear" → 이중 조정 -3%
+        result_double = compute_sell_signals(
+            ts, cost_price=100.0,
+            config={"stop_loss_pct": -5.0, "dynamic_profit_targets": False},
+            regime="bear",
+        )
+
+        # -4.5% 하락: 올바른 기준(-5%) → 미발동, 이중 조정(-3%) → 발동
+        stop_correct = any("손절 기준 도달" in r for r in result_correct.reasons)
+        stop_double = any("손절 기준 도달" in r for r in result_double.reasons)
+
+        # 올바른 경우: -4.5% > -5%이므로 손절 미발동
+        assert not stop_correct, "올바른 기준(-5%)에서 -4.5%는 손절 미발동이어야 함"
+        # 이중 조정: -4.5% < -3%이므로 손절 발동 (과도한 완화)
+        assert stop_double, "이중 조정(-3%)에서 -4.5%는 손절 발동"

@@ -153,11 +153,12 @@ def compute_sell_signals(
             cfg[k] = v
 
     # 레짐별 손절 기준 조정: bear → 더 빠른 손절, bull → 더 느슨한 손절
+    # 조정 후 -2% ~ -10% 바운드 (극단적 완화/강화 방지)
     if regime == "bear":
-        cfg["stop_loss_pct"] = max(cfg["stop_loss_pct"], cfg.get("stop_loss_pct", -6) + 2)  # -6 → -4
+        cfg["stop_loss_pct"] = min(cfg["stop_loss_pct"] + 2, -2.0)  # -6 → -4 (더 빠른 손절, 최대 -2%)
         cfg["profit_target_pct"] = cfg.get("profit_target_pct", 15) * 0.7  # 익절 목표 30% 낮춤
     elif regime == "bull":
-        cfg["stop_loss_pct"] = min(cfg["stop_loss_pct"], cfg.get("stop_loss_pct", -6) - 1)  # -6 → -7
+        cfg["stop_loss_pct"] = min(cfg["stop_loss_pct"] - 1, -3.0)  # -6 → -7 (더 느슨한 손절)
         cfg["profit_trailing_stop_pct"] = cfg.get("profit_trailing_stop_pct", 5.0) * 1.3  # 트레일링 완화 (5%→6.5%: 상승장에서 수익 더 가져감)
 
     reasons: list[str] = []

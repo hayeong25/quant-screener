@@ -404,6 +404,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             logger.warning("settings.yaml 파싱 실패 (기본 매도 설정 사용): %s", e)
 
     # 레짐별 손절 기준 반영 (meta JSON에서 로드)
+    # 주의: meta에서 stop_loss_pct를 설정하면 compute_sell_signals의 regime 파라미터와
+    # 이중 조정 발생하므로, regime_name은 meta stop_loss_pct 미적용 시에만 전달
     _regime_name = ""
     _meta_path = PROJECT_ROOT / "output" / f"meta_{market}.json"
     if _meta_path.exists():
@@ -412,12 +414,17 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                 _meta = json.load(f)
             _regime_adj = (_meta.get("regime") or {}).get("adjustments") or {}
             _regime_stop = _regime_adj.get("stop_loss_pct")
+            _regime_label = (_meta.get("regime") or {}).get("regime", "")
             if _regime_stop is not None:
+                # meta에서 레짐 기반 stop_loss_pct를 직접 설정 → regime 파라미터 불필요
                 if sell_cfg is None:
                     sell_cfg = {}
                 sell_cfg["stop_loss_pct"] = _regime_stop
-                logger.debug("레짐 손절 기준 적용: %.1f%%", _regime_stop)
-            _regime_name = (_meta.get("regime") or {}).get("regime", "")
+                logger.debug("레짐 손절 기준 적용: %.1f%% (regime 이중조정 방지)", _regime_stop)
+                # _regime_name을 빈 문자열로 유지하여 compute_sell_signals에서 재조정 방지
+            else:
+                # meta에 stop_loss_pct 없으면 regime 파라미터로 조정 위임
+                _regime_name = _regime_label
         except Exception as e:
             logger.debug("레짐 meta 로드 실패: %s", e)
 

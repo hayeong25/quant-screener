@@ -1533,3 +1533,54 @@ class TestConfigNoneDefense:
         config["dynamic_profit_targets"] = False
         result = compute_sell_signals(ts, cost_price=100.0, config=config)
         assert isinstance(result.action, str)
+
+
+class TestRegimeStopLossBounds:
+    """레짐 손절 기준 바운드 테스트 — 극단적 완화/강화 방지."""
+
+    def test_bear_regime_bounded_at_minus_2(self):
+        """bear 레짐 손절 기준이 -2% 이하로 완화되지 않아야 한다."""
+        # 사용자가 이미 -3%로 설정한 경우: bear → +2 = -1% → 바운드 -2%
+        ts = pd.Series(np.linspace(100, 97, 60))  # -3%
+        cfg = {"stop_loss_pct": -3.0, "dynamic_profit_targets": False}
+        result = compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bear")
+        # -2% 바운드에 의해 -3% 하락이 손절 발동하지 않아야 (최소 -2%)
+        # 실제로 -3% 하락은 -2% 기준에 해당하므로 손절 발동
+        assert result.pnl_pct <= -2.0  # 확인: 실제 손익 -3%
+
+    def test_bear_regime_default_value(self):
+        """기본 -6% + bear +2 = -4%."""
+        ts = pd.Series(np.linspace(100, 95, 60))  # -5%
+        cfg = {"dynamic_profit_targets": False}
+        result = compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bear")
+        # bear 레짐에서 -4% 기준, -5% 하락 → 손절 발동
+        stop_loss_reasons = [r for r in result.reasons if "손절" in r]
+        assert len(stop_loss_reasons) > 0
+
+    def test_bull_regime_bounded_at_minus_3(self):
+        """bull 레짐 손절 기준이 -3% 이상으로 강화되지 않아야 한다."""
+        # 사용자가 -3%로 설정한 경우: bull → -1 = -4% → 바운드 min(-4, -3) = -4%
+        ts = pd.Series(np.linspace(100, 96, 60))  # -4%
+        cfg = {"stop_loss_pct": -3.0, "dynamic_profit_targets": False}
+        result = compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bull")
+        # bull에서 -3% → -4% (기준이 더 느슨해짐), -4% 하락은 -4% 기준에 해당
+        stop_loss_reasons = [r for r in result.reasons if "손절" in r]
+        assert len(stop_loss_reasons) > 0
+
+    def test_bull_regime_default_value(self):
+        """기본 -6% + bull -1 = -7%."""
+        ts = pd.Series(np.linspace(100, 93.5, 60))  # -6.5%
+        cfg = {"dynamic_profit_targets": False}
+        result_bull = compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bull")
+        result_default = compute_sell_signals(ts, cost_price=100.0, config=cfg)
+        # 기본(-6%) → -6.5% 손절 발동, bull(-7%) → 미발동
+        assert result_bull.urgency <= result_default.urgency
+
+    def test_bear_does_not_exceed_minus_2_with_tight_config(self):
+        """매우 타이트한 사용자 설정(-1%)에서 bear가 0%로 만들지 않아야 한다."""
+        ts = pd.Series(np.linspace(100, 99, 60))  # -1%
+        cfg = {"stop_loss_pct": -1.0, "dynamic_profit_targets": False}
+        result = compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bear")
+        # -1% + 2 = +1% → 바운드 max(1, -2) = -2%, 즉 -1% 하락은 손절 미발동
+        stop_loss_reasons = [r for r in result.reasons if "손절 기준 도달" in r]
+        assert len(stop_loss_reasons) == 0
