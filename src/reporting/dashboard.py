@@ -418,8 +418,12 @@ def load_dividend_etfs() -> pd.DataFrame:
     if not etf_cfg_path.exists():
         logger.warning("config/us_dividend_etfs.yaml 없음")
         return pd.DataFrame()
-    with open(etf_cfg_path, encoding="utf-8") as f:
-        _etf_cfg = yaml.safe_load(f) or {}
+    try:
+        with open(etf_cfg_path, encoding="utf-8") as f:
+            _etf_cfg = yaml.safe_load(f) or {}
+    except Exception as e:
+        logger.warning("us_dividend_etfs.yaml 파싱 실패: %s", e)
+        return pd.DataFrame()
     etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in _etf_cfg.get("etfs", []) if "ticker" in e}
 
     tickers = list(etf_list.keys())
@@ -529,8 +533,12 @@ def load_accumulation_etfs() -> pd.DataFrame:
     if not cfg_path.exists():
         logger.warning("config/us_accumulation_etfs.yaml 없음")
         return pd.DataFrame()
-    with open(cfg_path, encoding="utf-8") as f:
-        _cfg = yaml.safe_load(f) or {}
+    try:
+        with open(cfg_path, encoding="utf-8") as f:
+            _cfg = yaml.safe_load(f) or {}
+    except Exception as e:
+        logger.warning("us_accumulation_etfs.yaml 파싱 실패: %s", e)
+        return pd.DataFrame()
     etf_entries = [e for e in _cfg.get("etfs", []) if "ticker" in e]
     etf_map = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_entries}
     cat_map = {e["ticker"]: e.get("category", "") for e in etf_entries}
