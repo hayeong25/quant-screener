@@ -12,6 +12,8 @@ from src.scoring.normalizer import Normalizer
 from src.scoring.timing import compute_rsi, compute_bollinger, compute_timing_score, compute_adx
 from src.scoring.sell_signals import compute_sell_signals, SellSignal, sell_urgency_label
 from src.scoring.holdings import compute_holding_score, upside_label
+from src.scoring.sell_signals import analyze_followup_sell
+from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty
 
 
 # ── Hypothesis 전략 ──────────────────────────────────────────────────
@@ -343,3 +345,103 @@ class TestHoldingsInvariants:
         result = sell_urgency_label(urgency)
         assert isinstance(result, str)
         assert result in {"안전", "주의 관찰", "매도 권장", "즉시 매도"}
+
+
+# ── analyze_followup_sell 불변식 ────────────────────────────────────
+
+
+class TestFollowupSellInvariants:
+    """후속 매도 분석의 불변식 검증."""
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_followup_returns_dict(self, prices):
+        """analyze_followup_sell은 항상 dict를 반환한다."""
+        assume(len(prices) >= 5)
+        result = analyze_followup_sell(
+            prices, cost_price=float(prices.iloc[0]),
+            prev_signal_date="20260101", prev_pnl_pct=-5.0,
+            prev_reasons=["테스트"],
+        )
+        assert isinstance(result, dict)
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_followup_has_required_keys(self, prices):
+        """반환 dict에 필수 키가 포함된다."""
+        assume(len(prices) >= 5)
+        result = analyze_followup_sell(
+            prices, cost_price=float(prices.iloc[0]),
+            prev_signal_date="20260101", prev_pnl_pct=-3.0,
+            prev_reasons=["테스트"],
+        )
+        required = {"advice", "advice_detail", "current_pnl_pct", "pnl_change", "rebound_target_date"}
+        assert required.issubset(result.keys())
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_followup_advice_valid(self, prices):
+        """advice는 유효한 값이다."""
+        assume(len(prices) >= 5)
+        result = analyze_followup_sell(
+            prices, cost_price=float(prices.iloc[0]),
+            prev_signal_date="20260101", prev_pnl_pct=-5.0,
+            prev_reasons=["테스트"],
+        )
+        assert result["advice"] in {"즉시 매도", "반등 후 매도"}
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_followup_pnl_finite(self, prices):
+        """current_pnl_pct는 유한하다."""
+        assume(len(prices) >= 5)
+        result = analyze_followup_sell(
+            prices, cost_price=float(prices.iloc[0]),
+            prev_signal_date="20260101", prev_pnl_pct=0.0,
+            prev_reasons=[],
+        )
+        assert np.isfinite(result["current_pnl_pct"])
+
+
+# ── ETF 스코어링 불변식 ─────────────────────────────────────────────
+
+
+class TestEtfScoringInvariants:
+    """ETF 스코어링의 불변식 검증."""
+
+    @given(
+        div_yield=st.floats(min_value=-0.1, max_value=0.3, allow_nan=False),
+        vol=st.floats(min_value=0, max_value=1.0, allow_nan=False),
+        ret_3m=st.floats(min_value=-50, max_value=50, allow_nan=False),
+    )
+    @settings(max_examples=50)
+    def test_etf_score_is_finite(self, div_yield, vol, ret_3m):
+        """ETF 점수는 항상 유한하다."""
+        score = compute_etf_score(div_yield, vol, ret_3m)
+        assert np.isfinite(score)
+
+    @given(
+        div_yield=st.floats(min_value=-0.1, max_value=0.3, allow_nan=False),
+        vol=st.floats(min_value=0, max_value=1.0, allow_nan=False),
+        ret_3m=st.floats(min_value=-50, max_value=50, allow_nan=False),
+        beta=st.one_of(
+            st.floats(min_value=-2, max_value=3, allow_nan=False),
+            st.just(None),
+            st.just(float("nan")),
+        ),
+    )
+    @settings(max_examples=50)
+    def test_etf_score_bounded(self, div_yield, vol, ret_3m, beta):
+        """ETF 점수는 합리적 범위 내이다."""
+        score = compute_etf_score(div_yield, vol, ret_3m, beta)
+        assert -50 <= score <= 100
+
+    @given(
+        etf_score=st.floats(min_value=-50, max_value=100, allow_nan=False),
+        timing=st.integers(min_value=-3, max_value=3),
+    )
+    @settings(max_examples=50)
+    def test_etf_qty_valid(self, etf_score, timing):
+        """ETF 추천 수량은 유효한 값이다."""
+        result = compute_etf_qty(etf_score, timing)
+        assert result in {"5주", "3주", "2주", "1주", "-"}
