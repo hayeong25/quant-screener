@@ -1222,7 +1222,7 @@ if _trade_csv.exists():
     @st.cache_data(ttl=3600)
     def _load_trades() -> pd.DataFrame:
         tdf = pd.read_csv(_trade_csv, encoding="utf-8-sig")
-        tdf["date"] = pd.to_datetime(tdf["date"])
+        tdf["date"] = pd.to_datetime(tdf["date"], errors="coerce")
         return tdf
 
     @st.cache_data(ttl=3600)

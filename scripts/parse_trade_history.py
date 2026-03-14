@@ -138,7 +138,7 @@ def main():
         return
 
     df = pd.DataFrame(all_records)
-    df["date"] = pd.to_datetime(df["date"])
+    df["date"] = pd.to_datetime(df["date"], errors="coerce")
     df = df.sort_values("date").reset_index(drop=True)
 
     # 중복 제거 (동일 날짜+종목+타입+수량+금액)

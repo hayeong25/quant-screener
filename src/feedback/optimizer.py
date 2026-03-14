@@ -123,7 +123,7 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     for h in HORIZON_BLEND:
         h_df = accuracy[accuracy["horizon_days"] == h].copy()
         if not h_df.empty:
-            h_df["rec_date_dt"] = pd.to_datetime(h_df["rec_date"].astype(str), format="mixed")
+            h_df["rec_date_dt"] = pd.to_datetime(h_df["rec_date"].astype(str), format="mixed", errors="coerce")
             horizon_dfs[h] = h_df
 
     if not horizon_dfs:
