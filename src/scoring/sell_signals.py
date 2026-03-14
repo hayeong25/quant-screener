@@ -487,7 +487,7 @@ def compute_sell_signals(
     # 익절 시그널(수익 실현)은 반등 대기로 전환하지 않음 — 수익 확정이 목표
     # 건전성 체크리스트 발동 시에도 반등 대기 전환 금지 — 체크리스트 의도 보존
     _is_profit_sell = pnl_pct >= cfg["partial_profit_pct"]
-    _checklist_active = checklist_data is not None and _cl_hits > 0 if checklist_data is not None else False
+    _checklist_active = (checklist_data is not None) and (_cl_hits > 0)
 
     if urgency >= 5:
         if _rebound_likely and not _is_profit_sell and not _checklist_active and pnl_pct > cfg["stop_loss_pct"]:

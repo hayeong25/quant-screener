@@ -870,9 +870,10 @@ def predict_returns(
             else ("매도" if r["pred_return"] < -0.5 or r.get("prob_up", 0.5) < 0.4 else "중립"),
             axis=1,
         )
+        _prob = result.get("prob_up", 0.5)
         result["pred_confidence"] = (
-            result["pred_return"].abs() * result.get("prob_up", 0.5)
-        ).clip(upper=10)
+            result["pred_return"].abs() * _prob
+        ).clip(upper=10).fillna(0.0)
 
     return result
 
