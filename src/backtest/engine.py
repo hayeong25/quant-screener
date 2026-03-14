@@ -163,7 +163,7 @@ class BacktestEngine:
             # 리밸런싱 ~ 다음 리밸런싱 구간의 일별 수익률
             mask = (daily_returns.index > reb_date) & (daily_returns.index <= next_date)
             period_ret = daily_returns.loc[mask]
-            period_bench = bench_ret.loc[mask]
+            period_bench = bench_ret.reindex(period_ret.index).fillna(0)
 
             if period_ret.empty:
                 prev_holdings = new_holdings
