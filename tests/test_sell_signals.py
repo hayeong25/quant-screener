@@ -1213,3 +1213,152 @@ class TestUrgencyClamp:
         result = compute_sell_signals(ts, cost_price=250.0, hold_days=365)
         # urgency >= 5면 전량 매도 (반등 대기 제외)
         assert result.urgency >= 5 or result.action in ("보유", "주의 관찰", "보유 (반등 대기)")
+
+
+class TestChecklistEdgeCases:
+    """건전성 체크리스트 엣지 케이스."""
+
+    def _stable_ts(self, n=60):
+        return pd.Series(np.linspace(100, 105, n))
+
+    def test_checklist_empty_dict(self):
+        """빈 체크리스트 → 체크 항목 없음, 크래시 없음."""
+        result = compute_sell_signals(self._stable_ts(), cost_price=100.0, checklist_data={})
+        assert result.action in ("보유", "주의 관찰", "일부 매도", "전량 매도", "보유 (반등 대기)")
+
+    def test_checklist_screening_tickers_none(self):
+        """screening_tickers가 None → 체크 ① 스킵."""
+        result = compute_sell_signals(
+            self._stable_ts(), cost_price=100.0,
+            checklist_data={"ticker": "AAPL", "screening_tickers": None},
+        )
+        # screening_tickers=None이면 체크 ① 건너뛰므로 urgency 증가 없음
+        assert "시스템 추천 제외" not in " ".join(result.reasons)
+
+    def test_checklist_screening_tickers_empty_set(self):
+        """빈 screening_tickers → 종목 미포함 = 체크 ① 발동."""
+        result = compute_sell_signals(
+            self._stable_ts(), cost_price=100.0,
+            checklist_data={"ticker": "AAPL", "screening_tickers": set()},
+        )
+        assert any("시스템 추천 제외" in r for r in result.reasons)
+
+    def test_checklist_ticker_empty_string(self):
+        """ticker가 빈 문자열 → 체크 ① 스킵 (ticker falsy)."""
+        result = compute_sell_signals(
+            self._stable_ts(), cost_price=100.0,
+            checklist_data={"ticker": "", "screening_tickers": set()},
+        )
+        # ticker가 빈 문자열이면 `if _cl_ticker:` 조건에서 False
+        assert "시스템 추천 제외" not in " ".join(result.reasons)
+
+    def test_checklist_above_ma200_false(self):
+        """200일선 이탈 → 체크 ② 발동."""
+        result = compute_sell_signals(
+            self._stable_ts(), cost_price=100.0,
+            checklist_data={"ticker": "AAPL", "above_ma200": False},
+        )
+        assert any("200일 이평선 이탈" in r for r in result.reasons)
+
+    def test_checklist_above_ma200_none(self):
+        """above_ma200=None → 체크 ② 스킵."""
+        result = compute_sell_signals(
+            self._stable_ts(), cost_price=100.0,
+            checklist_data={"ticker": "AAPL", "above_ma200": None},
+        )
+        assert "200일 이평선 이탈" not in " ".join(result.reasons)
+
+    def test_checklist_eps_negative(self):
+        """EPS 음수 → 체크 ③ 발동."""
+        result = compute_sell_signals(
+            self._stable_ts(), cost_price=100.0,
+            checklist_data={"ticker": "AAPL", "eps_growth_yoy": -15.0},
+        )
+        assert any("실적 악화" in r for r in result.reasons)
+
+    def test_checklist_eps_nan(self):
+        """EPS=NaN → 체크 ③ 스킵."""
+        result = compute_sell_signals(
+            self._stable_ts(), cost_price=100.0,
+            checklist_data={"ticker": "AAPL", "eps_growth_yoy": float("nan")},
+        )
+        assert "실적 악화" not in " ".join(result.reasons)
+
+    def test_checklist_eps_positive(self):
+        """EPS 양수 → 체크 ③ 미발동."""
+        result = compute_sell_signals(
+            self._stable_ts(), cost_price=100.0,
+            checklist_data={"ticker": "AAPL", "eps_growth_yoy": 10.0},
+        )
+        assert "실적 악화" not in " ".join(result.reasons)
+
+    def test_checklist_two_hits_urgency_boost(self):
+        """2개 이상 항목 해당 → 항목당 +3 urgency."""
+        ts = self._stable_ts()
+        # 체크 ①(스크리닝 미포함) + 체크 ②(MA200 이탈) = 2개
+        result = compute_sell_signals(
+            ts, cost_price=100.0,
+            checklist_data={
+                "ticker": "AAPL",
+                "screening_tickers": {"MSFT", "GOOGL"},  # AAPL 미포함
+                "above_ma200": False,
+            },
+        )
+        assert any("시스템 추천 제외" in r for r in result.reasons)
+        assert any("200일 이평선 이탈" in r for r in result.reasons)
+        # 2개 이상이면 항목당 +3, 총 +6
+        assert result.urgency >= 6
+
+    def test_checklist_single_hit_urgency_plus_one(self):
+        """1개 항목만 해당 → +1 urgency."""
+        ts = self._stable_ts()
+        # 기본 urgency를 알기 위해 체크리스트 없이 먼저 계산
+        base = compute_sell_signals(ts, cost_price=100.0)
+        # 체크 ②만 발동
+        result = compute_sell_signals(
+            ts, cost_price=100.0,
+            checklist_data={"ticker": "AAPL", "above_ma200": False},
+        )
+        assert result.urgency == base.urgency + 1
+
+    def test_checklist_stop_loss_proximity(self):
+        """손절선 근접 (체크 ⑤) — 손익률이 손절 기준의 70% 이상."""
+        # 기본 손절 -6%, 70% = -4.2% → pnl <= -4.2% 필요
+        ts = pd.Series(np.linspace(100, 95, 60))  # ~-5% 손실
+        result = compute_sell_signals(
+            ts, cost_price=100.0,
+            checklist_data={"ticker": "AAPL"},
+        )
+        assert any("손절선 근접" in r for r in result.reasons)
+
+    def test_checklist_none_no_effect(self):
+        """checklist_data=None → 체크리스트 전체 스킵."""
+        result = compute_sell_signals(self._stable_ts(), cost_price=100.0, checklist_data=None)
+        for r in result.reasons:
+            assert "⚠" not in r or "체크" not in r
+
+
+class TestAllIndicatorsNaN:
+    """모든 기술적 지표가 NaN인 극단 케이스."""
+
+    def test_mostly_nan_series(self):
+        """대부분 NaN + 마지막 몇 개 유효 → 크래시 없음."""
+        ts = pd.Series([np.nan] * 55 + [100, 101, 102, 103, 104])
+        result = compute_sell_signals(ts, cost_price=100.0)
+        assert isinstance(result.action, str)
+        assert isinstance(result.urgency, int)
+
+    def test_hold_days_exceeds_ts_length(self):
+        """hold_days가 시계열 길이보다 큰 경우."""
+        ts = pd.Series(np.linspace(100, 110, 30))
+        result = compute_sell_signals(ts, cost_price=100.0, hold_days=365)
+        assert isinstance(result.action, str)
+
+    def test_very_short_ts_with_checklist(self):
+        """짧은 시계열 + 체크리스트 → RSI 체크 스킵, 크래시 없음."""
+        ts = pd.Series([100, 101, 102, 103, 104])
+        result = compute_sell_signals(
+            ts, cost_price=100.0,
+            checklist_data={"ticker": "AAPL", "above_ma200": False},
+        )
+        assert isinstance(result.action, str)  # 크래시 없이 실행
