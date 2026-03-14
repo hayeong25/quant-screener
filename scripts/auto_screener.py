@@ -1067,11 +1067,6 @@ def _validate_and_save_results(
         logger.warning("포트폴리오 결과가 비어있습니다! "
                        "(필터 통과 종목 0개 — 시장 폭락 또는 데이터 부재 확인 필요)")
         logger.warning("기존 결과 보호를 위해 파일 저장을 건너뜁니다.")
-        try:
-            from src.notification.telegram import send_error_alert
-            send_error_alert(market, "스크리닝 결과 0건 — 데이터 수집 실패 또는 필터 조건 과다")
-        except Exception:
-            pass
         return False
 
     # 결과 품질 검증
