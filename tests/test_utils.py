@@ -9,6 +9,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+import numpy as np
+
 from src.utils import atomic_csv_write, atomic_json_write
 
 
@@ -92,6 +94,52 @@ class TestAtomicJsonWrite:
 
         loaded = json.loads(target.read_text(encoding="utf-8"))
         assert loaded == {"original": True}
+
+    def test_numpy_float64(self, tmp_path: Path) -> None:
+        """np.float64 값이 정상 직렬화."""
+        target = tmp_path / "out.json"
+        atomic_json_write(target, {"val": np.float64(3.14)})
+        loaded = json.loads(target.read_text(encoding="utf-8"))
+        assert abs(loaded["val"] - 3.14) < 1e-6
+
+    def test_numpy_int64(self, tmp_path: Path) -> None:
+        """np.int64 값이 정상 직렬화."""
+        target = tmp_path / "out.json"
+        atomic_json_write(target, {"val": np.int64(42)})
+        loaded = json.loads(target.read_text(encoding="utf-8"))
+        assert loaded["val"] == 42
+
+    def test_nan_becomes_null(self, tmp_path: Path) -> None:
+        """NaN → null 직렬화."""
+        target = tmp_path / "out.json"
+        atomic_json_write(target, {"val": float("nan"), "np_nan": np.nan})
+        loaded = json.loads(target.read_text(encoding="utf-8"))
+        assert loaded["val"] is None
+        assert loaded["np_nan"] is None
+
+    def test_inf_becomes_null(self, tmp_path: Path) -> None:
+        """inf → null 직렬화."""
+        target = tmp_path / "out.json"
+        atomic_json_write(target, {"val": float("inf"), "neg": float("-inf")})
+        loaded = json.loads(target.read_text(encoding="utf-8"))
+        assert loaded["val"] is None
+        assert loaded["neg"] is None
+
+    def test_numpy_bool(self, tmp_path: Path) -> None:
+        """np.bool_ 값이 정상 직렬화."""
+        target = tmp_path / "out.json"
+        atomic_json_write(target, {"val": np.bool_(True)})
+        loaded = json.loads(target.read_text(encoding="utf-8"))
+        assert loaded["val"] is True
+
+    def test_nested_nan_sanitized(self, tmp_path: Path) -> None:
+        """중첩 dict/list 내부 NaN도 null로 변환."""
+        target = tmp_path / "out.json"
+        data = {"a": [1, float("nan"), 3], "b": {"c": np.float64("inf")}}
+        atomic_json_write(target, data)
+        loaded = json.loads(target.read_text(encoding="utf-8"))
+        assert loaded["a"] == [1, None, 3]
+        assert loaded["b"]["c"] is None
 
 
 # ── atomic_csv_write ────────────────────────────────────────────────
