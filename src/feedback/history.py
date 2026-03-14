@@ -262,9 +262,9 @@ def save_recommendations(
                 atomic_csv_write(history_path, existing)
             if not existing.empty and all(c in existing.columns for c in ("date", "ticker", "source")):
                 existing_keys = set(
-                    existing[["date", "ticker", "source"]].astype(str).agg("|".join, axis=1)
+                    existing[["date", "ticker", "source"]].fillna("").astype(str).agg("|".join, axis=1)
                 )
-                new_keys = new_df[["date", "ticker", "source"]].astype(str).agg("|".join, axis=1)
+                new_keys = new_df[["date", "ticker", "source"]].fillna("").astype(str).agg("|".join, axis=1)
                 new_df = new_df[~new_keys.isin(existing_keys)]
             if new_df.empty:
                 logger.info("추천 이력: 중복 — 새 기록 없음 (%s)", date)
@@ -295,8 +295,9 @@ def _trim_old_history(history_path: Path, keep_days: int = 180) -> None:
             return
         cutoff = (pd.Timestamp.now() - pd.Timedelta(days=keep_days)).strftime("%Y%m%d")
         before = len(df)
-        _date_str = df["date"].astype(str)
-        df = df[(_date_str != "nan") & (_date_str != "NaN") & (_date_str >= cutoff)]
+        _date_str = df["date"].fillna("").astype(str)
+        _valid_date = _date_str.str.match(r"^\d{8}$")
+        df = df[_valid_date & (_date_str >= cutoff)]
         if len(df) < before:
             atomic_csv_write(history_path, df)
             logger.info("추천 이력 정리: %d → %d건 (%d일 이전 삭제)", before, len(df), keep_days)
