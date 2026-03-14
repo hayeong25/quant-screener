@@ -11,7 +11,7 @@ import yaml
 
 from src.scoring.timing import compute_timing_score, classify_buy_style, compute_adx
 from src.scoring.holdings import recommend_qty
-from src.utils import atomic_csv_write
+from src.utils import atomic_csv_write, safe_float
 
 logger = logging.getLogger(__name__)
 
@@ -48,13 +48,7 @@ def save_recommendations(
     rows: list[dict] = []
 
     # --- TOP 30 ---
-    def _safe_float(val, default=0.0):
-        """NaN/NAType 안전 변환."""
-        try:
-            v = float(val)
-            return v if pd.notna(v) else default
-        except (TypeError, ValueError):
-            return default
+    _safe_float = safe_float  # utils.safe_float 사용 (DRY)
 
     for ticker in screening.index:
         row = screening.loc[ticker]
