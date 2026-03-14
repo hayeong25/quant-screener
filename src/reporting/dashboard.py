@@ -179,14 +179,6 @@ def _fetch_naver_fx() -> float | None:
     return None
 
 
-def _naver_reuters_code(ticker: str) -> str:
-    """yfinance 티커를 네이버 증권 reutersCode로 변환한다.
-
-    NASDAQ 종목은 .O, NYSE는 접미사 없음, AMEX는 .A.
-    자동 탐색: 접미사 없이 먼저 시도, 실패 시 .O → .A 순서.
-    """
-    return ticker  # 기본값; _fetch_naver_stock_prices에서 자동 탐색
-
 
 @st.cache_data(ttl=60)
 def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
