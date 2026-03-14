@@ -12,7 +12,7 @@ from src.scoring.normalizer import Normalizer
 from src.scoring.timing import compute_rsi, compute_bollinger, compute_timing_score, compute_adx
 from src.scoring.sell_signals import compute_sell_signals, SellSignal, sell_urgency_label
 from src.scoring.holdings import compute_holding_score, upside_label
-from src.scoring.sell_signals import analyze_followup_sell
+from src.scoring.sell_signals import analyze_followup_sell, _count_consecutive_down
 from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty
 from src.scoring.moving_averages import safe_ma_value, compute_ma_percentage, detect_ma_crossover
 
@@ -486,3 +486,39 @@ class TestMovingAverageInvariants:
         """골든크로스와 데드크로스는 동시에 True일 수 없다."""
         golden, dead = detect_ma_crossover(prices, fast_window=5, slow_window=20)
         assert not (golden and dead)
+
+
+# ── _count_consecutive_down 속성 ───────────────────────────────────
+
+
+class TestConsecutiveDownProperties:
+    """_count_consecutive_down의 속성 기반 불변식."""
+
+    @given(prices=price_series)
+    @settings(max_examples=50)
+    def test_result_is_non_negative(self, prices):
+        """결과는 항상 0 이상이다."""
+        count = _count_consecutive_down(prices)
+        assert count >= 0
+
+    @given(prices=price_series)
+    @settings(max_examples=50)
+    def test_result_bounded_by_series_length(self, prices):
+        """결과는 시계열 길이 - 1을 초과할 수 없다."""
+        count = _count_consecutive_down(prices)
+        assert count <= max(0, len(prices) - 1)
+
+    @given(prices=price_series)
+    @settings(max_examples=50)
+    def test_max_lookback_limits_result(self, prices):
+        """max_lookback으로 결과 상한이 제한된다."""
+        count = _count_consecutive_down(prices, max_lookback=3)
+        assert count <= 2  # max_lookback=3 → range(1, 3) → 최대 2
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_monotonic_up_gives_zero(self, prices):
+        """단조 증가 시계열은 연속 하락일 0이다."""
+        mono_up = pd.Series(sorted(prices.values))
+        count = _count_consecutive_down(mono_up)
+        assert count == 0
