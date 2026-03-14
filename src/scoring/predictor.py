@@ -512,7 +512,8 @@ def train_predictor(
             if reg_preds:
                 reg_names = [n for n, _, t in models_list if t == "regression"]
                 reg_w = np.array([model_weights[n] for n in reg_names])
-                reg_w = reg_w / reg_w.sum()
+                _rw_sum = reg_w.sum()
+                reg_w = reg_w / _rw_sum if _rw_sum > 0 else np.ones(len(reg_w)) / len(reg_w)
                 ensemble_reg = sum(p * w for p, w in zip(reg_preds, reg_w))
             else:
                 ensemble_reg = np.zeros(len(X_val))
@@ -520,7 +521,8 @@ def train_predictor(
             if cls_probs:
                 cls_names = [n for n, _, t in models_list if t == "classification"]
                 cls_w = np.array([model_weights[n] for n in cls_names])
-                cls_w = cls_w / cls_w.sum()
+                _cw_sum = cls_w.sum()
+                cls_w = cls_w / _cw_sum if _cw_sum > 0 else np.ones(len(cls_w)) / len(cls_w)
                 ensemble_prob = sum(p * w for p, w in zip(cls_probs, cls_w))
             else:
                 ensemble_prob = np.full(len(X_val), 0.5)
@@ -637,7 +639,8 @@ def train_predictor(
         if final_reg_preds:
             reg_names = [n for n, _, t in final_models if t == "regression"]
             rw = np.array([final_weights[n] for n in reg_names])
-            rw = rw / rw.sum()
+            _rw_sum = rw.sum()
+            rw = rw / _rw_sum if _rw_sum > 0 else np.ones(len(rw)) / len(rw)
             ens_reg = sum(p * w for p, w in zip(final_reg_preds, rw))
         else:
             ens_reg = np.zeros(len(X_val_final))
@@ -645,7 +648,8 @@ def train_predictor(
         if final_cls_probs:
             cls_names = [n for n, _, t in final_models if t == "classification"]
             cw = np.array([final_weights[n] for n in cls_names])
-            cw = cw / cw.sum()
+            _cw_sum = cw.sum()
+            cw = cw / _cw_sum if _cw_sum > 0 else np.ones(len(cw)) / len(cw)
             ens_prob = sum(p * w for p, w in zip(final_cls_probs, cw))
         else:
             ens_prob = np.full(len(X_val_final), 0.5)
@@ -804,7 +808,8 @@ def predict_returns(
         # 가중 평균 (가중치가 있으면 사용, 없으면 균등)
         if weights and reg_names:
             rw = np.array([weights.get(n, 1.0) for n in reg_names])
-            rw = rw / rw.sum()
+            _rw_sum = rw.sum()
+            rw = rw / _rw_sum if _rw_sum > 0 else np.ones(len(rw)) / len(rw)
             ensemble_reg = sum(p * w for p, w in zip(reg_preds, rw))
         else:
             ensemble_reg = np.mean(reg_preds, axis=0)
@@ -812,7 +817,8 @@ def predict_returns(
         if cls_probs:
             if weights and cls_names:
                 cw = np.array([weights.get(n, 1.0) for n in cls_names])
-                cw = cw / cw.sum()
+                _cw_sum = cw.sum()
+                cw = cw / _cw_sum if _cw_sum > 0 else np.ones(len(cw)) / len(cw)
                 ensemble_prob = sum(p * w for p, w in zip(cls_probs, cw))
             else:
                 ensemble_prob = np.mean(cls_probs, axis=0)

@@ -57,7 +57,7 @@ def fetch_korean_universe(
     try:
         krx_desc_df = _fetch_listing_with_retry(fdr, "KRX-DESC")
         if "Code" in krx_desc_df.columns and "Sector" in krx_desc_df.columns:
-            _valid = krx_desc_df[krx_desc_df["Code"].astype(bool) & krx_desc_df["Sector"].astype(bool)]
+            _valid = krx_desc_df[krx_desc_df["Code"].notna() & (krx_desc_df["Code"] != "") & krx_desc_df["Sector"].notna() & (krx_desc_df["Sector"] != "")]
             krx_sector = dict(zip(_valid["Code"].astype(str), _valid["Sector"].astype(str)))
         logger.info("  KRX 섹터 매핑: %d종목", len(krx_sector))
     except Exception as e:

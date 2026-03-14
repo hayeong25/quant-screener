@@ -1281,7 +1281,7 @@ if _trade_csv.exists():
         sells["avg_buy_price"] = sells["code"].map(avg_cost).fillna(0)
         sells["pnl_pct"] = sells.apply(
             lambda r: ((r["price_krw"] - r["avg_buy_price"]) / r["avg_buy_price"] * 100)
-            if r["avg_buy_price"] > 0 else 0.0, axis=1
+            if r["avg_buy_price"] > 0 and pd.notna(r["price_krw"]) else 0.0, axis=1
         )
         sells["pnl_type"] = sells["pnl_pct"].apply(
             lambda x: "익절" if x >= 0 else "손절"
