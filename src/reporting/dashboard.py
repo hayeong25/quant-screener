@@ -180,6 +180,41 @@ def _fetch_naver_fx() -> float | None:
 
 
 
+def _fetch_simple_fx_rate() -> float:
+    """yfinance에서 USD/KRW 환율을 조회한다 (ETF 전용 간이 버전)."""
+    import yfinance as yf
+    try:
+        fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
+        if len(fx_data) > 0:
+            return float(fx_data.values.flat[-1])
+    except Exception as e:
+        logger.debug("환율 조회 실패, 기본값 %s 사용: %s", DEFAULT_FX_RATE_KRW, e)
+    return DEFAULT_FX_RATE_KRW
+
+
+def _compute_etf_stats(ts: "pd.Series") -> tuple[float, float]:
+    """ETF 시계열에서 연율화 변동성과 3개월 수익률을 계산한다.
+
+    Returns:
+        (vol, ret_3m)
+    """
+    daily_ret = ts.pct_change(fill_method=None).dropna()
+    vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
+    base_price = float(ts.iloc[0])
+    current = float(ts.iloc[-1])
+    ret_3m = (current / base_price - 1) * 100 if abs(base_price) > 1e-10 else 0.0
+    return vol, ret_3m
+
+
+def _extract_div_yield(info: dict) -> float:
+    """yfinance info dict에서 배당수익률을 추출한다."""
+    _dy = info.get("yield")
+    div_yield = _dy if (_dy is not None and pd.notna(_dy)) else (info.get("dividendYield") or 0)
+    if not pd.notna(div_yield):
+        div_yield = 0.0
+    return div_yield
+
+
 @st.cache_data(ttl=60)
 def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
     """네이버 증권 해외주식 API에서 최신 시세를 조회한다.
@@ -413,14 +448,7 @@ def load_dividend_etfs() -> pd.DataFrame:
     except Exception as e:
         logger.debug("US ETF 장중 가격 조회 실패: %s", e)
 
-    # 환율
-    fx_rate = DEFAULT_FX_RATE_KRW
-    try:
-        fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
-        if len(fx_data) > 0:
-            fx_rate = float(fx_data.values.flat[-1])
-    except Exception as e:
-        logger.debug("환율 조회 실패, 기본값 %s 사용: %s", DEFAULT_FX_RATE_KRW, e)
+    fx_rate = _fetch_simple_fx_rate()
 
     rows = []
     for tk in tickers:
@@ -436,10 +464,7 @@ def load_dividend_etfs() -> pd.DataFrame:
             logger.debug("US ETF %s info 조회 실패: %s", tk, e)
             continue
 
-        _dy = info.get("yield")
-        div_yield = _dy if (_dy is not None and pd.notna(_dy)) else (info.get("dividendYield") or 0)
-        if not pd.notna(div_yield):
-            div_yield = 0.0
+        div_yield = _extract_div_yield(info)
         _b3 = info.get("beta3Year")
         _b1 = info.get("beta")
         beta = _b3 if _b3 is not None else (_b1 if _b1 is not None else None)
@@ -447,13 +472,7 @@ def load_dividend_etfs() -> pd.DataFrame:
         current = _etf_latest.get(tk, float(ts.iloc[-1]))
         current_krw = int(round(current * fx_rate))
 
-        # 변동성 (3개월 일간 수익률 기준 연율화)
-        daily_ret = ts.pct_change(fill_method=None).dropna()
-        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-
-        # 3개월 수익률
-        _base_price = float(ts.iloc[0])
-        ret_3m = (current / _base_price - 1) * 100 if abs(_base_price) > 1e-10 else 0.0
+        vol, ret_3m = _compute_etf_stats(ts)
 
         # 매수 타이밍 (공유 모듈)
         timing, timing_score, _rsi, _ma20_dist = compute_timing_score(ts)
@@ -528,14 +547,7 @@ def load_accumulation_etfs() -> pd.DataFrame:
         logger.debug("적립 ETF 가격 다운로드 실패: %s", e)
         return pd.DataFrame()
 
-    # 환율
-    fx_rate = DEFAULT_FX_RATE_KRW
-    try:
-        fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
-        if len(fx_data) > 0:
-            fx_rate = float(fx_data.values.flat[-1])
-    except Exception as e:
-        logger.debug("환율 조회 실패, 기본값 %s 사용: %s", DEFAULT_FX_RATE_KRW, e)
+    fx_rate = _fetch_simple_fx_rate()
 
     rows = []
     for tk in tickers:
@@ -551,21 +563,12 @@ def load_accumulation_etfs() -> pd.DataFrame:
             logger.debug("yfinance info %s 실패: %s", tk, e_info)
             info = {}
 
-        _dy = info.get("yield")
-        div_yield = _dy if (_dy is not None and pd.notna(_dy)) else (info.get("dividendYield") or 0)
-        if not pd.notna(div_yield):
-            div_yield = 0.0
+        div_yield = _extract_div_yield(info)
 
         current = float(ts.iloc[-1])
         current_krw = int(round(current * fx_rate))
 
-        # 변동성
-        daily_ret = ts.pct_change(fill_method=None).dropna()
-        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-
-        # 3개월 수익률
-        _base = float(ts.iloc[0])
-        ret_3m = (current / _base - 1) * 100 if abs(_base) > 1e-10 else 0.0
+        vol, ret_3m = _compute_etf_stats(ts)
 
         # 매수 타이밍
         timing, timing_score, _, _ = compute_timing_score(ts)
@@ -666,10 +669,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         current = _kr_etf_latest.get(tk, float(ts.iloc[-1]))
         current_krw = int(round(current))  # 원화 직접
 
-        daily_ret = ts.pct_change(fill_method=None).dropna()
-        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-        _base_price_kr = float(ts.iloc[0])
-        ret_3m = (current / _base_price_kr - 1) * 100 if abs(_base_price_kr) > 1e-10 else 0.0
+        vol, ret_3m = _compute_etf_stats(ts)
 
         # 매수 타이밍 (공유 모듈)
         timing, timing_score, _rsi, _ma20_dist = compute_timing_score(ts)

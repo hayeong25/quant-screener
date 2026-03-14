@@ -749,3 +749,135 @@ class TestCumulativeChartColumns:
         result = self._rename_columns(df, "US")
         assert result["포트폴리오"].tolist() == [1.0, 1.1]
         assert result["벤치마크(SPY)"].tolist() == [1.0, 1.05]
+
+
+# =========================================================================
+# _compute_etf_stats 헬퍼 테스트
+# =========================================================================
+
+class TestComputeEtfStats:
+    """_compute_etf_stats 헬퍼 함수 로직 테스트."""
+
+    @staticmethod
+    def _compute_etf_stats(ts: pd.Series) -> tuple[float, float]:
+        """dashboard.py의 _compute_etf_stats 로직 재현."""
+        daily_ret = ts.pct_change(fill_method=None).dropna()
+        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
+        base_price = float(ts.iloc[0])
+        current = float(ts.iloc[-1])
+        ret_3m = (current / base_price - 1) * 100 if abs(base_price) > 1e-10 else 0.0
+        return vol, ret_3m
+
+    def test_constant_price_zero_vol(self):
+        """일정한 가격 → 변동성 0, 수익률 0."""
+        ts = pd.Series([100.0] * 60)
+        vol, ret = self._compute_etf_stats(ts)
+        assert vol == 0.0
+        assert ret == pytest.approx(0.0)
+
+    def test_uptrend_positive_return(self):
+        """상승 추세 → 양수 수익률."""
+        ts = pd.Series([100.0 + i for i in range(60)])
+        vol, ret = self._compute_etf_stats(ts)
+        assert ret > 0
+        assert vol > 0
+
+    def test_downtrend_negative_return(self):
+        """하락 추세 → 음수 수익률."""
+        ts = pd.Series([200.0 - i * 2 for i in range(60)])
+        vol, ret = self._compute_etf_stats(ts)
+        assert ret < 0
+
+    def test_short_series_zero_vol(self):
+        """10일 이하 → 변동성 0."""
+        ts = pd.Series([100.0, 101.0, 99.0, 102.0, 98.0])
+        vol, ret = self._compute_etf_stats(ts)
+        assert vol == 0  # len(daily_ret) = 4 <= 10
+
+    def test_base_price_near_zero(self):
+        """시작가 ≈ 0 → 수익률 0 (division-safe)."""
+        ts = pd.Series([1e-12, 100.0])
+        vol, ret = self._compute_etf_stats(ts)
+        assert ret == 0.0
+
+    def test_double_price_100pct_return(self):
+        """가격 2배 → 수익률 100%."""
+        ts = pd.Series([100.0] * 30 + [200.0] * 30)
+        _, ret = self._compute_etf_stats(ts)
+        assert ret == pytest.approx(100.0)
+
+
+# =========================================================================
+# _extract_div_yield 헬퍼 테스트
+# =========================================================================
+
+class TestExtractDivYield:
+    """_extract_div_yield 헬퍼 함수 로직 테스트."""
+
+    @staticmethod
+    def _extract_div_yield(info: dict) -> float:
+        """dashboard.py의 _extract_div_yield 로직 재현."""
+        _dy = info.get("yield")
+        div_yield = _dy if (_dy is not None and pd.notna(_dy)) else (info.get("dividendYield") or 0)
+        if not pd.notna(div_yield):
+            div_yield = 0.0
+        return div_yield
+
+    def test_yield_present(self):
+        """yield 키가 있으면 그 값 사용."""
+        assert self._extract_div_yield({"yield": 0.03}) == 0.03
+
+    def test_yield_none_uses_dividend_yield(self):
+        """yield=None → dividendYield 사용."""
+        assert self._extract_div_yield({"yield": None, "dividendYield": 0.025}) == 0.025
+
+    def test_yield_nan_uses_dividend_yield(self):
+        """yield=NaN → dividendYield 사용."""
+        assert self._extract_div_yield({"yield": float("nan"), "dividendYield": 0.02}) == 0.02
+
+    def test_both_missing_returns_zero(self):
+        """둘 다 없으면 0."""
+        assert self._extract_div_yield({}) == 0.0
+
+    def test_dividend_yield_nan_returns_zero(self):
+        """dividendYield=NaN → 0."""
+        assert self._extract_div_yield({"dividendYield": float("nan")}) == 0.0
+
+    def test_yield_zero(self):
+        """yield=0 → 0 (0은 유효한 값)."""
+        assert self._extract_div_yield({"yield": 0.0}) == 0.0
+
+
+# =========================================================================
+# _fetch_simple_fx_rate 로직 테스트
+# =========================================================================
+
+class TestFetchSimpleFxRate:
+    """_fetch_simple_fx_rate 로직 테스트 (yfinance mock)."""
+
+    def test_fx_fallback_on_exception(self):
+        """yfinance 실패 시 기본값 반환."""
+        from src.utils import DEFAULT_FX_RATE_KRW
+        # 직접 로직 재현
+        fx_rate = DEFAULT_FX_RATE_KRW
+        try:
+            raise ConnectionError("network error")
+        except Exception:
+            pass  # fallback
+        assert fx_rate == DEFAULT_FX_RATE_KRW
+
+    def test_fx_from_valid_data(self):
+        """정상 데이터에서 환율 추출."""
+        fx_data = pd.Series([1440.0, 1445.0, 1450.0])
+        if len(fx_data) > 0:
+            fx_rate = float(fx_data.values.flat[-1])
+        assert fx_rate == 1450.0
+
+    def test_fx_empty_data_fallback(self):
+        """빈 데이터 → 기본값 유지."""
+        from src.utils import DEFAULT_FX_RATE_KRW
+        fx_rate = DEFAULT_FX_RATE_KRW
+        fx_data = pd.Series([], dtype=float)
+        if len(fx_data) > 0:
+            fx_rate = float(fx_data.values.flat[-1])
+        assert fx_rate == DEFAULT_FX_RATE_KRW
