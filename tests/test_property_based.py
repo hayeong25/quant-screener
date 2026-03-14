@@ -262,6 +262,32 @@ class TestSellSignalInvariants:
             assert result.urgency == 0
             assert result.sell_pct == 0
 
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_sell_signal_summary_is_string(self, prices):
+        """summary 프로퍼티는 항상 비어있지 않은 문자열이다."""
+        assume(len(prices) >= 5)
+        result = compute_sell_signals(prices, cost_price=float(prices.iloc[0]))
+        assert isinstance(result.summary, str)
+        assert len(result.summary) > 0
+
+    @given(urgency=st.integers(min_value=-5, max_value=25))
+    def test_sell_urgency_label_always_valid(self, urgency):
+        """sell_urgency_label은 모든 정수 입력에 유효한 라벨을 반환한다."""
+        label = sell_urgency_label(urgency)
+        assert label in {"즉시 매도", "매도 권장", "주의 관찰", "안전"}
+
+    @given(prices=st.lists(
+        st.floats(min_value=1.0, max_value=10000.0, allow_nan=False, allow_infinity=False),
+        min_size=200, max_size=400,
+    ).map(pd.Series))
+    @settings(max_examples=30)
+    def test_rebound_date_consistency(self, prices):
+        """반등대기 action이면 sell_pct가 0이어야 한다."""
+        result = compute_sell_signals(prices, cost_price=float(prices.iloc[0]))
+        if result.action == "보유 (반등 대기)":
+            assert result.sell_pct == 0
+
 
 # ── timing_score 불변식 ──────────────────────────────────────────────
 
