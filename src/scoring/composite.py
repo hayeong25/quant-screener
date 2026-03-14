@@ -28,6 +28,7 @@ class CompositeScorer:
         upper: float,
         sector_neutral: bool,
         sectors: pd.Series | None,
+        sector_groups: dict | None = None,
     ) -> pd.Series:
         """팩터를 정규화한다. sector_neutral이면 섹터별로 정규화."""
         if not sector_neutral or sectors is None:
@@ -38,7 +39,8 @@ class CompositeScorer:
         # 섹터별 정규화 후 합치기 — 전체 정규화를 사전 계산하여 소규모 섹터 재사용
         result = pd.Series(index=series.index, dtype=float)
         global_normed = None  # 소규모 섹터 fallback용 (lazy 계산)
-        for sector, group_idx in sectors.groupby(sectors).groups.items():
+        _groups = sector_groups if sector_groups is not None else sectors.groupby(sectors).groups
+        for sector, group_idx in _groups.items():
             group_vals = series.loc[group_idx].dropna()
             if len(group_vals) < 5:
                 # 섹터 종목 수가 너무 적으면 전체 기준 정규화 (1회만 계산)
@@ -82,6 +84,9 @@ class CompositeScorer:
         if sectors is not None:
             sectors = sectors.fillna("Unknown")
 
+        # 섹터 그룹 사전 계산 (모든 팩터에서 재사용 — groupby 1회만)
+        _sector_groups = sectors.groupby(sectors).groups if sectors is not None else None
+
         result = pd.DataFrame(index=factor_df.index)
 
         composite = pd.Series(0.0, index=factor_df.index)
@@ -123,6 +128,7 @@ class CompositeScorer:
                     upper=upper,
                     sector_neutral=sector_neutral,
                     sectors=sectors,
+                    sector_groups=_sector_groups,
                 )
 
                 # direction 처리: asc(낮을수록 좋음)이면 점수를 반전

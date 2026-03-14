@@ -12,6 +12,7 @@ from src.notification.telegram import (
     _split_and_send,
     _fetch_holdings_combined,
     _fetch_etf_timings,
+    _fetch_kr_etf_timings,
     send_screening_alert,
     MAX_MSG_LEN,
 )
@@ -846,6 +847,142 @@ class TestEtfRateLimiting:
         with patch("yfinance.download", side_effect=Exception("network error")):
             results = _fetch_etf_timings()
         assert results == []
+
+
+# ── _fetch_kr_etf_timings 테스트 ─────────────────────────────────────
+
+
+class TestFetchKrEtfTimings:
+    """_fetch_kr_etf_timings 한국 배당 ETF 타이밍 테스트."""
+
+    def test_no_config_file_returns_empty(self, tmp_path):
+        """korean_etfs.yaml 없으면 빈 리스트."""
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            assert _fetch_kr_etf_timings() == []
+
+    def test_empty_etf_list_returns_empty(self, tmp_path):
+        """ETF 목록이 비어있으면 빈 리스트."""
+        cfg_dir = tmp_path / "config"
+        cfg_dir.mkdir()
+        (cfg_dir / "korean_etfs.yaml").write_text("etfs: []\n", encoding="utf-8")
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            assert _fetch_kr_etf_timings() == []
+
+    def test_download_failure_returns_empty(self, tmp_path):
+        """yfinance 다운로드 실패 시 빈 리스트."""
+        cfg_dir = tmp_path / "config"
+        cfg_dir.mkdir()
+        (cfg_dir / "korean_etfs.yaml").write_text(
+            'etfs:\n  - ticker: "402970.KS"\n    name: "ACE 미국배당다우존스"\n',
+            encoding="utf-8",
+        )
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", side_effect=Exception("network")):
+            assert _fetch_kr_etf_timings() == []
+
+    @patch("src.notification.telegram.compute_kr_etf_div_beta")
+    @patch("src.notification.telegram.compute_etf_score", return_value=50.0)
+    @patch("src.notification.telegram.compute_timing_score", return_value=("매수 괜찮음", 1, 0.5, 0.5))
+    def test_valid_kr_etf_returns_results(self, mock_timing, mock_etf_score, mock_kr_div, tmp_path):
+        """정상 KR ETF 데이터로 타이밍 결과 반환."""
+        cfg_dir = tmp_path / "config"
+        cfg_dir.mkdir()
+        (cfg_dir / "korean_etfs.yaml").write_text(
+            'etfs:\n  - ticker: "402970.KS"\n    name: "ACE 미국배당다우존스"\n',
+            encoding="utf-8",
+        )
+        dates = pd.bdate_range("2025-09-01", periods=60)
+        prices_df = pd.DataFrame({"402970.KS": [10000 + i * 10 for i in range(60)]}, index=dates)
+
+        mock_kr_div.return_value = ({"402970.KS": 0.04}, {"402970.KS": 0.9})
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=_mock_yf_download(prices_df)):
+            results = _fetch_kr_etf_timings()
+
+        assert len(results) == 1
+        assert results[0][0] == "ACE 미국배당다우존스"
+        assert results[0][1] == "402970.KS"
+        assert isinstance(results[0][2], str)
+
+    @patch("src.notification.telegram.compute_kr_etf_div_beta")
+    @patch("src.notification.telegram.compute_etf_score", return_value=50.0)
+    @patch("src.notification.telegram.compute_timing_score", return_value=("관망", 0, 0.5, 0.5))
+    def test_multiple_kr_etfs(self, mock_timing, mock_etf_score, mock_kr_div, tmp_path):
+        """복수 KR ETF 처리."""
+        cfg_dir = tmp_path / "config"
+        cfg_dir.mkdir()
+        yaml_content = (
+            "etfs:\n"
+            '  - ticker: "402970.KS"\n    name: "ACE"\n'
+            '  - ticker: "458730.KS"\n    name: "TIGER"\n'
+        )
+        (cfg_dir / "korean_etfs.yaml").write_text(yaml_content, encoding="utf-8")
+
+        dates = pd.bdate_range("2025-09-01", periods=60)
+        prices_df = pd.DataFrame({
+            "402970.KS": [10000 + i * 10 for i in range(60)],
+            "458730.KS": [12000 + i * 15 for i in range(60)],
+        }, index=dates)
+
+        mock_kr_div.return_value = (
+            {"402970.KS": 0.04, "458730.KS": 0.035},
+            {"402970.KS": 0.9, "458730.KS": 0.85},
+        )
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=_mock_yf_download(prices_df)):
+            results = _fetch_kr_etf_timings()
+
+        assert len(results) == 2
+        tickers = {r[1] for r in results}
+        assert "402970.KS" in tickers
+        assert "458730.KS" in tickers
+
+    def test_single_ticker_series_handling(self, tmp_path):
+        """단일 티커 → yfinance가 Series로 반환할 때 DataFrame으로 변환."""
+        cfg_dir = tmp_path / "config"
+        cfg_dir.mkdir()
+        (cfg_dir / "korean_etfs.yaml").write_text(
+            'etfs:\n  - ticker: "402970.KS"\n    name: "ACE"\n',
+            encoding="utf-8",
+        )
+        dates = pd.bdate_range("2025-09-01", periods=60)
+        # yfinance가 단일 티커 시 Series 반환하는 케이스 시뮬레이션
+        series_data = pd.Series([10000 + i * 10 for i in range(60)], index=dates, name="Close")
+
+        mock_result = MagicMock()
+        mock_result.__getitem__ = MagicMock(return_value=series_data)
+
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
+             patch("yfinance.download", return_value=mock_result), \
+             patch("src.notification.telegram.compute_kr_etf_div_beta",
+                   return_value=({"402970.KS": 0.04}, {"402970.KS": 0.9})), \
+             patch("src.notification.telegram.compute_etf_score", return_value=50.0), \
+             patch("src.notification.telegram.compute_timing_score",
+                   return_value=("매수 적극", 2, 0.3, 0.2)):
+            results = _fetch_kr_etf_timings()
+
+        assert len(results) == 1
+
+    def test_yaml_none_content(self, tmp_path):
+        """YAML 파일이 비어있어 None 반환 시 빈 리스트."""
+        cfg_dir = tmp_path / "config"
+        cfg_dir.mkdir()
+        (cfg_dir / "korean_etfs.yaml").write_text("", encoding="utf-8")
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            assert _fetch_kr_etf_timings() == []
+
+    def test_yaml_missing_ticker_key(self, tmp_path):
+        """ETF 항목에 ticker 키 없으면 무시."""
+        cfg_dir = tmp_path / "config"
+        cfg_dir.mkdir()
+        (cfg_dir / "korean_etfs.yaml").write_text(
+            'etfs:\n  - name: "No Ticker ETF"\n',
+            encoding="utf-8",
+        )
+        with patch("src.notification.telegram.PROJECT_ROOT", tmp_path):
+            assert _fetch_kr_etf_timings() == []
 
 
 # ── _score_etf_timings 헬퍼 테스트 ────────────────────────────────────
