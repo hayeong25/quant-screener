@@ -205,6 +205,7 @@ def fetch_kr_investor_flow(tickers: list[str], days: int = 20) -> pd.DataFrame:
         records = _try_naver_flow(tickers, days)
 
     if not records:
+        logger.warning("KR 수급 데이터 수집 실패: pykrx + 네이버 모두 0건 (%d종목)", len(tickers))
         return pd.DataFrame()
 
     result = pd.DataFrame(records).set_index("ticker")

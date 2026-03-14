@@ -176,6 +176,7 @@ class DartFetcher:
 
         mapping = self._load_corp_codes()
         if not mapping:
+            logger.warning("DART 종목코드 매핑 실패 — KR 재무데이터 수집 불가")
             return pd.DataFrame()
 
         now = pd.Timestamp.now()
@@ -234,6 +235,7 @@ class DartFetcher:
                 time.sleep(3.0)
 
         if not records:
+            logger.warning("DART 재무데이터 수집 0건 — %d종목 모두 실패", len(tickers))
             return pd.DataFrame()
 
         df = pd.DataFrame(records).set_index("ticker")
