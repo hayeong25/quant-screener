@@ -348,7 +348,7 @@ def main():
         })
 
     print(f"\n  KR 총 투자금: {total_kr_cost:,}원")
-    print(f"  KR 총 실현 손익: {total_kr_realized:+,}원 ({total_kr_realized/total_kr_cost*100 if total_kr_cost else 0:+.1f}%)")
+    print(f"  KR 총 실현 손익: {total_kr_realized:+,}원 ({total_kr_realized/total_kr_cost*100 if total_kr_cost else 0.0:+.1f}%)")
 
     # ── US 결과 출력 ──
     print("\n" + "=" * 80)
