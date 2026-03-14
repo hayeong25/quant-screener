@@ -83,9 +83,9 @@ def load_data(market: str = "US") -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFr
         tag = latest
 
     try:
-        screening = pd.read_csv(output / f"screening_{tag}.csv", index_col=0, encoding="utf-8-sig")
-        factors = pd.read_csv(output / f"factors_{tag}.csv", index_col=0, encoding="utf-8-sig")
-        portfolio = pd.read_csv(output / f"portfolio_{tag}.csv", index_col=0, encoding="utf-8-sig")
+        screening = pd.read_csv(output / f"screening_{tag}.csv", index_col=0, encoding="utf-8-sig", on_bad_lines="skip")
+        factors = pd.read_csv(output / f"factors_{tag}.csv", index_col=0, encoding="utf-8-sig", on_bad_lines="skip")
+        portfolio = pd.read_csv(output / f"portfolio_{tag}.csv", index_col=0, encoding="utf-8-sig", on_bad_lines="skip")
     except (FileNotFoundError, pd.errors.ParserError, pd.errors.EmptyDataError) as e:
         st.error(f"스크리닝 결과 로드 실패: {e}. 파이프라인을 다시 실행하세요.")
         st.stop()
@@ -1222,7 +1222,7 @@ if _trade_csv.exists():
 
     @st.cache_data(ttl=3600)
     def _load_trades() -> pd.DataFrame:
-        tdf = pd.read_csv(_trade_csv, encoding="utf-8-sig")
+        tdf = pd.read_csv(_trade_csv, encoding="utf-8-sig", on_bad_lines="skip")
         tdf["date"] = pd.to_datetime(tdf["date"], errors="coerce")
         return tdf
 
@@ -1570,7 +1570,7 @@ if _bt_files:
         )
     if _cum_files:
         try:
-            _cum_df = pd.read_csv(_cum_files[0], index_col=0, parse_dates=True, encoding="utf-8-sig")
+            _cum_df = pd.read_csv(_cum_files[0], index_col=0, parse_dates=True, encoding="utf-8-sig", on_bad_lines="skip")
         except (pd.errors.ParserError, pd.errors.EmptyDataError, OSError) as _cum_e:
             logger.warning("누적 수익률 CSV 로드 실패: %s", _cum_e)
             _cum_df = pd.DataFrame()

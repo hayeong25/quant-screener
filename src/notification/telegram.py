@@ -683,7 +683,7 @@ def send_screening_alert(market: str = "US") -> bool:
         return False
 
     try:
-        screening = pd.read_csv(csvs[-1], index_col=0, encoding="utf-8-sig")
+        screening = pd.read_csv(csvs[-1], index_col=0, encoding="utf-8-sig", on_bad_lines="skip")
     except (pd.errors.EmptyDataError, pd.errors.ParserError, OSError) as e:
         logger.error("스크리닝 CSV 파싱 실패: %s", e)
         return False
@@ -695,7 +695,7 @@ def send_screening_alert(market: str = "US") -> bool:
         kr_names = {}
         if factor_csvs:
             try:
-                factors = pd.read_csv(factor_csvs[-1], index_col=0, encoding="utf-8-sig")
+                factors = pd.read_csv(factor_csvs[-1], index_col=0, encoding="utf-8-sig", on_bad_lines="skip")
                 if "company_name" in factors.columns:
                     kr_names = factors["company_name"].to_dict()
             except (pd.errors.EmptyDataError, pd.errors.ParserError, OSError) as e:
