@@ -378,6 +378,39 @@ class TestAccuracyTrimming:
         assert len(result) == 5001
         assert all(str(d).startswith("2026") for d in result["rec_date"])
 
+    def test_trim_filters_invalid_date_formats(self, tmp_path):
+        """잘못된 날짜 형식 행(YYYYMMDD 아닌 형식)은 트리밍 시 제거된다."""
+        from src.feedback.accuracy import _trim_old_accuracy
+
+        acc_path = tmp_path / "accuracy_report_US.csv"
+        header = (
+            "rec_date,eval_date,ticker,source,horizon_days,"
+            "price_at_rec,price_at_eval,return_pct,benchmark_return_pct,"
+            "excess_return_pct,was_positive,beat_benchmark,"
+            "composite_score,timing_score,recommended_qty,"
+            "score_risk,score_quality,score_value,score_momentum,score_growth"
+        )
+        valid_row = "20260201,2026-03-01,AAPL,top30,30,100,110,10,5,5,True,True,80,5,3,70,75,80,65,60"
+        # 잘못된 날짜 형식 행들
+        bad_rows = [
+            "2026-02-01,2026-03-01,AAPL,top30,30,100,110,10,5,5,True,True,80,5,3,70,75,80,65,60",  # 하이픈 포함
+            "nan,2026-03-01,AAPL,top30,30,100,110,10,5,5,True,True,80,5,3,70,75,80,65,60",  # NaN
+            ",2026-03-01,AAPL,top30,30,100,110,10,5,5,True,True,80,5,3,70,75,80,65,60",  # 빈 값
+        ]
+        # 10001개 이상이어야 트리밍이 실행됨
+        all_rows = [valid_row] * 10001 + bad_rows
+        acc_path.write_text(
+            header + "\n" + "\n".join(all_rows), encoding="utf-8-sig"
+        )
+
+        _trim_old_accuracy(acc_path, keep_days=360)
+
+        result = pd.read_csv(acc_path, encoding="utf-8-sig")
+        # 잘못된 날짜 형식 행이 제거됨
+        assert len(result) == 10001
+        # 모든 남은 행이 유효한 YYYYMMDD 형식
+        assert all(str(d).isdigit() and len(str(d)) == 8 for d in result["rec_date"])
+
     def test_trim_skips_small_files(self, tmp_path):
         """행 수가 적으면 정리하지 않는다."""
         from src.feedback.accuracy import _trim_old_accuracy

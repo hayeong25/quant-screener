@@ -452,7 +452,9 @@ def _trim_old_accuracy(accuracy_path: Path, keep_days: int = 360) -> None:
             return
         cutoff = (pd.Timestamp.now() - pd.Timedelta(days=keep_days)).strftime("%Y%m%d")
         before = len(df)
-        df = df[df["rec_date"].astype(str) >= cutoff]
+        _date_str = df["rec_date"].fillna("").astype(str)
+        _valid_date = _date_str.str.match(r"^\d{8}$")
+        df = df[_valid_date & (_date_str >= cutoff)]
         if len(df) < before:
             atomic_csv_write(accuracy_path, df)
             logger.info("적중률 데이터 정리: %d → %d건 (%d일 이전 삭제)", before, len(df), keep_days)
