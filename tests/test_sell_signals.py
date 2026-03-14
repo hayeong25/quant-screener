@@ -1496,3 +1496,40 @@ class TestCountConsecutiveDown:
     def test_two_elements_down(self):
         ts = pd.Series([101, 100])
         assert _count_consecutive_down(ts) == 1
+
+
+# ── config None 방어 테스트 ─────────────────────────────────────────
+
+
+class TestConfigNoneDefense:
+    """YAML 빈 값(None)이 기본값을 덮어쓰지 않는지 검증."""
+
+    def test_none_stop_loss_uses_default(self):
+        """stop_loss_pct: None → 기본값 -6.0 사용."""
+        ts = pd.Series(np.linspace(100, 94, 60))  # 하락 → -6%
+        result = compute_sell_signals(
+            ts, cost_price=100.0,
+            config={"stop_loss_pct": None, "dynamic_profit_targets": False},
+        )
+        # None이면 기본값 -6.0 사용 → 정상 작동 (TypeError 없음)
+        assert isinstance(result.action, str)
+
+    def test_none_profit_target_uses_default(self):
+        """profit_target_pct: None → 기본값 15.0 사용."""
+        ts = pd.Series(np.linspace(100, 120, 60))  # +20%
+        result = compute_sell_signals(
+            ts, cost_price=100.0,
+            config={"profit_target_pct": None, "dynamic_profit_targets": False},
+        )
+        assert isinstance(result.action, str)
+
+    def test_all_none_config_uses_defaults(self):
+        """모든 config 값이 None → 전체 기본값 사용."""
+        ts = pd.Series(np.linspace(100, 105, 60))
+        config = {k: None for k in [
+            "stop_loss_pct", "profit_target_pct", "partial_profit_pct",
+            "trailing_stop_pct", "rsi_overbought", "max_hold_days",
+        ]}
+        config["dynamic_profit_targets"] = False
+        result = compute_sell_signals(ts, cost_price=100.0, config=config)
+        assert isinstance(result.action, str)

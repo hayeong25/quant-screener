@@ -142,6 +142,10 @@ def compute_sell_signals(
         SellSignal
     """
     cfg = {**DEFAULT_CONFIG, **(config or {})}
+    # YAML에서 빈 값(None)이 기본값을 덮어쓰는 것 방지
+    for k, v in DEFAULT_CONFIG.items():
+        if cfg.get(k) is None:
+            cfg[k] = v
 
     # 레짐별 손절 기준 조정: bear → 더 빠른 손절, bull → 더 느슨한 손절
     if regime == "bear":
@@ -569,6 +573,9 @@ def analyze_followup_sell(
     from datetime import datetime as _dt, timedelta as _td
 
     cfg = {**DEFAULT_CONFIG, **(config or {})}
+    for k, v in DEFAULT_CONFIG.items():
+        if cfg.get(k) is None:
+            cfg[k] = v
 
     if len(ts) < 5 or pd.isna(cost_price) or cost_price <= 0:
         return {
