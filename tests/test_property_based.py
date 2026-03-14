@@ -697,3 +697,81 @@ class TestDynamicProfitTargetProperties:
         assert partial == 3.0  # 최소 바운드
         assert target >= partial + 2.0
         assert trailing == 3.0  # 최소 바운드
+
+
+# ── Normalizer 불변식 ──────────────────────────────────────────────
+
+
+class TestNormalizerInvariants:
+    """정규화 함수의 수학적 불변식 검증."""
+
+    @given(data=st.lists(
+        st.floats(min_value=-1e6, max_value=1e6, allow_nan=False, allow_infinity=False),
+        min_size=10, max_size=200,
+    ))
+    @settings(max_examples=30)
+    def test_percentile_rank_bounded(self, data):
+        """백분위 순위는 0~100 범위."""
+        s = pd.Series(data)
+        result = Normalizer.percentile_rank(s)
+        valid = result.dropna()
+        if not valid.empty:
+            assert valid.min() >= 0.0
+            assert valid.max() <= 100.0
+
+    @given(data=st.lists(
+        st.floats(min_value=-1e6, max_value=1e6, allow_nan=False, allow_infinity=False),
+        min_size=10, max_size=200,
+    ))
+    @settings(max_examples=30)
+    def test_minmax_bounded(self, data):
+        """Min-Max 스케일링 결과는 0~1 범위."""
+        s = pd.Series(data)
+        result = Normalizer.minmax(s)
+        valid = result.dropna()
+        if not valid.empty:
+            assert valid.min() >= -1e-10
+            assert valid.max() <= 1.0 + 1e-10
+
+    @given(data=st.lists(
+        st.floats(min_value=-1e6, max_value=1e6, allow_nan=False, allow_infinity=False),
+        min_size=10, max_size=200,
+    ))
+    @settings(max_examples=30)
+    def test_zscore_mean_near_zero(self, data):
+        """Z-score의 평균은 0에 수렴."""
+        s = pd.Series(data)
+        assume(s.std() > 1e-6)
+        result = Normalizer.zscore(s)
+        valid = result.dropna()
+        if not valid.empty:
+            assert abs(valid.mean()) < 1e-6
+
+    @given(data=st.lists(
+        st.floats(min_value=1.0, max_value=1000.0, allow_nan=False, allow_infinity=False),
+        min_size=10, max_size=200,
+    ))
+    @settings(max_examples=30)
+    def test_winsorize_clips_extremes(self, data):
+        """윈저라이제이션 후 값은 원본 범위 이내."""
+        s = pd.Series(data)
+        result = Normalizer.winsorize(s, lower=0.05, upper=0.95)
+        assert result.min() >= s.quantile(0.05) - 1e-10
+        assert result.max() <= s.quantile(0.95) + 1e-10
+
+    def test_all_same_values(self):
+        """동일 값의 경우 zscore=0, minmax=0.5, percentile=중앙."""
+        s = pd.Series([42.0] * 20)
+        z = Normalizer.zscore(s)
+        assert (z == 0.0).all()
+        m = Normalizer.minmax(s)
+        assert (m == 0.5).all()
+
+    def test_inf_handling(self):
+        """inf/-inf 값은 NaN으로 대체되어 계산에 영향을 주지 않는다."""
+        s = pd.Series([1.0, 2.0, float("inf"), 4.0, float("-inf")])
+        z = Normalizer.zscore(s)
+        # inf가 NaN으로 변환되므로 유한한 값에 대해 정상 계산
+        assert z.iloc[0:2].notna().all()
+        p = Normalizer.percentile_rank(s)
+        assert p.iloc[0:2].notna().all()
