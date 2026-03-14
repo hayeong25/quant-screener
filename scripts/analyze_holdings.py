@@ -21,8 +21,8 @@ _screening_files = sorted(ROOT.glob("output/screening_*.csv"), reverse=True)
 if not _factor_files or not _screening_files:
     print("output/ 디렉토리에 factors_*.csv / screening_*.csv 파일이 없습니다.")
     sys.exit(1)
-factors = pd.read_csv(_factor_files[0], index_col=0, encoding="utf-8-sig")
-screening = pd.read_csv(_screening_files[0], index_col=0, encoding="utf-8-sig")
+factors = pd.read_csv(_factor_files[0], index_col=0, encoding="utf-8-sig", on_bad_lines="skip")
+screening = pd.read_csv(_screening_files[0], index_col=0, encoding="utf-8-sig", on_bad_lines="skip")
 print(f"데이터: {_factor_files[0].name}, {_screening_files[0].name}")
 
 with open(ROOT / "config/my_holdings.yaml", encoding="utf-8") as f:
