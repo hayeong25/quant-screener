@@ -412,3 +412,164 @@ class TestTimingVolumeZero:
         vol = pd.Series([float("nan")] * 10 + [1000] * 15)
         label, score, rsi, ma20_dist = compute_timing_score(ts, volume=vol)
         assert isinstance(label, str)
+
+
+class TestSectorNeutralEdgeCases:
+    """섹터 중립 정규화 엣지 케이스."""
+
+    def test_multiple_small_sectors_global_fallback(self):
+        """여러 소규모 섹터 → 전역 정규화 한 번만 계산 후 재사용."""
+        reg = _make_registry(
+            [("pe", "value", 1.0, "asc")],
+            sector_neutral=True,
+        )
+        scorer = CompositeScorer(reg)
+        # 3개 소규모 섹터 (각 3종목 < 5 임계치)
+        df = pd.DataFrame({
+            "pe": [10, 20, 30, 40, 50, 60, 70, 80, 90],
+            "sector": ["A"] * 3 + ["B"] * 3 + ["C"] * 3,
+        }, index=[f"T{i}" for i in range(9)])
+        result = scorer.score(df)
+        assert result["composite_score"].notna().all()
+        # 낮은 PE가 높은 순위
+        assert result.loc["T0", "rank"] < result.loc["T8", "rank"]
+
+    def test_mixed_sector_sizes(self):
+        """대규모 섹터 + 소규모 섹터 혼합."""
+        reg = _make_registry(
+            [("score", "quality", 1.0, "desc")],
+            sector_neutral=True,
+        )
+        scorer = CompositeScorer(reg)
+        # 대규모 섹터 A (6종목), 소규모 섹터 B (3종목)
+        df = pd.DataFrame({
+            "score": [90, 80, 70, 60, 50, 40, 30, 20, 10],
+            "sector": ["A"] * 6 + ["B"] * 3,
+        }, index=[f"T{i}" for i in range(9)])
+        result = scorer.score(df)
+        assert result["composite_score"].notna().all()
+        assert len(result) == 9
+
+    def test_small_sector_all_nan(self):
+        """소규모 섹터 전체 NaN → 전역 정규화 fallback에서도 NaN 유지."""
+        reg = _make_registry(
+            [("pe", "value", 1.0, "asc")],
+            sector_neutral=True,
+        )
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "pe": [10, 20, 30, 40, 50, np.nan, np.nan, np.nan],
+            "sector": ["A"] * 5 + ["B"] * 3,
+        }, index=[f"T{i}" for i in range(8)])
+        result = scorer.score(df)
+        # 섹터 A: 정상, 섹터 B: 전부 NaN → composite도 NaN
+        assert result["composite_score"].iloc[:5].notna().all()
+        assert result.loc["T5":"T7", "composite_score"].isna().all()
+
+
+class TestCategoryWeightRebalancing:
+    """카테고리 가중치 재분배 엣지 케이스."""
+
+    def test_per_ticker_varying_valid_categories(self):
+        """종목마다 유효 카테고리가 다른 경우 → 올바른 가중치 재분배."""
+        reg = _make_registry([
+            ("pe", "value", 1.0, "asc"),
+            ("roe", "quality", 1.0, "desc"),
+        ])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "pe": [10, np.nan, 30],
+            "roe": [np.nan, 20, 15],
+        }, index=["T0", "T1", "T2"])
+        result = scorer.score(df)
+        # T0: value만 유효, T1: quality만 유효, T2: 둘 다 유효
+        assert pd.notna(result.loc["T0", "composite_score"])
+        assert pd.notna(result.loc["T1", "composite_score"])
+        assert pd.notna(result.loc["T2", "composite_score"])
+
+    def test_all_categories_nan_single_ticker(self):
+        """한 종목의 모든 카테고리가 NaN → composite = NaN, rank = bottom."""
+        reg = _make_registry([
+            ("pe", "value", 1.0, "asc"),
+            ("roe", "quality", 1.0, "desc"),
+        ])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "pe": [10, np.nan, 30],
+            "roe": [20, np.nan, 15],
+        }, index=["T0", "T1", "T2"])
+        result = scorer.score(df)
+        # T1: 모든 팩터 NaN → composite NaN → rank = bottom
+        assert pd.isna(result.loc["T1", "composite_score"])
+        assert result.loc["T1", "rank"] == 3  # 최하위
+
+    def test_zero_weight_factor_excluded(self):
+        """weight=0 팩터 → 유효 가중치에 기여하지 않음."""
+        reg = _make_registry([
+            ("pe", "value", 1.0, "asc"),
+            ("dummy", "value", 0.0, "desc"),
+        ])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "pe": [10, 20, 30],
+            "dummy": [99, 99, 99],
+        }, index=["T0", "T1", "T2"])
+        result = scorer.score(df)
+        # dummy weight=0이므로 결과에 영향 없음
+        assert result["composite_score"].notna().all()
+        assert result.loc["T0", "rank"] == 1  # 낮은 PE 우선
+
+    def test_missing_factor_column_skipped(self):
+        """팩터 컬럼 누락 → 나머지 팩터만으로 점수 계산."""
+        reg = _make_registry([
+            ("pe", "value", 0.5, "asc"),
+            ("pb", "value", 0.5, "asc"),
+        ])
+        scorer = CompositeScorer(reg)
+        # pb 컬럼 없음
+        df = pd.DataFrame({
+            "pe": [10, 20, 30],
+        }, index=["T0", "T1", "T2"])
+        result = scorer.score(df)
+        assert result["composite_score"].notna().all()
+
+
+class TestAscDirectionWithNaN:
+    """asc direction + NaN 전파 검증."""
+
+    def test_asc_percentile_nan_preserved(self):
+        """asc + percentile 정규화 시 NaN 보존."""
+        reg = _make_registry([("vol", "risk", 1.0, "asc")])
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "vol": [0.1, np.nan, 0.3, 0.2, 0.4],
+        }, index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        assert pd.isna(result.loc["T1", "composite_score"])
+        assert result.loc["T1", "rank"] == 5  # NaN → bottom
+
+    def test_asc_zscore_nan_preserved(self):
+        """asc + zscore 정규화 시 NaN 보존."""
+        reg = _make_registry([("vol", "risk", 1.0, "asc")], method="zscore")
+        scorer = CompositeScorer(reg)
+        df = pd.DataFrame({
+            "vol": [0.1, np.nan, 0.3, 0.2, 0.4],
+        }, index=[f"T{i}" for i in range(5)])
+        result = scorer.score(df)
+        assert pd.isna(result.loc["T1", "composite_score"])
+
+
+class TestTiedCompositeScores:
+    """동점 복합 점수 처리 검증."""
+
+    def test_tied_scores_deterministic_rank(self):
+        """동일 composite_score → method='first'로 결정적 순위 배정."""
+        reg = _make_registry([("score", "quality", 1.0, "desc")])
+        scorer = CompositeScorer(reg)
+        # 모든 종목 동일 점수
+        df = pd.DataFrame({
+            "score": [50.0] * 10,
+        }, index=[f"T{i}" for i in range(10)])
+        result = scorer.score(df)
+        # rank는 1~10, 모두 고유
+        assert sorted(result["rank"].tolist()) == list(range(1, 11))
