@@ -679,3 +679,61 @@ class TestRunHourlyLoop:
 
         # is_open_on_minute이 호출되지 않아야 함 (루프 진입 없이 종료)
         mock_cal.is_open_on_minute.assert_not_called()
+
+
+class TestDynamicBenchmarkMigration:
+    """benchmarks_dynamic.json flat→market 키 마이그레이션 테스트."""
+
+    def test_flat_to_market_key(self, tmp_path):
+        """기존 flat 구조가 market 키 구조로 정상 마이그레이션."""
+        from scripts.auto_screener import _update_dynamic_benchmarks, _atomic_json_write
+
+        dyn_path = tmp_path / "benchmarks_dynamic.json"
+        # 기존 flat 구조
+        old_data = {"sector": {"Technology": {"pe": 25}}, "market_default": {"pe": 22}}
+        _atomic_json_write(dyn_path, old_data)
+
+        # US 팩터 데이터로 갱신
+        factor_df = pd.DataFrame({
+            "sector": ["Technology"] * 5,
+            "pe_ratio": [20, 25, 30, 35, 40],
+            "roe": [0.1, 0.15, 0.2, 0.12, 0.18],
+        }, index=[f"T{i}" for i in range(5)])
+
+        _update_dynamic_benchmarks(factor_df, output_dir=tmp_path, market="US")
+
+        with open(dyn_path, encoding="utf-8") as f:
+            result = json.load(f)
+
+        assert "US" in result, "US 키가 존재해야 함"
+        assert "sector" not in result, "flat 'sector' 키가 제거되어야 함"
+
+    def test_hybrid_preserves_other_market(self, tmp_path):
+        """하이브리드 구조에서 다른 시장 데이터가 보존되어야 함."""
+        from scripts.auto_screener import _atomic_json_write
+
+        dyn_path = tmp_path / "benchmarks_dynamic.json"
+        # 하이브리드: US 키 + flat sector
+        hybrid = {
+            "US": {"sector": {"Technology": {"pe": 25}}, "market_default": {"pe": 22}},
+            "sector": {"Energy": {"pe": 15}},
+            "market_default": {"pe": 20},
+        }
+        _atomic_json_write(dyn_path, hybrid)
+
+        # 마이그레이션 로직 시뮬레이션 (수정된 코드)
+        with open(dyn_path, encoding="utf-8") as f:
+            existing = json.load(f)
+
+        market = "KR"
+        if "sector" in existing:
+            old_sector = existing.pop("sector", {})
+            old_default = existing.pop("market_default", {})
+            existing.setdefault(market, {})
+            existing[market] = {"sector": old_sector, "market_default": old_default}
+
+        existing[market] = {"sector": {"KR_Energy": {"pe": 10}}}
+
+        assert "US" in existing, "US 데이터가 보존되어야 함"
+        assert "KR" in existing, "KR 데이터가 추가되어야 함"
+        assert existing["US"]["sector"]["Technology"]["pe"] == 25

@@ -317,10 +317,12 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, output_dir: Path, market
                 existing = {}
 
         # 하위 호환: 기존 flat 구조를 market 키 구조로 마이그레이션
-        if "sector" in existing and market not in existing:
+        if "sector" in existing:
             old_sector = existing.pop("sector", {})
             old_default = existing.pop("market_default", {})
-            existing = {market: {"sector": old_sector, "market_default": old_default}}
+            # 기존 market 키 데이터를 보존하면서 flat 데이터를 현재 시장에 할당
+            existing.setdefault(market, {})
+            existing[market] = {"sector": old_sector, "market_default": old_default}
 
         existing[market] = dyn_market
         _atomic_json_write(dyn_path, existing)
