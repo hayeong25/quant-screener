@@ -1362,3 +1362,94 @@ class TestAllIndicatorsNaN:
             checklist_data={"ticker": "AAPL", "above_ma200": False},
         )
         assert isinstance(result.action, str)  # 크래시 없이 실행
+
+
+# ── 경계값 정밀 테스트 ──────────────────────────────────────────────
+
+
+class TestSellSignalsBoundaries:
+    """매도 시그널 핵심 경계값 전환 검증."""
+
+    def _make_ts(self, n=60, base=100.0, end=None):
+        """테스트용 가격 시계열 생성."""
+        if end is None:
+            end = base
+        return pd.Series(np.linspace(base, end, n))
+
+    def test_stop_loss_exact_boundary(self):
+        """pnl == stop_loss_pct → 손절 발동."""
+        # cost=100, current=94 → pnl=-6.0%
+        ts = self._make_ts(60, 100, 94)
+        result = compute_sell_signals(ts, cost_price=100.0,
+                                       config={"stop_loss_pct": -6.0, "dynamic_profit_targets": False})
+        assert result.urgency >= 5, f"stop loss에서 urgency >= 5 필요, 실제: {result.urgency}"
+
+    def test_just_above_stop_loss(self):
+        """pnl = -5.99% → 손절 미발동."""
+        ts = self._make_ts(60, 100, 94.01)
+        result = compute_sell_signals(ts, cost_price=100.0,
+                                       config={"stop_loss_pct": -6.0, "dynamic_profit_targets": False})
+        # 손절 기준 미달 → urgency에 +5 없음
+        has_stop_loss = any("손절" in r for r in result.reasons)
+        assert not has_stop_loss, "stop_loss 위에서는 손절 사유 없어야 함"
+
+    def test_consecutive_down_3_days(self):
+        """연속 3일 하락 → urgency += 1."""
+        # 57일 횡보 + 3일 연속 하락
+        flat = [100.0] * 57
+        down = [99, 98, 97]
+        ts = pd.Series(flat + down)
+        result = compute_sell_signals(ts, cost_price=100.0,
+                                       config={"dynamic_profit_targets": False})
+        has_consecutive = any("연속" in r and "하락" in r for r in result.reasons)
+        assert has_consecutive, f"3일 연속 하락 미감지: {result.reasons}"
+
+    def test_consecutive_down_2_days_no_signal(self):
+        """연속 2일 하락 → 시그널 없음 (3일 미만)."""
+        flat = [100.0] * 58
+        down = [99, 98]
+        ts = pd.Series(flat + down)
+        result = compute_sell_signals(ts, cost_price=100.0,
+                                       config={"dynamic_profit_targets": False})
+        has_consecutive = any("연속" in r and "하락" in r for r in result.reasons)
+        assert not has_consecutive, "2일 하락은 시그널 아님"
+
+    def test_consecutive_down_5_days_higher_urgency(self):
+        """연속 5일 하락 → urgency += 2 (3일의 +1보다 높음)."""
+        flat = [100.0] * 55
+        down = [99, 98, 97, 96, 95]
+        ts = pd.Series(flat + down)
+        result = compute_sell_signals(ts, cost_price=100.0,
+                                       config={"dynamic_profit_targets": False})
+        has_5day = any("연속 5일" in r for r in result.reasons)
+        assert has_5day, f"5일 연속 하락 미감지: {result.reasons}"
+
+    def test_profit_target_exact(self):
+        """pnl == profit_target_pct → 익절 발동."""
+        # cost=100, current=115 → pnl=15%
+        ts = self._make_ts(60, 100, 115)
+        result = compute_sell_signals(ts, cost_price=100.0,
+                                       config={"profit_target_pct": 15.0, "dynamic_profit_targets": False})
+        has_profit = any("목표 수익률" in r or "전량 매도" in r for r in result.reasons)
+        assert has_profit, f"익절 미발동: {result.reasons}"
+
+    def test_partial_profit_exact(self):
+        """pnl == partial_profit_pct → 부분 익절 발동."""
+        # cost=100, current=108 → pnl=8%
+        ts = self._make_ts(60, 100, 108)
+        result = compute_sell_signals(ts, cost_price=100.0,
+                                       config={"partial_profit_pct": 8.0,
+                                               "profit_target_pct": 15.0,
+                                               "dynamic_profit_targets": False})
+        has_partial = any("부분 익절" in r or "일부 매도" in r for r in result.reasons)
+        assert has_partial, f"부분 익절 미발동: {result.reasons}"
+
+    def test_below_partial_profit_no_signal(self):
+        """pnl = 7.99% (< 8%) → 부분 익절 미발동."""
+        ts = self._make_ts(60, 100, 107.99)
+        result = compute_sell_signals(ts, cost_price=100.0,
+                                       config={"partial_profit_pct": 8.0,
+                                               "profit_target_pct": 15.0,
+                                               "dynamic_profit_targets": False})
+        has_profit = any("익절" in r or "매도" in r for r in result.reasons)
+        assert not has_profit, f"8% 미만에서 익절 발동: {result.reasons}"
