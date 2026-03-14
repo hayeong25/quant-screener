@@ -74,7 +74,10 @@ def _load_benchmarks() -> tuple[dict[str, dict], dict[str, dict], dict]:
 
 
 INDUSTRY_BENCH, SECTOR_BENCH, MARKET_BENCH = _load_benchmarks()
-_BENCHMARKS_LOAD_MTIME: float = _DYNAMIC_PATH.stat().st_mtime if _DYNAMIC_PATH.exists() else 0.0
+try:
+    _BENCHMARKS_LOAD_MTIME: float = _DYNAMIC_PATH.stat().st_mtime
+except OSError:
+    _BENCHMARKS_LOAD_MTIME: float = 0.0
 
 
 def _refresh_benchmarks_if_stale() -> None:

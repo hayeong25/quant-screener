@@ -45,21 +45,28 @@ from src.utils import atomic_json_write as _atomic_json_write, atomic_csv_write 
 
 logger = logging.getLogger("auto_screener")
 
-# ── universe.yaml 캐시 (파이프라인 내 중복 I/O 방지) ──
-_universe_cfg_cache: dict[str, dict] = {}
+# ── universe.yaml 캐시 (파이프라인 내 중복 I/O 방지, mtime 기반 무효화) ──
+_universe_cfg_cache: dict[str, tuple[float, dict]] = {}  # key → (mtime, data)
 
 
 def _load_universe_cfg(path: str | Path) -> dict:
-    """universe.yaml을 캐시하여 반환한다 (파이프라인 1회 실행 중 여러 번 참조)."""
+    """universe.yaml을 캐시하여 반환한다 (파일 변경 시 자동 갱신)."""
     key = str(path)
-    if key not in _universe_cfg_cache:
-        try:
-            with open(key, encoding="utf-8") as f:
-                _universe_cfg_cache[key] = yaml.safe_load(f) or {}
-        except Exception as e:
-            logger.debug("universe.yaml 로드 실패 (기본값 사용): %s", e)
-            _universe_cfg_cache[key] = {}
-    return _universe_cfg_cache[key]
+    try:
+        current_mtime = os.path.getmtime(key)
+    except OSError:
+        return _universe_cfg_cache.get(key, (0.0, {}))[1]
+    cached = _universe_cfg_cache.get(key)
+    if cached and cached[0] >= current_mtime:
+        return cached[1]
+    try:
+        with open(key, encoding="utf-8") as f:
+            data = yaml.safe_load(f) or {}
+        _universe_cfg_cache[key] = (current_mtime, data)
+        return data
+    except Exception as e:
+        logger.debug("universe.yaml 로드 실패 (기본값 사용): %s", e)
+        return cached[1] if cached else {}
 
 
 def _cleanup_old_outputs(output_dir: Path, keep_days: int = 30) -> None:
