@@ -864,3 +864,80 @@ class TestMovingAverageInvariants:
         golden, dead = detect_ma_crossover(ts, 50, 200)
         assert golden is False
         assert dead is False
+
+
+# ── compute_holding_score 불변식 ──────────────────────────────────
+
+
+class TestHoldingScoreInvariants:
+    """보유 종목 점수의 수학적 불변식 검증."""
+
+    @given(prices=st.lists(
+        st.floats(min_value=1.0, max_value=10000.0, allow_nan=False, allow_infinity=False),
+        min_size=20, max_size=200,
+    ).map(pd.Series),
+        pnl=st.floats(min_value=-50, max_value=100, allow_nan=False, allow_infinity=False),
+    )
+    @settings(max_examples=30)
+    def test_returns_int(self, prices, pnl):
+        """점수는 항상 int 반환."""
+        score = compute_holding_score(prices, pnl, {})
+        assert isinstance(score, int)
+
+    def test_empty_series_returns_zero(self):
+        """빈 시리즈 → 0점."""
+        assert compute_holding_score(pd.Series(dtype=float), 0.0, {}) == 0
+
+    def test_none_series_returns_zero(self):
+        """None 시리즈 → 0점."""
+        assert compute_holding_score(None, 0.0, {}) == 0
+
+    def test_deep_loss_reduces_score(self):
+        """큰 손실은 점수를 낮춘다."""
+        ts = pd.Series([100 + i * 0.1 for i in range(50)])
+        score_break_even = compute_holding_score(ts, 0.0, {})
+        score_deep_loss = compute_holding_score(ts, -30.0, {})
+        assert score_deep_loss < score_break_even
+
+    def test_none_fund_info_handled(self):
+        """fund_info=None → 크래시 없이 처리."""
+        ts = pd.Series([100 + i * 0.1 for i in range(50)])
+        score = compute_holding_score(ts, 5.0, None)
+        assert isinstance(score, int)
+
+
+# ── compute_etf_score 불변식 ──────────────────────────────────────
+
+
+class TestEtfScoreInvariants:
+    """ETF 점수의 수학적 불변식 검증."""
+
+    @given(
+        div_yield=st.floats(min_value=0, max_value=0.1, allow_nan=False, allow_infinity=False),
+        vol=st.floats(min_value=0.01, max_value=1.0, allow_nan=False, allow_infinity=False),
+        ret_3m=st.floats(min_value=-30, max_value=30, allow_nan=False, allow_infinity=False),
+    )
+    @settings(max_examples=30)
+    def test_score_is_finite(self, div_yield, vol, ret_3m):
+        """ETF 점수는 유한한 float."""
+        score = compute_etf_score(div_yield, vol, ret_3m)
+        assert pd.notna(score)
+        assert not np.isinf(score)
+
+    def test_higher_div_yield_higher_score(self):
+        """배당수익률이 높을수록 점수가 높다."""
+        low_div = compute_etf_score(0.01, 0.1, 5.0)
+        high_div = compute_etf_score(0.05, 0.1, 5.0)
+        assert high_div > low_div
+
+    def test_inverse_etf_penalized(self):
+        """인버스 ETF (beta < 0)는 감점."""
+        normal = compute_etf_score(0.03, 0.1, 5.0, beta=0.8)
+        inverse = compute_etf_score(0.03, 0.1, 5.0, beta=-1.0)
+        assert inverse < normal
+
+    def test_nan_inputs_use_default(self):
+        """NaN 입력은 기본값으로 대체하여 크래시 없음."""
+        score = compute_etf_score(float("nan"), float("nan"), float("nan"))
+        assert pd.notna(score)
+        assert isinstance(score, float)
