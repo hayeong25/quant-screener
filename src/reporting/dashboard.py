@@ -273,30 +273,21 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
             _naver = _fetch_naver_fx()
             if _naver is not None:
                 fx_rate = _naver
+                _fx_src = "_done"  # yfinance 불필요
             else:
-                # 2순위: yfinance 전일종가 (매매기준율 근사)
-                try:
-                    fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
+                _fx_src = "prev_close"  # 네이버 실패 → yfinance 전일종가 폴백
+        if _fx_src in ("spot", "prev_close"):
+            # yfinance KRW=X 1회만 다운로드
+            try:
+                fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
+                if _fx_src == "spot":
+                    if len(fx_data) > 0:
+                        fx_rate = float(fx_data.values.flat[-1])
+                else:  # prev_close
                     if len(fx_data) >= 2:
                         fx_rate = float(fx_data.values.flat[-2])
                     elif len(fx_data) > 0:
                         fx_rate = float(fx_data.values.flat[-1])
-                except Exception as e:
-                    logger.warning("환율 조회 모두 실패, 기본값 1450 사용: %s", e)
-        elif _fx_src == "spot":
-            try:
-                fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
-                if len(fx_data) > 0:
-                    fx_rate = float(fx_data.values.flat[-1])
-            except Exception as e:
-                logger.warning("환율(KRW=X) 조회 실패, 기본값 1450 사용: %s", e)
-        elif _fx_src == "prev_close":
-            try:
-                fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
-                if len(fx_data) >= 2:
-                    fx_rate = float(fx_data.values.flat[-2])
-                elif len(fx_data) > 0:
-                    fx_rate = float(fx_data.values.flat[-1])
             except Exception as e:
                 logger.warning("환율(KRW=X) 조회 실패, 기본값 1450 사용: %s", e)
 
