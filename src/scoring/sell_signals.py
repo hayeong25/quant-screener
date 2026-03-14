@@ -280,11 +280,11 @@ def compute_sell_signals(
         try:
             # ts가 price series인 경우 volume은 별도로 전달되지 않으므로
             # 가격 변동폭으로 매도 압력 대용 (가격 하락 + 변동성 확대)
-            daily_ret = ts.pct_change(fill_method=None).dropna()
-            if len(daily_ret) >= 5:
-                recent_vol = float(daily_ret.iloc[-5:].std())
-                avg_vol = float(daily_ret.std())
-                last_ret = float(daily_ret.iloc[-1])
+            # _daily_ret은 트레일링 스톱 블록에서 이미 계산됨 (중복 제거)
+            if len(_daily_ret) >= 5:
+                recent_vol = float(_daily_ret.iloc[-5:].std())
+                avg_vol = float(_daily_ret.std())
+                last_ret = float(_daily_ret.iloc[-1])
                 # 최근 5일 변동성이 평균의 2배 이상 + 하락 중
                 if avg_vol > 0 and recent_vol / avg_vol > 2.0 and last_ret < -0.01:
                     reasons.append(f"변동성 급등 (최근 {recent_vol/avg_vol:.1f}배)")
