@@ -227,17 +227,20 @@ def detect_regime(
     # ── 7) 매크로 시그널 (가중치: 2) ──
     if macro_signals:
         yc_signal = macro_signals.get("yield_curve_signal", "unknown")
+        _yc_spread = macro_signals.get("yield_curve_spread") or 0
+        _yc_spread = float(_yc_spread) if pd.notna(_yc_spread) else 0.0
         if yc_signal == "inverted":
-            signals["수익률곡선"] = f"역전 ({macro_signals.get('yield_curve_spread', 0):.2f}%)"
+            signals["수익률곡선"] = f"역전 ({_yc_spread:.2f}%)"
             bull_score -= 2
         elif yc_signal == "flat":
-            signals["수익률곡선"] = f"평탄 ({macro_signals.get('yield_curve_spread', 0):.2f}%)"
+            signals["수익률곡선"] = f"평탄 ({_yc_spread:.2f}%)"
             bull_score -= 1
         elif yc_signal == "positive":
-            signals["수익률곡선"] = f"정상 ({macro_signals.get('yield_curve_spread', 0):.2f}%)"
+            signals["수익률곡선"] = f"정상 ({_yc_spread:.2f}%)"
             bull_score += 1
 
-        macro_breadth = macro_signals.get("market_breadth_score", 0)
+        macro_breadth = macro_signals.get("market_breadth_score") or 0
+        macro_breadth = float(macro_breadth) if pd.notna(macro_breadth) else 0.0
         if abs(macro_breadth) > 0.3:
             signals["매크로종합"] = f"{macro_breadth:+.2f}"
 
