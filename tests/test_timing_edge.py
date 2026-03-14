@@ -384,3 +384,33 @@ class TestMacdNanSafety:
         h1, h2 = compute_macd_crossover(ts)
         assert np.isfinite(h1)
         assert np.isfinite(h2)
+
+
+class TestRsiBoundaryConditions:
+    """RSI 경계 조건 테스트 — min_periods=14 EWM 동작 검증."""
+
+    def test_exactly_14_flat_returns_50(self):
+        """정확히 14개 동일 가격 → RSI=50 (횡보)."""
+        ts = pd.Series([100.0] * 14)
+        assert compute_rsi(ts) == 50.0
+
+    def test_exactly_14_rising_returns_100(self):
+        """정확히 14개 단조 상승 → RSI=100 (손실 없음)."""
+        ts = pd.Series(range(100, 114))
+        assert compute_rsi(ts) == 100.0
+
+    def test_13_points_returns_neutral(self):
+        """13개 데이터 (min_periods 미충족) → 중립 50."""
+        ts = pd.Series([100.0] * 13)
+        assert compute_rsi(ts) == 50.0
+
+    def test_15_rising_returns_100(self):
+        """15개 단조 상승 → RSI=100."""
+        ts = pd.Series(range(100, 115))
+        assert compute_rsi(ts) == 100.0
+
+    def test_14_with_single_drop(self):
+        """14개 중 마지막 하락 → RSI < 100."""
+        ts = pd.Series(list(range(100, 113)) + [105])
+        rsi = compute_rsi(ts)
+        assert 0 < rsi < 100
