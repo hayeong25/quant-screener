@@ -1289,7 +1289,8 @@ if _trade_csv.exists():
         _sell_total = _month_sells["amount_krw"].sum()
         _profit_sells = _month_sells[_month_sells["pnl_type"] == "익절"]
         _loss_sells = _month_sells[_month_sells["pnl_type"] == "손절"]
-        _avg_pnl = _month_sells["pnl_pct"].mean() if not _month_sells.empty else 0.0
+        _avg_pnl_raw = _month_sells["pnl_pct"].mean() if not _month_sells.empty else 0.0
+        _avg_pnl = _avg_pnl_raw if pd.notna(_avg_pnl_raw) else 0.0
 
         _mc1, _mc2, _mc3, _mc4 = st.columns(4)
         with _mc1:
