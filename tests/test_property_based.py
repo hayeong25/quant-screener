@@ -14,6 +14,7 @@ from src.scoring.sell_signals import compute_sell_signals, SellSignal, sell_urge
 from src.scoring.holdings import compute_holding_score, upside_label
 from src.scoring.sell_signals import analyze_followup_sell
 from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty
+from src.scoring.moving_averages import safe_ma_value, compute_ma_percentage, detect_ma_crossover
 
 
 # ── Hypothesis 전략 ──────────────────────────────────────────────────
@@ -445,3 +446,43 @@ class TestEtfScoringInvariants:
         """ETF 추천 수량은 유효한 값이다."""
         result = compute_etf_qty(etf_score, timing)
         assert result in {"5주", "3주", "2주", "1주", "-"}
+
+
+# ── 이동평균 불변식 ─────────────────────────────────────────────────
+
+
+class TestMovingAverageInvariants:
+    """이동평균 유틸리티의 불변식 검증."""
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_safe_ma_value_finite_or_none(self, prices):
+        """safe_ma_value는 유한값 또는 None을 반환한다."""
+        for window in (20, 50):
+            result = safe_ma_value(prices, window)
+            assert result is None or np.isfinite(result)
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_ma_percentage_finite(self, prices):
+        """compute_ma_percentage는 항상 유한한 값이다."""
+        assume(len(prices) >= 20)
+        ma = safe_ma_value(prices, 20)
+        current = float(prices.iloc[-1])
+        result = compute_ma_percentage(current, ma)
+        assert np.isfinite(result)
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_crossover_returns_booleans(self, prices):
+        """detect_ma_crossover는 (bool, bool) 튜플을 반환한다."""
+        golden, dead = detect_ma_crossover(prices, fast_window=5, slow_window=20)
+        assert isinstance(golden, (bool, np.bool_))
+        assert isinstance(dead, (bool, np.bool_))
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_crossover_mutual_exclusion(self, prices):
+        """골든크로스와 데드크로스는 동시에 True일 수 없다."""
+        golden, dead = detect_ma_crossover(prices, fast_window=5, slow_window=20)
+        assert not (golden and dead)
