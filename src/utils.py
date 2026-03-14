@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import tempfile
@@ -10,6 +11,39 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import yaml
+
+logger = logging.getLogger(__name__)
+
+
+def load_yaml_config(path: Path | str) -> dict:
+    """YAML 설정 파일을 안전하게 로드한다 (None → {}, 파일 없음 → {})."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except Exception as e:
+        logger.warning("YAML 로드 실패 (%s): %s", path, e)
+        return {}
+
+
+def safe_read_csv(path: Path | str, **kwargs) -> pd.DataFrame:
+    """CSV를 표준 에러 처리와 인코딩으로 읽는다."""
+    kwargs.setdefault("on_bad_lines", "skip")
+    kwargs.setdefault("encoding", "utf-8-sig")
+    try:
+        return pd.read_csv(path, **kwargs)
+    except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
+        logger.warning("CSV 읽기 실패 (%s): %s", path, e)
+        return pd.DataFrame()
+
+
+def safe_float(val, default: float = 0.0) -> float:
+    """값을 안전하게 float으로 변환 (None, NaN, 변환 실패 → default)."""
+    try:
+        v = float(val)
+        return v if pd.notna(v) else default
+    except (TypeError, ValueError):
+        return default
 
 
 def _sanitize_for_json(obj):
