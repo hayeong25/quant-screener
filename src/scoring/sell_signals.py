@@ -86,8 +86,7 @@ def _compute_dynamic_profit_targets(
             DEFAULT_CONFIG["profit_trailing_stop_pct"],
         )
 
-    _std_val = daily_ret.std()
-    _std_scalar = float(_std_val.iloc[0]) if hasattr(_std_val, 'iloc') else float(_std_val)
+    _std_scalar = float(daily_ret.std())
     daily_vol = (_std_scalar if pd.notna(_std_scalar) else 0.0) * 100
 
     # 10일/20일 수익률 분포
@@ -99,12 +98,10 @@ def _compute_dynamic_profit_targets(
     pos_20d = ret_20d[ret_20d > 0]
 
     if len(pos_10d) >= 5 and len(pos_20d) >= 5:
-        _med = pos_10d.median()
-        _med_v = float(_med.iloc[0]) if hasattr(_med, 'iloc') else float(_med)
-        partial = _med_v if pd.notna(_med_v) else daily_vol * (5 ** 0.5) * 2.5
-        _q75 = pos_20d.quantile(0.75)
-        _q75_v = float(_q75.iloc[0]) if hasattr(_q75, 'iloc') else float(_q75)
-        target = _q75_v if pd.notna(_q75_v) else daily_vol * (5 ** 0.5) * 4.0
+        partial = float(pos_10d.median())
+        partial = partial if pd.notna(partial) else daily_vol * (5 ** 0.5) * 2.5
+        target = float(pos_20d.quantile(0.75))
+        target = target if pd.notna(target) else daily_vol * (5 ** 0.5) * 4.0
     else:
         # 데이터 부족 → 변동성 기반 fallback
         weekly_range = daily_vol * (5 ** 0.5)
