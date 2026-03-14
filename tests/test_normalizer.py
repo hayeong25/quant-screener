@@ -181,3 +181,71 @@ class TestInfHandling:
         result = norm.normalize(s, method="minmax", winsorize=False)
         assert pd.isna(result.iloc[2])         # inf → NaN
         assert result.dropna().max() == pytest.approx(1.0)  # 정상 min-max 범위
+
+
+class TestWinsorizeEdgeCases:
+    """윈저라이제이션 엣지 케이스."""
+
+    def test_all_same_values(self):
+        """모든 값 동일 → clip은 no-op, 정규화 결과 안정."""
+        norm = Normalizer()
+        s = pd.Series([5.0, 5.0, 5.0, 5.0, 5.0])
+        result = norm.normalize(s, method="percentile", winsorize=True)
+        # 모든 값 동일 → rank는 동일, 크래시 없음
+        assert len(result) == 5
+        assert result.notna().all()
+
+    def test_single_value_with_winsorize(self):
+        """단일 값 + 윈저라이즈 → 크래시 없음."""
+        norm = Normalizer()
+        s = pd.Series([42.0])
+        result = norm.normalize(s, method="percentile", winsorize=True)
+        assert len(result) == 1
+        assert result.notna().all()
+
+    def test_all_nan_with_winsorize(self):
+        """전체 NaN + 윈저라이즈 → fallback 값 반환."""
+        norm = Normalizer()
+        s = pd.Series([float("nan")] * 5)
+        result = norm.normalize(s, method="percentile", winsorize=True)
+        assert len(result) == 5
+        # percentile_rank: dropna() empty → 50.0 fallback
+        assert all(v == pytest.approx(50.0) for v in result)
+
+    def test_bounds_reversal_skips_winsorize(self):
+        """lower >= upper → 윈저라이제이션 건너뜀, 정규화만 적용."""
+        norm = Normalizer()
+        s = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0])
+        result = norm.normalize(s, method="percentile", winsorize=True, lower=0.9, upper=0.1)
+        assert len(result) == 5
+        assert result.notna().all()
+
+    def test_extreme_bounds(self):
+        """lower=0, upper=1 → 전체 범위 유지."""
+        norm = Normalizer()
+        s = pd.Series([1.0, 100.0, 50.0, 200.0, 5.0])
+        result = norm.normalize(s, method="minmax", winsorize=True, lower=0.0, upper=1.0)
+        assert result.min() == pytest.approx(0.0)
+        assert result.max() == pytest.approx(1.0)
+
+    def test_winsorize_with_outliers(self):
+        """극단 이상치 클리핑 검증."""
+        norm = Normalizer()
+        s = pd.Series([1, 2, 3, 4, 5, 6, 7, 8, 9, 1000])
+        clipped = norm.winsorize(s, lower=0.05, upper=0.95)
+        # 1000은 95% 분위수로 클리핑
+        assert clipped.max() < 1000
+
+    def test_zscore_all_same(self):
+        """모든 값 동일 → std ≈ 0 → 0.0 반환."""
+        norm = Normalizer()
+        s = pd.Series([7.0] * 10)
+        result = norm.normalize(s, method="zscore", winsorize=False)
+        assert (result == 0.0).all()
+
+    def test_minmax_all_same(self):
+        """모든 값 동일 → range ≈ 0 → 0.5 반환."""
+        norm = Normalizer()
+        s = pd.Series([3.0] * 10)
+        result = norm.normalize(s, method="minmax", winsorize=False)
+        assert all(abs(v - 0.5) < 1e-10 for v in result)

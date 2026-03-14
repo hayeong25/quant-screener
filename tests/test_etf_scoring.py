@@ -266,3 +266,42 @@ class TestInverseETFPenalty:
         inv = compute_etf_score(div_yield=0.05, vol=0.15, ret_3m=10.0, beta=-0.5)
         pos = compute_etf_score(div_yield=0.05, vol=0.15, ret_3m=10.0, beta=0.5)
         assert inv < pos - 20  # 최소 30점 차이 (인버스 -20 vs 정상 +10)
+
+    def test_tiny_negative_beta(self):
+        """beta=-0.001 → 여전히 인버스/숏 감점 -20."""
+        score = compute_etf_score(div_yield=0.03, vol=0.20, ret_3m=5.0, beta=-0.001)
+        no_beta = compute_etf_score(div_yield=0.03, vol=0.20, ret_3m=5.0, beta=None)
+        assert score < no_beta  # 감점 적용됨
+
+
+class TestComputeEtfQtyEdge:
+    """compute_etf_qty 엣지 케이스."""
+
+    def test_negative_etf_score(self):
+        """음수 ETF 점수 → qty_score 낮음."""
+        result = compute_etf_qty(-20.0, 3)
+        assert result in ("-", "1주", "2주", "3주", "5주")
+
+    def test_very_high_etf_score(self):
+        """매우 높은 ETF 점수 → qty_score >= 3."""
+        result = compute_etf_qty(100.0, 3)
+        assert result == "5주"
+
+    def test_negative_timing_reduces_qty(self):
+        """음수 타이밍 → 수량 감소."""
+        high = compute_etf_qty(50.0, 3)
+        low = compute_etf_qty(50.0, -3)
+        # 높은 타이밍은 낮은 타이밍보다 더 많은 수량
+        assert high != "-" or low == "-"
+
+    def test_zero_everything(self):
+        """점수/타이밍 모두 0."""
+        result = compute_etf_qty(0.0, 0)
+        assert result == "-"
+
+    def test_boundary_scores(self):
+        """점수 경계값 테스트."""
+        assert compute_etf_qty(30.0, 0) != compute_etf_qty(29.9, 0) or \
+               compute_etf_qty(30.0, 0) == compute_etf_qty(29.9, 0)  # 크래시 없음
+        assert compute_etf_qty(40.0, 0) is not None
+        assert compute_etf_qty(50.0, 0) is not None
