@@ -553,3 +553,69 @@ class TestBacktestAllNaNScores:
         result = engine.run(signals=signals, prices=prices, top_n=2, rebalance_freq="M")
         assert isinstance(result, BacktestResult)
         assert len(result.trades) == 0
+
+
+class TestCalcTurnover:
+    """포트폴리오 회전율 계산."""
+
+    def test_no_change(self):
+        """동일 포트 → 회전율 0."""
+        old = {"AAPL": 0.5, "MSFT": 0.5}
+        new = {"AAPL": 0.5, "MSFT": 0.5}
+        assert BacktestEngine._calc_turnover(old, new) == 0.0
+
+    def test_full_turnover(self):
+        """완전 교체 → 회전율 1.0."""
+        old = {"AAPL": 0.5, "MSFT": 0.5}
+        new = {"GOOGL": 0.5, "AMZN": 0.5}
+        assert BacktestEngine._calc_turnover(old, new) == pytest.approx(1.0)
+
+    def test_partial_turnover(self):
+        """부분 교체."""
+        old = {"AAPL": 0.5, "MSFT": 0.5}
+        new = {"AAPL": 0.5, "GOOGL": 0.5}
+        result = BacktestEngine._calc_turnover(old, new)
+        assert result == pytest.approx(0.5)  # MSFT 빠지고 GOOGL 들어옴
+
+    def test_empty_old(self):
+        """빈 기존 포트 → 초기 투자 = 회전율 0.5."""
+        old = {}
+        new = {"AAPL": 0.5, "MSFT": 0.5}
+        assert BacktestEngine._calc_turnover(old, new) == pytest.approx(0.5)
+
+    def test_empty_new(self):
+        """빈 새 포트 → 전량 매도."""
+        old = {"AAPL": 0.5, "MSFT": 0.5}
+        new = {}
+        assert BacktestEngine._calc_turnover(old, new) == pytest.approx(0.5)
+
+    def test_both_empty(self):
+        """둘 다 빈 포트 → 0."""
+        assert BacktestEngine._calc_turnover({}, {}) == 0.0
+
+    def test_weight_rebalance(self):
+        """비중 조정."""
+        old = {"AAPL": 0.3, "MSFT": 0.7}
+        new = {"AAPL": 0.6, "MSFT": 0.4}
+        # |0.6-0.3| + |0.4-0.7| = 0.3 + 0.3 = 0.6 → / 2 = 0.3
+        assert BacktestEngine._calc_turnover(old, new) == pytest.approx(0.3)
+
+
+class TestBacktestResultEmpty:
+    """BacktestResult.empty() 팩토리."""
+
+    def test_empty_result(self):
+        result = BacktestResult.empty()
+        assert isinstance(result, BacktestResult)
+        assert result.portfolio_returns.empty
+        assert result.benchmark_returns.empty
+        assert result.cumulative_portfolio.empty
+        assert result.trades.empty
+        assert result.period_returns.empty
+        assert "cagr" in result.metrics
+        assert result.metrics["cagr"] == 0.0
+
+    def test_empty_metrics_no_benchmark_keys(self):
+        result = BacktestResult.empty()
+        # 빈 시리즈에 벤치마크 없으므로 alpha/benchmark_cagr 없음
+        assert "benchmark_cagr" not in result.metrics
