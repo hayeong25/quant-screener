@@ -87,7 +87,8 @@ def _compute_dynamic_profit_targets(
         )
 
     _std_val = daily_ret.std()
-    daily_vol = (float(_std_val.iloc[0]) if hasattr(_std_val, 'iloc') else float(_std_val)) * 100
+    _std_scalar = float(_std_val.iloc[0]) if hasattr(_std_val, 'iloc') else float(_std_val)
+    daily_vol = (_std_scalar if pd.notna(_std_scalar) else 0.0) * 100
 
     # 10일/20일 수익률 분포
     ret_10d = ts.pct_change(periods=10, fill_method=None).dropna() * 100
@@ -99,16 +100,20 @@ def _compute_dynamic_profit_targets(
 
     if len(pos_10d) >= 5 and len(pos_20d) >= 5:
         _med = pos_10d.median()
-        partial = float(_med.iloc[0]) if hasattr(_med, 'iloc') else float(_med)
+        _med_v = float(_med.iloc[0]) if hasattr(_med, 'iloc') else float(_med)
+        partial = _med_v if pd.notna(_med_v) else daily_vol * (5 ** 0.5) * 2.5
         _q75 = pos_20d.quantile(0.75)
-        target = float(_q75.iloc[0]) if hasattr(_q75, 'iloc') else float(_q75)
+        _q75_v = float(_q75.iloc[0]) if hasattr(_q75, 'iloc') else float(_q75)
+        target = _q75_v if pd.notna(_q75_v) else daily_vol * (5 ** 0.5) * 4.0
     else:
         # 데이터 부족 → 변동성 기반 fallback
         weekly_range = daily_vol * (5 ** 0.5)
         partial = weekly_range * 2.5
         target = weekly_range * 4.0
 
-    # 바운드 적용
+    # NaN 방어 후 바운드 적용 (max/min은 NaN과 비교 시 비결정적)
+    partial = partial if pd.notna(partial) else DEFAULT_CONFIG["partial_profit_pct"]
+    target = target if pd.notna(target) else DEFAULT_CONFIG["profit_target_pct"]
     partial = round(max(3.0, min(20.0, partial)), 1)
     target = round(max(partial + 2.0, min(30.0, target)), 1)
     # 수익 구간 트레일링 스톱: 일간 변동성의 3배 (정상 노이즈 범위 밖에서만 발동)
