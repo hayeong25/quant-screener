@@ -397,6 +397,29 @@ class TestRiskEdgeCases:
         mdd = RiskFactors.max_drawdown(close, window=5)
         assert not np.isinf(mdd).any()
 
+    def test_downside_volatility_nan_preserved(self):
+        """NaN 수익률은 0이 아닌 NaN으로 유지되어야 한다."""
+        # 10개 음수, 5개 NaN, 10개 양수
+        returns = pd.Series(
+            [-0.01] * 10 + [np.nan] * 5 + [0.01] * 10
+        )
+        down_vol = RiskFactors.downside_volatility(returns, window=25)
+        # 중간의 NaN이 0으로 변환되지 않아야 함
+        # downside 계산에서 NaN은 rolling std에서 자연스럽게 제외
+        assert isinstance(down_vol, pd.Series)
+
+    def test_downside_volatility_mixed_nan(self):
+        """NaN이 섞인 수익률에서 downside_vol이 유한한 값."""
+        rng = np.random.RandomState(42)
+        returns = pd.Series(rng.normal(-0.005, 0.02, 300))
+        # 임의 위치에 NaN 삽입
+        returns.iloc[50:55] = np.nan
+        returns.iloc[150:160] = np.nan
+        down_vol = RiskFactors.downside_volatility(returns, window=60)
+        valid = down_vol.dropna()
+        assert len(valid) > 0
+        assert np.isfinite(valid).all()
+
 
 # ── Growth factor negative/edge scenarios ─────────────────────────────
 

@@ -61,5 +61,6 @@ class RiskFactors:
             returns: 일별 수익률 시계열
             window: 롤링 윈도우 (거래일)
         """
-        downside = returns.where(returns < 0, 0.0)
+        downside = returns.copy()
+        downside[returns >= 0] = 0.0  # NaN 유지 (where와 달리 NaN >= 0은 False)
         return downside.rolling(window=window).std() * np.sqrt(252)

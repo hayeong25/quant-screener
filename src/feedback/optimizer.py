@@ -164,8 +164,8 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
                 if days_since < OPTIMIZE_INTERVAL_DAYS:
                     logger.info("마지막 최적화 %d일 전 — 건너뜀", days_since)
                     return
-            except ValueError:
-                pass
+            except ValueError as e:
+                logger.debug("최적화 날짜 파싱 실패: %s", e)
 
     # 롤링 윈도우 적용 — 각 horizon별
     windowed = {}

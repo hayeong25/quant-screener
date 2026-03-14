@@ -148,8 +148,8 @@ def atomic_json_write(path: Path, data: dict) -> None:
     except BaseException:
         try:
             os.unlink(tmp_path)
-        except OSError:
-            pass
+        except OSError as e:
+            logger.debug("임시 JSON 파일 삭제 실패: %s", e)
         raise
 
 
@@ -165,6 +165,6 @@ def atomic_csv_write(path: Path, df: pd.DataFrame, **kwargs) -> None:
     except BaseException:
         try:
             os.unlink(tmp_path)
-        except OSError:
-            pass
+        except OSError as e:
+            logger.debug("임시 CSV 파일 삭제 실패: %s", e)
         raise

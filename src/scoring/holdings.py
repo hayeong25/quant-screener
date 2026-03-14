@@ -95,8 +95,8 @@ def _refresh_benchmarks_if_stale() -> None:
             INDUSTRY_BENCH, SECTOR_BENCH, MARKET_BENCH = _load_benchmarks()
             _BENCHMARKS_LOAD_MTIME = current_mtime
             logger.debug("동적 벤치마크 재로드 완료 (파일 갱신 감지)")
-    except OSError:
-        pass
+    except OSError as e:
+        logger.debug("벤치마크 파일 갱신 체크 실패: %s", e)
 
 
 # ── 상승 가능성 라벨 ─────────────────────────────────────────────────
