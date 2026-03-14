@@ -406,8 +406,8 @@ def compute_sell_signals(
 
     # ── 10) 과열 이격률 경고 (MA20 대비 급등) ──
     if len(ts) >= 20:
-        _ma20_val = float(ts.rolling(20).mean().iloc[-1])
-        if pd.notna(_ma20_val) and abs(_ma20_val) > 1e-10:
+        _ma20_val = safe_ma_value(ts, 20)
+        if _ma20_val is not None and abs(_ma20_val) > 1e-10:
             _gap_pct = (current / _ma20_val - 1) * 100
             # MA20 대비 +10% 이상 이격 = 과열 → 조정 경고
             if _gap_pct >= 10:

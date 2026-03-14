@@ -110,15 +110,19 @@ def detect_ma_crossover(
     if len(ts) < slow_window + 1:
         return False, False
 
-    fast_curr = safe_ma_value(ts, fast_window, -1)
-    slow_curr = safe_ma_value(ts, slow_window, -1)
-    fast_prev = safe_ma_value(ts, fast_window, -2)
-    slow_prev = safe_ma_value(ts, slow_window, -2)
+    # rolling()을 윈도우당 1회만 계산하여 2개 값 추출 (기존 4회 → 2회)
+    fast_ma = ts.rolling(fast_window).mean()
+    slow_ma = ts.rolling(slow_window).mean()
 
-    if any(v is None for v in [fast_curr, slow_curr, fast_prev, slow_prev]):
+    fast_curr_v = fast_ma.iloc[-1]
+    slow_curr_v = slow_ma.iloc[-1]
+    fast_prev_v = fast_ma.iloc[-2]
+    slow_prev_v = slow_ma.iloc[-2]
+
+    if any(pd.isna(v) for v in [fast_curr_v, slow_curr_v, fast_prev_v, slow_prev_v]):
         return False, False
 
-    golden_cross = fast_prev <= slow_prev and fast_curr > slow_curr
-    dead_cross = fast_prev >= slow_prev and fast_curr < slow_curr
+    golden_cross = bool(fast_prev_v <= slow_prev_v and fast_curr_v > slow_curr_v)
+    dead_cross = bool(fast_prev_v >= slow_prev_v and fast_curr_v < slow_curr_v)
 
     return golden_cross, dead_cross
