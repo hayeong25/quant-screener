@@ -66,6 +66,70 @@ def _sanitize_for_json(obj):
     return obj
 
 
+def load_latest_csv(
+    output_dir: Path,
+    prefix: str,
+    market_code: str = "US",
+) -> pd.DataFrame:
+    """output 디렉토리에서 최신 CSV 파일을 찾아 읽는다.
+
+    Args:
+        output_dir: 출력 디렉토리 경로
+        prefix: 파일명 접두사 (예: "screening", "factors", "trend_analysis")
+        market_code: 시장 코드 (예: "US", "KR")
+
+    Returns:
+        DataFrame (파일 없거나 에러 시 빈 DataFrame)
+    """
+    pattern = f"{prefix}_{market_code}_*.csv"
+    files = sorted(output_dir.glob(pattern), reverse=True)
+    if not files:
+        return pd.DataFrame()
+    return safe_read_csv(files[0])
+
+
+def load_checklist_data(
+    output_dir: Path,
+    market_code: str = "US",
+) -> tuple[set[str] | None, dict[str, dict], dict[str, dict]]:
+    """건전성 체크리스트용 screening/factors/trend 데이터를 로드한다.
+
+    Returns:
+        (screening_tickers, factors_map, trend_map)
+    """
+    screening_tickers: set[str] | None = None
+    factors_map: dict[str, dict] = {}
+    trend_map: dict[str, dict] = {}
+
+    try:
+        scr_df = load_latest_csv(output_dir, "screening", market_code)
+        if not scr_df.empty and len(scr_df.columns) > 0:
+            tcol = "ticker" if "ticker" in scr_df.columns else scr_df.columns[0]
+            screening_tickers = set(scr_df[tcol].astype(str).tolist())
+    except Exception as e:
+        logger.debug("체크리스트 screening 로드 실패: %s", e)
+
+    try:
+        fac_df = load_latest_csv(output_dir, "factors", market_code)
+        if not fac_df.empty and len(fac_df.columns) > 0:
+            tcol = "ticker" if "ticker" in fac_df.columns else fac_df.columns[0]
+            fac_df[tcol] = fac_df[tcol].astype(str)
+            factors_map = fac_df.set_index(tcol).to_dict("index")
+    except Exception as e:
+        logger.debug("체크리스트 factors 로드 실패: %s", e)
+
+    try:
+        trend_df = load_latest_csv(output_dir, "trend_analysis", market_code)
+        if not trend_df.empty and len(trend_df.columns) > 0:
+            tcol = "ticker" if "ticker" in trend_df.columns else trend_df.columns[0]
+            trend_df[tcol] = trend_df[tcol].astype(str)
+            trend_map = trend_df.set_index(tcol).to_dict("index")
+    except Exception as e:
+        logger.debug("체크리스트 trend 로드 실패: %s", e)
+
+    return screening_tickers, factors_map, trend_map
+
+
 def atomic_json_write(path: Path, data: dict) -> None:
     """JSON을 임시 파일에 쓴 후 원자적으로 교체한다 (크래시 시 파일 손상 방지)."""
     parent = path.parent

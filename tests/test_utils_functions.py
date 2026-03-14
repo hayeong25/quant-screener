@@ -12,6 +12,8 @@ from src.utils import (
     safe_float,
     _sanitize_for_json,
     atomic_csv_write,
+    load_latest_csv,
+    load_checklist_data,
 )
 
 
@@ -211,3 +213,78 @@ class TestAtomicCsvWrite:
         atomic_csv_write(p, pd.DataFrame({"a": [1]}))
         tmp_files = [f for f in tmp_path.iterdir() if f.suffix == ".tmp"]
         assert len(tmp_files) == 0
+
+
+# ── load_latest_csv ──────────────────────────────────────────────────
+
+class TestLoadLatestCsv:
+    def test_no_files(self, tmp_path):
+        result = load_latest_csv(tmp_path, "screening", "US")
+        assert result.empty
+
+    def test_loads_latest(self, tmp_path):
+        # 오래된 파일
+        old = tmp_path / "screening_US_20250101.csv"
+        old.write_text("ticker,score\nAAPL,60", encoding="utf-8-sig")
+        # 최신 파일
+        new = tmp_path / "screening_US_20250310.csv"
+        new.write_text("ticker,score\nMSFT,70", encoding="utf-8-sig")
+        result = load_latest_csv(tmp_path, "screening", "US")
+        assert result["ticker"].iloc[0] == "MSFT"
+
+    def test_kr_market(self, tmp_path):
+        p = tmp_path / "factors_KR_20250301.csv"
+        p.write_text("ticker,pe\n005930.KS,10", encoding="utf-8-sig")
+        result = load_latest_csv(tmp_path, "factors", "KR")
+        assert len(result) == 1
+
+    def test_corrupted_csv(self, tmp_path):
+        p = tmp_path / "screening_US_20250301.csv"
+        p.write_bytes(b"\x00\x01\x02\x03")
+        result = load_latest_csv(tmp_path, "screening", "US")
+        assert isinstance(result, pd.DataFrame)
+
+
+# ── load_checklist_data ──────────────────────────────────────────────
+
+class TestLoadChecklistData:
+    def test_empty_dir(self, tmp_path):
+        tickers, factors, trend = load_checklist_data(tmp_path, "US")
+        assert tickers is None
+        assert factors == {}
+        assert trend == {}
+
+    def test_with_screening(self, tmp_path):
+        p = tmp_path / "screening_US_20250301.csv"
+        p.write_text("ticker,score\nAAPL,70\nMSFT,65", encoding="utf-8-sig")
+        tickers, factors, trend = load_checklist_data(tmp_path, "US")
+        assert tickers == {"AAPL", "MSFT"}
+        assert factors == {}
+
+    def test_with_all_data(self, tmp_path):
+        (tmp_path / "screening_US_20250301.csv").write_text(
+            "ticker,score\nAAPL,70", encoding="utf-8-sig"
+        )
+        (tmp_path / "factors_US_20250301.csv").write_text(
+            "ticker,pe\nAAPL,15.0", encoding="utf-8-sig"
+        )
+        (tmp_path / "trend_analysis_US_20250301.csv").write_text(
+            "ticker,r_squared\nAAPL,0.85", encoding="utf-8-sig"
+        )
+        tickers, factors, trend = load_checklist_data(tmp_path, "US")
+        assert "AAPL" in tickers
+        assert "AAPL" in factors
+        assert "AAPL" in trend
+        assert abs(factors["AAPL"]["pe"] - 15.0) < 1e-6
+
+    def test_kr_market(self, tmp_path):
+        (tmp_path / "screening_KR_20250301.csv").write_text(
+            "ticker,score\n005930.KS,80", encoding="utf-8-sig"
+        )
+        tickers, _, _ = load_checklist_data(tmp_path, "KR")
+        assert "005930.KS" in tickers
+
+    def test_empty_csv_handled(self, tmp_path):
+        (tmp_path / "screening_US_20250301.csv").write_text("", encoding="utf-8-sig")
+        tickers, factors, trend = load_checklist_data(tmp_path, "US")
+        assert tickers is None

@@ -25,6 +25,7 @@ _TIMING_SORT_ORDER = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
+from src.utils import load_checklist_data
 from src.scoring.timing import compute_timing_score, compute_target_price, compute_sell_target_prices, classify_buy_style, estimate_sell_date
 from src.scoring.holdings import (
     upside_label as _upside_label_fn,
@@ -1064,41 +1065,7 @@ if my_holdings:
 
     # 건전성 체크리스트용 데이터 로드 (screening, factors, trend)
     _output_dir = ROOT / "output"
-    _dash_screening_tickers: set[str] | None = None
-    _dash_factors_map: dict[str, dict] = {}
-    _dash_trend_map: dict[str, dict] = {}
-    try:
-        _scr_files = sorted(_output_dir.glob(f"screening_{_market_code}_*.csv"), reverse=True)
-        if _scr_files:
-            _scr_df = pd.read_csv(_scr_files[0], encoding="utf-8-sig")
-            if _scr_df.columns.empty:
-                raise ValueError("screening CSV 컬럼 없음")
-            _tcol = "ticker" if "ticker" in _scr_df.columns else _scr_df.columns[0]
-            _dash_screening_tickers = set(_scr_df[_tcol].astype(str).tolist())
-    except Exception as e:
-        logger.debug("체크리스트 screening 로드 실패: %s", e)
-    try:
-        _fac_files = sorted(_output_dir.glob(f"factors_{_market_code}_*.csv"), reverse=True)
-        if _fac_files:
-            _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8-sig")
-            if _fac_df.columns.empty:
-                raise ValueError("factors CSV 컬럼 없음")
-            _tcol = "ticker" if "ticker" in _fac_df.columns else _fac_df.columns[0]
-            _fac_df[_tcol] = _fac_df[_tcol].astype(str)
-            _dash_factors_map = _fac_df.set_index(_tcol).to_dict("index")
-    except Exception as e:
-        logger.debug("체크리스트 factors 로드 실패: %s", e)
-    try:
-        _trend_files = sorted(_output_dir.glob(f"trend_analysis_{_market_code}_*.csv"), reverse=True)
-        if _trend_files:
-            _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8-sig")
-            if _trend_df.columns.empty:
-                raise ValueError("trend CSV 컬럼 없음")
-            _tcol = "ticker" if "ticker" in _trend_df.columns else _trend_df.columns[0]
-            _trend_df[_tcol] = _trend_df[_tcol].astype(str)
-            _dash_trend_map = _trend_df.set_index(_tcol).to_dict("index")
-    except Exception as e:
-        logger.debug("체크리스트 trend 로드 실패: %s", e)
+    _dash_screening_tickers, _dash_factors_map, _dash_trend_map = load_checklist_data(_output_dir, _market_code)
 
     def _build_checklist_data(ticker: str) -> dict:
         """종목별 건전성 체크리스트 데이터 조립."""

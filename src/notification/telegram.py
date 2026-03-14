@@ -21,6 +21,7 @@ import pandas as pd
 import yaml
 from dotenv import load_dotenv
 
+from src.utils import load_checklist_data
 from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import compute_holding_score
 from src.scoring.etf_scoring import compute_etf_score, compute_kr_etf_div_beta
@@ -423,41 +424,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
     # 건전성 체크리스트용 데이터 로드 (screening, factors, trend)
     _market_code = "KR" if market == "KR" else "US"
     _output_dir = PROJECT_ROOT / "output"
-    _screening_tickers: set[str] | None = None
-    _factors_map: dict[str, dict] = {}
-    _trend_map: dict[str, dict] = {}
-    try:
-        _scr_files = sorted(_output_dir.glob(f"screening_{_market_code}_*.csv"), reverse=True)
-        if _scr_files:
-            _scr_df = pd.read_csv(_scr_files[0], encoding="utf-8-sig")
-            if _scr_df.columns.empty:
-                raise ValueError("screening CSV 컬럼 없음")
-            _tcol = "ticker" if "ticker" in _scr_df.columns else _scr_df.columns[0]
-            _screening_tickers = set(_scr_df[_tcol].astype(str).tolist())
-    except Exception as e:
-        logger.debug("체크리스트 screening 로드 실패: %s", e)
-    try:
-        _fac_files = sorted(_output_dir.glob(f"factors_{_market_code}_*.csv"), reverse=True)
-        if _fac_files:
-            _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8-sig")
-            if _fac_df.columns.empty:
-                raise ValueError("factors CSV 컬럼 없음")
-            _tcol = "ticker" if "ticker" in _fac_df.columns else _fac_df.columns[0]
-            _fac_df[_tcol] = _fac_df[_tcol].astype(str)
-            _factors_map = _fac_df.set_index(_tcol).to_dict("index")
-    except Exception as e:
-        logger.debug("체크리스트 factors 로드 실패: %s", e)
-    try:
-        _trend_files = sorted(_output_dir.glob(f"trend_analysis_{_market_code}_*.csv"), reverse=True)
-        if _trend_files:
-            _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8-sig")
-            if _trend_df.columns.empty:
-                raise ValueError("trend CSV 컬럼 없음")
-            _tcol = "ticker" if "ticker" in _trend_df.columns else _trend_df.columns[0]
-            _trend_df[_tcol] = _trend_df[_tcol].astype(str)
-            _trend_map = _trend_df.set_index(_tcol).to_dict("index")
-    except Exception as e:
-        logger.debug("체크리스트 trend 로드 실패: %s", e)
+    _screening_tickers, _factors_map, _trend_map = load_checklist_data(_output_dir, _market_code)
 
     if market == "KR":
         fx = 1.0
