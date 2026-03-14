@@ -275,6 +275,9 @@ def _get_macro_features(macro_signals: dict | None = None) -> dict[str, float]:
         features["fear_greed_extreme_greed"] = 0.0
 
     # VIX (yfinance)
+    features["vix_level"] = 20.0
+    features["vix_above_ma20"] = 0.0
+    features["vix_high"] = 0.0
     try:
         import yfinance as yf
         vix_data = yf.download("^VIX", period="1mo", progress=False, timeout=10)
@@ -302,6 +305,8 @@ def _get_macro_features(macro_signals: dict | None = None) -> dict[str, float]:
     features["market_breadth"] = 0.0
 
     # 달러 강세 지표 (DXY)
+    features["dxy_level"] = 100.0
+    features["dxy_strengthening"] = 0.0
     try:
         import yfinance as yf
         dxy = yf.download("DX-Y.NYB", period="1mo", progress=False, timeout=10)

@@ -311,3 +311,42 @@ class TestWalkForwardSplitEdge:
         splits = list(_walk_forward_split(200))
         for train_idx, val_idx in splits:
             assert len(set(train_idx) & set(val_idx)) == 0
+
+
+# ── _get_macro_features VIX/DXY 빈 데이터 방어 ──────────────────────
+
+class TestGetMacroFeaturesVixDxyEmpty:
+    """VIX/DXY 데이터가 all-NaN일 때 fallback 값 사용 테스트."""
+
+    @patch("yfinance.download")
+    def test_vix_all_nan_uses_fallback(self, mock_download):
+        """VIX Close가 모두 NaN → fallback 20.0."""
+        idx = pd.date_range("2026-01-01", periods=5)
+        mock_download.return_value = pd.DataFrame(
+            {"Close": [np.nan] * 5}, index=idx
+        )
+        result = _get_macro_features(None)
+        assert result["vix_level"] == 20.0
+        assert result["vix_above_ma20"] == 0.0
+        assert result["vix_high"] == 0.0
+
+    @patch("yfinance.download")
+    def test_dxy_all_nan_uses_fallback(self, mock_download):
+        """DXY Close가 모두 NaN → fallback 100.0."""
+        # VIX는 정상, DXY만 all-NaN
+        idx = pd.date_range("2026-01-01", periods=5)
+        def side_effect(ticker, **kwargs):
+            if "VIX" in ticker:
+                return pd.DataFrame({"Close": [20.0] * 5}, index=idx)
+            return pd.DataFrame({"Close": [np.nan] * 5}, index=idx)
+        mock_download.side_effect = side_effect
+        result = _get_macro_features(None)
+        assert result["dxy_level"] == 100.0
+        assert result["dxy_strengthening"] == 0.0
+
+    @patch("yfinance.download")
+    def test_vix_empty_dataframe_uses_fallback(self, mock_download):
+        """VIX 빈 DataFrame → fallback."""
+        mock_download.return_value = pd.DataFrame()
+        result = _get_macro_features(None)
+        assert result["vix_level"] == 20.0
