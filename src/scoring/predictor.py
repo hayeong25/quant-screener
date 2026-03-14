@@ -858,7 +858,16 @@ def predict_returns(
     pred_cols = [c for c in result.columns if c.startswith("pred_") and c.endswith("d")]
     prob_cols = [c for c in result.columns if c.startswith("prob_up_")]
     if pred_cols:
-        weights_h = [int(c.split("_")[1].replace("d", "")) for c in pred_cols]
+        weights_h = []
+        for c in pred_cols:
+            parts = c.split("_")
+            if len(parts) >= 2:
+                try:
+                    weights_h.append(int(parts[1].replace("d", "")))
+                except ValueError:
+                    weights_h.append(1)
+            else:
+                weights_h.append(1)
         wsum = sum(weights_h)
         result["pred_return"] = sum(result[c] * (w / wsum) for c, w in zip(pred_cols, weights_h))
 
