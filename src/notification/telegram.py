@@ -162,7 +162,7 @@ def _send_message(text: str, parse_mode: str = "HTML", _retries: int = 3) -> boo
             time.sleep(wait)
             continue
         except Exception as e:
-            logger.error("텔레그램 전송 실패: %s", e, exc_info=True)
+            logger.error("텔레그램 전송 실패: %s", type(e).__name__)
             return False
     logger.error("텔레그램 전송 실패: %d회 재시도 후 포기", _retries)
     return False
@@ -812,12 +812,12 @@ def send_screening_alert(market: str = "US") -> bool:
     _regime_line = ""
     if _regime_label:
         _parts = [f"{_regime_emoji}{_regime_label}"]
-        if _vix_val and pd.notna(_vix_val):
+        if _vix_val and pd.notna(_vix_val) and abs(float(_vix_val)) < 1e6:
             _parts.append(f"VIX {_vix_val:.1f}")
-        if _fg_val and pd.notna(_fg_val):
+        if _fg_val and pd.notna(_fg_val) and abs(float(_fg_val)) < 1e6:
             _parts.append(f"F&amp;G {_fg_val:.0f}")
         _breadth_val = meta.get("market_breadth_pct", 0)
-        if _breadth_val and pd.notna(_breadth_val):
+        if _breadth_val and pd.notna(_breadth_val) and abs(float(_breadth_val)) < 1e6:
             _parts.append(f"광폭 {_breadth_val:.0f}%")
         _regime_line = f"🌐 {' | '.join(_parts)}"
 
@@ -863,7 +863,8 @@ def send_screening_alert(market: str = "US") -> bool:
         for sa in _sell_display:
             _esc_name = html_mod.escape(sa["name"])
             _esc_tk = html_mod.escape(sa.get("ticker", ""))
-            _pnl = float(sa['pnl_pct']) if pd.notna(sa.get('pnl_pct')) else 0
+            _pnl_raw = sa.get('pnl_pct', 0)
+            _pnl = float(_pnl_raw) if pd.notna(_pnl_raw) and abs(float(_pnl_raw)) < 1e6 else 0.0
             _pnl_tag = "익절" if _pnl > 0 else "손절"
             _action = sa.get("action", "전량 매도")
             _sell_pct = sa.get("sell_pct", 0)
@@ -889,8 +890,10 @@ def send_screening_alert(market: str = "US") -> bool:
             _esc_name = html_mod.escape(fu["name"])
             _esc_tk = html_mod.escape(fu["ticker"])
             _prev_date = fu.get("prev_date", "")
-            _cur_pnl = float(fu.get("current_pnl_pct", 0))
-            _pnl_chg = float(fu.get("pnl_change", 0))
+            _cur_pnl_raw = fu.get("current_pnl_pct", 0)
+            _cur_pnl = float(_cur_pnl_raw) if pd.notna(_cur_pnl_raw) and abs(float(_cur_pnl_raw)) < 1e6 else 0.0
+            _pnl_chg_raw = fu.get("pnl_change", 0)
+            _pnl_chg = float(_pnl_chg_raw) if pd.notna(_pnl_chg_raw) and abs(float(_pnl_chg_raw)) < 1e6 else 0.0
             _advice = fu.get("advice", "즉시 매도")
             _detail = fu.get("advice_detail", "")
 
