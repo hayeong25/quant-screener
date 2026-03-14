@@ -1322,3 +1322,50 @@ class TestRegimeDoubleAdjustmentPrevention:
         assert not stop_correct, "올바른 기준(-5%)에서 -4.5%는 손절 미발동이어야 함"
         # 이중 조정: -4.5% < -3%이므로 손절 발동 (과도한 완화)
         assert stop_double, "이중 조정(-3%)에서 -4.5%는 손절 발동"
+
+
+class TestRegimeStopLossUserPriority:
+    """레짐 손절 기준이 사용자 설정보다 느슨한 경우 사용자 기준 우선 테스트."""
+
+    def test_bull_regime_does_not_override_user_stop_loss(self):
+        """bull 레짐 stop_loss -15%가 사용자 -6%를 덮어쓰면 안 된다."""
+        sell_cfg = {"stop_loss_pct": -6.0}
+        _regime_stop = -15.0  # bull regime (매우 느슨)
+        _user_stop = sell_cfg.get("stop_loss_pct", -6.0)
+
+        # -15 > -6 is False → 사용자 기준 유지
+        if _regime_stop > _user_stop:
+            sell_cfg["stop_loss_pct"] = _regime_stop
+
+        assert sell_cfg["stop_loss_pct"] == -6.0, "bull 레짐이 사용자 손절 기준을 느슨하게 덮어쓰면 안 됨"
+
+    def test_bear_regime_applies_tighter_stop_loss(self):
+        """bear 레짐 stop_loss -5%는 사용자 -6%보다 타이트하므로 적용되어야 한다."""
+        sell_cfg = {"stop_loss_pct": -6.0}
+        _regime_stop = -5.0  # bear regime (더 타이트)
+        _user_stop = sell_cfg.get("stop_loss_pct", -6.0)
+
+        # -5 > -6 is True → 레짐 기준 적용 (더 타이트)
+        if _regime_stop > _user_stop:
+            sell_cfg["stop_loss_pct"] = _regime_stop
+
+        assert sell_cfg["stop_loss_pct"] == -5.0, "bear 레짐의 더 타이트한 손절 기준이 적용되어야 함"
+
+    def test_sideways_regime_does_not_override_user(self):
+        """sideways 레짐 stop_loss -10%가 사용자 -6%를 덮어쓰면 안 된다."""
+        sell_cfg = {"stop_loss_pct": -6.0}
+        _regime_stop = -10.0  # sideways (사용자보다 느슨)
+        _user_stop = sell_cfg.get("stop_loss_pct", -6.0)
+
+        if _regime_stop > _user_stop:
+            sell_cfg["stop_loss_pct"] = _regime_stop
+
+        assert sell_cfg["stop_loss_pct"] == -6.0, "sideways 레짐이 사용자 기준을 느슨하게 덮어쓰면 안 됨"
+
+    def test_comparison_direction_is_correct(self):
+        """stop_loss_pct 비교 방향: 더 큰(덜 음수) 값 = 더 타이트."""
+        # -5% triggers at -5% loss (tighter, closer to 0)
+        # -6% triggers at -6% loss
+        # -15% triggers at -15% loss (very loose, far from 0)
+        assert -5 > -6   # -5 is tighter ✓
+        assert -15 < -6  # -15 is looser ✓

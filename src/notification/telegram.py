@@ -419,8 +419,16 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                 # meta에서 레짐 기반 stop_loss_pct를 직접 설정 → regime 파라미터 불필요
                 if sell_cfg is None:
                     sell_cfg = {}
-                sell_cfg["stop_loss_pct"] = _regime_stop
-                logger.debug("레짐 손절 기준 적용: %.1f%% (regime 이중조정 방지)", _regime_stop)
+                # 사용자 설정보다 느슨한 레짐 손절은 무시 (사용자 손절 기준 우선)
+                # stop_loss_pct: 덜 음수 = 더 타이트 (-5% > -6% → -5%가 더 빨리 발동)
+                _user_stop = sell_cfg.get("stop_loss_pct", -6.0)
+                if _regime_stop > _user_stop:
+                    # 레짐 기준이 더 타이트 → 적용 (bear: -5% > -6%)
+                    sell_cfg["stop_loss_pct"] = _regime_stop
+                    logger.debug("레짐 손절 기준 적용: %.1f%% (사용자 %.1f%%보다 타이트)", _regime_stop, _user_stop)
+                else:
+                    # 레짐 기준이 사용자보다 느슨 → 사용자 기준 유지 (bull: -15% < -6%)
+                    logger.debug("레짐 손절 %.1f%% < 사용자 %.1f%% → 사용자 기준 유지", _regime_stop, _user_stop)
                 # _regime_name을 빈 문자열로 유지하여 compute_sell_signals에서 재조정 방지
             else:
                 # meta에 stop_loss_pct 없으면 regime 파라미터로 조정 위임
