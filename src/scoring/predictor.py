@@ -282,6 +282,9 @@ def _get_macro_features(macro_signals: dict | None = None) -> dict[str, float]:
             _close = vix_data["Close"]
             if isinstance(_close, pd.DataFrame):
                 _close = _close.iloc[:, 0] if _close.shape[1] > 0 else pd.Series(dtype=float)
+            _close = _close.dropna()
+            if _close.empty:
+                raise ValueError("VIX Close 데이터 비어 있음")
             vix_now = float(_close.iloc[-1])
             vix_ma20 = float(_close.rolling(20).mean().iloc[-1]) if len(_close) >= 20 else vix_now
             features["vix_level"] = vix_now
@@ -306,6 +309,9 @@ def _get_macro_features(macro_signals: dict | None = None) -> dict[str, float]:
             _dc = dxy["Close"]
             if isinstance(_dc, pd.DataFrame):
                 _dc = _dc.iloc[:, 0] if _dc.shape[1] > 0 else pd.Series(dtype=float)
+            _dc = _dc.dropna()
+            if _dc.empty:
+                raise ValueError("DXY Close 데이터 비어 있음")
             features["dxy_level"] = float(_dc.iloc[-1])
             dxy_ma = float(_dc.rolling(20).mean().iloc[-1]) if len(_dc) >= 20 else features["dxy_level"]
             features["dxy_strengthening"] = 1.0 if features["dxy_level"] > dxy_ma else 0.0
