@@ -288,7 +288,7 @@ def compute_sell_signals(
             # _daily_ret은 트레일링 스톱 블록에서 이미 계산됨 (중복 제거)
             if len(_daily_ret) >= 5:
                 recent_vol = float(_daily_ret.iloc[-5:].std())
-                avg_vol = float(_daily_ret.std())
+                avg_vol = _daily_vol if len(_daily_ret) > 10 else float(_daily_ret.std())
                 last_ret = float(_daily_ret.iloc[-1])
                 # 최근 5일 변동성이 평균의 2배 이상 + 하락 중
                 if avg_vol > 0 and recent_vol / avg_vol > 2.0 and last_ret < -0.01:

@@ -1222,7 +1222,11 @@ if _trade_csv.exists():
 
     @st.cache_data(ttl=3600)
     def _load_trades() -> pd.DataFrame:
-        tdf = pd.read_csv(_trade_csv, encoding="utf-8-sig", on_bad_lines="skip")
+        try:
+            tdf = pd.read_csv(_trade_csv, encoding="utf-8-sig", on_bad_lines="skip")
+        except (pd.errors.ParserError, pd.errors.EmptyDataError, OSError) as e:
+            logger.warning("매도 거래 CSV 로드 실패: %s", e)
+            return pd.DataFrame()
         tdf["date"] = pd.to_datetime(tdf["date"], errors="coerce")
         return tdf
 
