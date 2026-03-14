@@ -603,3 +603,71 @@ class TestEstimateSellDateProperties:
         result = estimate_sell_date("스윙(1~4주)", prices)
         if result:
             assert "/" in result
+
+
+# ── _compute_dynamic_profit_targets 속성 테스트 ──────────────────────
+
+from src.scoring.sell_signals import _compute_dynamic_profit_targets
+
+
+class TestDynamicProfitTargetProperties:
+    """동적 익절 기준의 수학적 불변식 검증."""
+
+    @given(prices=price_series)
+    @settings(max_examples=50)
+    def test_partial_less_than_target(self, prices):
+        """부분 익절 기준은 항상 목표 수익률보다 낮다."""
+        assume(len(prices) >= 45)
+        partial, target, trailing = _compute_dynamic_profit_targets(prices)
+        assert partial < target, f"partial {partial} >= target {target}"
+
+    @given(prices=price_series)
+    @settings(max_examples=50)
+    def test_all_positive(self, prices):
+        """모든 기준값은 양수."""
+        assume(len(prices) >= 45)
+        partial, target, trailing = _compute_dynamic_profit_targets(prices)
+        assert partial > 0
+        assert target > 0
+        assert trailing > 0
+
+    @given(prices=price_series)
+    @settings(max_examples=50)
+    def test_partial_bounded(self, prices):
+        """부분 익절은 3~20% 범위."""
+        assume(len(prices) >= 45)
+        partial, _, _ = _compute_dynamic_profit_targets(prices)
+        assert 3.0 <= partial <= 20.0, f"partial {partial} out of [3, 20]"
+
+    @given(prices=price_series)
+    @settings(max_examples=50)
+    def test_target_bounded(self, prices):
+        """목표 수익률은 5~30% 범위 (partial+2 이상)."""
+        assume(len(prices) >= 45)
+        partial, target, _ = _compute_dynamic_profit_targets(prices)
+        assert target >= partial + 2.0, f"target {target} < partial+2 ({partial + 2})"
+        assert target <= 30.0, f"target {target} > 30"
+
+    @given(prices=price_series)
+    @settings(max_examples=50)
+    def test_trailing_bounded(self, prices):
+        """트레일링 스톱은 3~10% 범위."""
+        assume(len(prices) >= 45)
+        _, _, trailing = _compute_dynamic_profit_targets(prices)
+        assert 3.0 <= trailing <= 10.0, f"trailing {trailing} out of [3, 10]"
+
+    def test_short_series_returns_defaults(self):
+        """40일 미만은 기본값 반환."""
+        ts = pd.Series([100 + i * 0.1 for i in range(30)])
+        partial, target, trailing = _compute_dynamic_profit_targets(ts)
+        assert partial == 8.0
+        assert target == 15.0
+        assert trailing == 5.0
+
+    def test_constant_price_uses_fallback(self):
+        """변동 없는 가격은 변동성 기반 fallback 사용."""
+        ts = pd.Series([100.0] * 60)
+        partial, target, trailing = _compute_dynamic_profit_targets(ts)
+        assert partial == 3.0  # 최소 바운드
+        assert target >= partial + 2.0
+        assert trailing == 3.0  # 최소 바운드
