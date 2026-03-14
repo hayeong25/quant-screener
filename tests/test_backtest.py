@@ -498,3 +498,58 @@ class TestMDDEdgeCases:
         returns = pd.Series([0.0, 0.0, 0.0])
         mdd = PerformanceMetrics.max_drawdown(returns)
         assert mdd == pytest.approx(0.0, abs=1e-10)
+
+
+class TestCalmarEdgeCases:
+    """Calmar 비율 엣지 케이스."""
+
+    def test_tiny_mdd_returns_zero(self):
+        """극소 MDD → Calmar = 0 (비현실적 값 방지)."""
+        returns = pd.Series([0.0001] * 252)
+        calmar = PerformanceMetrics.calmar_ratio(returns)
+        assert calmar == 0.0
+
+    def test_normal_calmar(self):
+        """정상적인 수익/MDD → 합리적 Calmar."""
+        np.random.seed(42)
+        returns = pd.Series(np.random.normal(0.001, 0.01, 252))
+        calmar = PerformanceMetrics.calmar_ratio(returns)
+        assert -100 <= calmar <= 100
+
+    def test_calmar_capped_at_100(self):
+        """Calmar가 100을 초과하지 않음."""
+        returns = pd.Series([0.01] * 100 + [-0.001] + [0.01] * 151)
+        calmar = PerformanceMetrics.calmar_ratio(returns)
+        assert calmar <= 100.0
+
+
+class TestBacktestAllNaNScores:
+    """백테스트 엔진 all-NaN 점수 처리."""
+
+    def test_all_nan_scores_skip_rebalancing(self):
+        """모든 종목의 composite_score가 NaN이면 리밸런싱 건너뜀."""
+        dates = pd.bdate_range("2024-01-01", periods=260, freq="B")
+        tickers = ["AAA", "BBB", "CCC"]
+
+        np.random.seed(42)
+        prices = pd.DataFrame(
+            {t: 100 + np.cumsum(np.random.normal(0, 1, len(dates))) for t in tickers},
+            index=dates,
+        )
+
+        # MultiIndex(date, ticker) 형태의 signals DataFrame
+        scoring_dates = dates[::21][:4]
+        rows = []
+        for d in scoring_dates:
+            for t in tickers:
+                rows.append((d, t))
+        idx = pd.MultiIndex.from_tuples(rows, names=["date", "ticker"])
+        signals = pd.DataFrame(
+            {"composite_score": [np.nan] * len(rows), "rank": [1] * len(rows)},
+            index=idx,
+        )
+
+        engine = BacktestEngine()
+        result = engine.run(signals=signals, prices=prices, top_n=2, rebalance_freq="M")
+        assert isinstance(result, BacktestResult)
+        assert len(result.trades) == 0

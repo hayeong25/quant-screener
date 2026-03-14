@@ -149,6 +149,10 @@ class BacktestEngine:
             if "composite_score" not in day_scores.columns:
                 continue
 
+            # 유효 점수가 없으면 건너뜀 (nlargest는 all-NaN에도 비어있지 않은 결과 반환)
+            _valid_scores = day_scores["composite_score"].dropna()
+            if _valid_scores.empty:
+                continue
             top_stocks = day_scores.nlargest(top_n, "composite_score")
             if top_stocks.empty:
                 continue

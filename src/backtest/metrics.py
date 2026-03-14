@@ -78,9 +78,11 @@ class PerformanceMetrics:
     def calmar_ratio(returns: pd.Series) -> float:
         """칼마 비율 = CAGR / |MDD|."""
         mdd = PerformanceMetrics.max_drawdown(returns)
-        if abs(mdd) < 1e-10:
+        if abs(mdd) < 1e-4:
             return 0.0
-        return PerformanceMetrics.cagr(returns) / abs(mdd)
+        calmar = PerformanceMetrics.cagr(returns) / abs(mdd)
+        # 극단적 MDD에서 비현실적 Calmar 방지 (합리적 범위: -100 ~ 100)
+        return float(max(min(calmar, 100.0), -100.0))
 
     @classmethod
     def calculate_all(
