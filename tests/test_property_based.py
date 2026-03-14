@@ -522,3 +522,84 @@ class TestConsecutiveDownProperties:
         mono_up = pd.Series(sorted(prices.values))
         count = _count_consecutive_down(mono_up)
         assert count == 0
+
+
+# ── classify_buy_style 속성 ──────────────────────────────────────
+
+
+from src.scoring.timing import classify_buy_style, estimate_sell_date
+
+
+class TestClassifyBuyStyleProperties:
+    """classify_buy_style의 속성 기반 불변식."""
+
+    VALID_STYLES = {"단타", "스윙(1~4주)", "장기보유", "판단 불가"}
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_returns_valid_style(self, prices):
+        """스타일은 항상 유효한 값이다."""
+        style, reason = classify_buy_style(prices)
+        assert style in self.VALID_STYLES
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_returns_nonempty_reason(self, prices):
+        """근거 문자열은 항상 비어있지 않다."""
+        _, reason = classify_buy_style(prices)
+        assert isinstance(reason, str) and len(reason) > 0
+
+    @given(
+        prices=price_series,
+        q=st.floats(min_value=0, max_value=100, allow_nan=False),
+        v=st.floats(min_value=0, max_value=100, allow_nan=False),
+        g=st.floats(min_value=0, max_value=100, allow_nan=False),
+    )
+    @settings(max_examples=30)
+    def test_with_random_factor_scores(self, prices, q, v, g):
+        """임의의 팩터 점수에서도 유효한 스타일을 반환한다."""
+        assume(len(prices) >= 20)
+        fs = {"score_quality": q, "score_value": v, "score_growth": g}
+        style, reason = classify_buy_style(prices, factor_scores=fs)
+        assert style in self.VALID_STYLES
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_short_series_returns_unknown(self, prices):
+        """20일 미만 시계열은 '판단 불가'이다."""
+        short = prices.iloc[:15]
+        if len(short) < 20:
+            style, _ = classify_buy_style(short)
+            assert style == "판단 불가"
+
+
+class TestEstimateSellDateProperties:
+    """estimate_sell_date의 속성 기반 불변식."""
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_long_term_returns_empty(self, prices):
+        """장기보유 스타일은 항상 빈 문자열을 반환한다."""
+        result = estimate_sell_date("장기보유", prices)
+        assert result == ""
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_short_term_returns_date_format(self, prices):
+        """단타 스타일은 MM/DD 형식 또는 빈 문자열을 반환한다."""
+        assume(len(prices) >= 10)
+        result = estimate_sell_date("단타", prices)
+        if result:
+            assert "/" in result
+            parts = result.split("/")
+            assert len(parts) == 2
+            assert parts[0].isdigit() and parts[1].isdigit()
+
+    @given(prices=price_series)
+    @settings(max_examples=30)
+    def test_swing_returns_date_format(self, prices):
+        """스윙 스타일은 MM/DD 형식 또는 빈 문자열을 반환한다."""
+        assume(len(prices) >= 10)
+        result = estimate_sell_date("스윙(1~4주)", prices)
+        if result:
+            assert "/" in result
