@@ -216,6 +216,8 @@ def _compute_ticker_blacklist(acc: pd.DataFrame, horizon: int = 7) -> dict[str, 
 
     3회 이상 추천되고 평균 수익률이 -3% 미만인 종목에 페널티.
     """
+    if acc.empty or "horizon_days" not in acc.columns:
+        return {}
     h = acc[acc["horizon_days"] == horizon]
     if h.empty:
         return {}
