@@ -363,7 +363,7 @@ def compute_sell_signals(
 
         # 체크 ④: RSI 과매도 + 반등 없음 (RSI < 35 & 최근 3일 연속 하락)
         if len(ts) >= 20:
-            _cl_rsi = compute_rsi(ts)
+            _cl_rsi = rsi  # 이미 블록 ④ 위에서 compute_rsi(ts) 계산됨 (중복 호출 제거)
             if _cl_rsi < 35:
                 _still_falling = True
                 if len(ts) >= 4:
@@ -425,7 +425,7 @@ def compute_sell_signals(
 
     # ── 12) RSI 베어리시 다이버전스 ──
     if len(ts) >= 34:
-        _rsi_now = compute_rsi(ts)
+        _rsi_now = rsi  # 이미 블록 ④에서 compute_rsi(ts) 계산됨 (중복 호출 제거)
         _rsi_20ago = compute_rsi(ts.iloc[:-20]) if len(ts) >= 40 else _rsi_now
         _price_now = float(ts.iloc[-1])
         _price_20ago = float(ts.iloc[-20]) if len(ts) >= 20 else _price_now
@@ -624,11 +624,21 @@ def analyze_followup_sell(
             "rebound_target_date": "",
         }
 
+    # MA50/MA200 사전 계산 (데스크로스 + 반등 분석에서 재사용)
+    _ma50_v: float | None = None
+    _ma200_v: float | None = None
+    if len(ts) >= 200:
+        _ma50_s = ts.rolling(50).mean()
+        _ma200_s = ts.rolling(200).mean()
+        _ma50_v = float(_ma50_s.iloc[-1]) if pd.notna(_ma50_s.iloc[-1]) else None
+        _ma200_v = float(_ma200_s.iloc[-1]) if pd.notna(_ma200_s.iloc[-1]) else None
+    elif len(ts) >= 50:
+        _ma50_raw = ts.rolling(50).mean().iloc[-1]
+        _ma50_v = float(_ma50_raw) if pd.notna(_ma50_raw) else None
+
     # 3) MA50 < MA200 (데스크로스 상태) + 손실 중 → 즉시 매도
-    if len(ts) >= 200 and pnl_pct < 0:
-        _ma50 = ts.rolling(50).mean().iloc[-1]
-        _ma200 = ts.rolling(200).mean().iloc[-1]
-        if pd.notna(_ma50) and pd.notna(_ma200) and float(_ma50) < float(_ma200):
+    if _ma50_v is not None and _ma200_v is not None and pnl_pct < 0:
+        if _ma50_v < _ma200_v:
             return {
                 "advice": "즉시 매도",
                 "advice_detail": (
@@ -644,20 +654,14 @@ def analyze_followup_sell(
     _rsi = compute_rsi(ts) if len(ts) >= 20 else 50
     _oversold = _rsi < 35
 
-    # 골든크로스/MA200 위 여부
+    # 골든크로스/MA200 위 여부 (위에서 사전 계산된 _ma50_v, _ma200_v 재사용)
     _above_ma200 = False
     _has_golden_cross = False
-    if len(ts) >= 200:
-        _ma50_s = ts.rolling(50).mean()
-        _ma200_s = ts.rolling(200).mean()
-        _ma50_v = float(_ma50_s.iloc[-1]) if pd.notna(_ma50_s.iloc[-1]) else None
-        _ma200_v = float(_ma200_s.iloc[-1]) if pd.notna(_ma200_s.iloc[-1]) else None
-        _has_golden_cross = (_ma50_v is not None and _ma200_v is not None and _ma50_v > _ma200_v)
-        _above_ma200 = (_ma200_v is not None and current > _ma200_v)
-    elif len(ts) >= 50:
-        _ma50_raw = ts.rolling(50).mean().iloc[-1]
-        _ma50_v = float(_ma50_raw) if pd.notna(_ma50_raw) else None
-        _above_ma200 = (_ma50_v is not None and current > _ma50_v)
+    if _ma50_v is not None and _ma200_v is not None:
+        _has_golden_cross = (_ma50_v > _ma200_v)
+        _above_ma200 = (current > _ma200_v)
+    elif _ma50_v is not None:
+        _above_ma200 = (current > _ma50_v)
 
     # 반등 판정
     rebound_signals = []
