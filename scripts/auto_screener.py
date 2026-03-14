@@ -1392,12 +1392,14 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     }
     # 스코어링 분포 요약
     _score_cats = [c for c in screening.columns if c.startswith("score_")]
-    if _score_cats and "composite_score" in screening.columns:
+    if _score_cats and "composite_score" in screening.columns and len(screening) >= 2:
+        def _safe_round(val, n=1):
+            return round(float(val), n) if pd.notna(val) and np.isfinite(val) else 0.0
         meta["score_summary"] = {
-            "composite_mean": round(float(screening["composite_score"].mean()), 1),
-            "composite_std": round(float(screening["composite_score"].std()), 1),
-            "composite_min": round(float(screening["composite_score"].min()), 1),
-            "composite_max": round(float(screening["composite_score"].max()), 1),
+            "composite_mean": _safe_round(screening["composite_score"].mean()),
+            "composite_std": _safe_round(screening["composite_score"].std()),
+            "composite_min": _safe_round(screening["composite_score"].min()),
+            "composite_max": _safe_round(screening["composite_score"].max()),
         }
 
     if regime_info is not None:
@@ -1412,7 +1414,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         meta["macro"] = {
             k: (round(v, 4) if isinstance(v, float) else v)
             for k, v in macro_signals.items()
-            if not (isinstance(v, float) and np.isnan(v))
+            if not (isinstance(v, float) and (np.isnan(v) or np.isinf(v)))
         }
 
     if not _validate_and_save_results(screening, portfolio, factor_df, trend,
