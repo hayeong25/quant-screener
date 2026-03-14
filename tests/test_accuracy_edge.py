@@ -149,3 +149,46 @@ class TestEvaluateAccuracy:
             index=dates,
         )
         evaluate_accuracy(prices, spy, tmp_path, "US")
+
+
+class TestAccuracyRangeIndexSafety:
+    """RangeIndex (비DatetimeIndex) 가격 데이터 방어 테스트."""
+
+    def test_empty_spy_series_no_crash(self, tmp_path):
+        """SPY가 빈 DataFrame → RangeIndex, .tz 접근 시 crash 없음."""
+        fb_dir = tmp_path / "feedback"
+        fb_dir.mkdir()
+        hist_path = fb_dir / "recommendation_history_US.csv"
+        hist_path.write_text(
+            "date,ticker,composite_score\n"
+            "20250101,AAPL,85.0\n",
+            encoding="utf-8",
+        )
+
+        dates = pd.bdate_range("2025-01-01", periods=50)
+        prices = pd.DataFrame(
+            {"AAPL": np.random.RandomState(42).normal(100, 1, 50)},
+            index=dates,
+        )
+        spy_empty = pd.DataFrame()
+        evaluate_accuracy(prices, spy_empty, tmp_path, "US")
+
+    def test_empty_spy_dataframe_with_columns_no_crash(self, tmp_path):
+        """SPY DataFrame에 컬럼은 있으나 행이 없을 때 crash 없음."""
+        fb_dir = tmp_path / "feedback"
+        fb_dir.mkdir()
+        hist_path = fb_dir / "recommendation_history_US.csv"
+        hist_path.write_text(
+            "date,ticker,composite_score\n"
+            "20250101,AAPL,85.0\n",
+            encoding="utf-8",
+        )
+
+        dates = pd.bdate_range("2025-01-01", periods=50)
+        prices = pd.DataFrame(
+            {"AAPL": np.random.RandomState(42).normal(100, 1, 50)},
+            index=dates,
+        )
+        # 컬럼은 있지만 행이 없는 DataFrame → RangeIndex 아닌 빈 DatetimeIndex
+        spy_empty_rows = pd.DataFrame({"Close": pd.Series(dtype=float)})
+        evaluate_accuracy(prices, spy_empty_rows, tmp_path, "US")

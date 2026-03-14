@@ -99,7 +99,7 @@ def evaluate_accuracy(
         spy_series = spy_prices
     spy_valid = spy_series.dropna()
     # tz 정규화도 루프 밖에서 1회만
-    if spy_valid.index.tz is not None:
+    if hasattr(spy_valid.index, "tz") and spy_valid.index.tz is not None:
         spy_valid = spy_valid.copy()
         spy_valid.index = spy_valid.index.tz_localize(None)
 
@@ -116,7 +116,7 @@ def evaluate_accuracy(
         if tp.empty:
             _ticker_cache[ticker] = None  # type: ignore[assignment]
             return None
-        if tp.index.tz is not None:
+        if hasattr(tp.index, "tz") and tp.index.tz is not None:
             tp = tp.copy()
             tp.index = tp.index.tz_localize(None)
         _ticker_cache[ticker] = tp

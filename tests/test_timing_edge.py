@@ -357,3 +357,30 @@ class TestTimingScoreLongSeries:
         ]))
         label, score, rsi, pct = compute_timing_score(ts)
         assert -3 <= score <= 3  # just ensure no crash
+
+
+class TestMacdNanSafety:
+    """MACD histogram NaN 안전성 테스트."""
+
+    def test_macd_with_nan_values_returns_floats(self):
+        """시계열에 NaN이 포함되어도 float 반환."""
+        ts = pd.Series([np.nan] * 10 + list(range(30)))
+        h1, h2 = compute_macd_crossover(ts)
+        assert isinstance(h1, float)
+        assert isinstance(h2, float)
+        assert not np.isnan(h1)
+        assert not np.isnan(h2)
+
+    def test_macd_all_nan_returns_zeros(self):
+        """전체 NaN 시계열 → (0.0, 0.0)."""
+        ts = pd.Series([np.nan] * 40)
+        h1, h2 = compute_macd_crossover(ts)
+        assert h1 == 0.0
+        assert h2 == 0.0
+
+    def test_macd_mostly_nan_returns_finite(self):
+        """대부분 NaN + 소수 유효값 → finite 반환."""
+        ts = pd.Series([np.nan] * 35 + [100.0, 101.0, 99.0, 100.5, 102.0])
+        h1, h2 = compute_macd_crossover(ts)
+        assert np.isfinite(h1)
+        assert np.isfinite(h2)

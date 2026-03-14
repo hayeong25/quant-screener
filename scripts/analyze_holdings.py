@@ -10,6 +10,9 @@ import yfinance as yf
 import logging
 import yaml
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from src.utils import DEFAULT_FX_RATE_KRW
 
 logger = logging.getLogger(__name__)
 
@@ -66,12 +69,12 @@ elif _fx_source == "naver":
         fx_rate = float(fx.values.flat[-2])
         _fx_source = "prev_close(폴백)"
     else:
-        fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else 1450
+        fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else DEFAULT_FX_RATE_KRW
         _fx_source = "spot(폴백)"
 elif _fx_source == "spot":
-    fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else 1450
+    fx_rate = float(fx.values.flat[-1]) if len(fx) > 0 else DEFAULT_FX_RATE_KRW
 else:  # prev_close
-    fx_rate = float(fx.values.flat[-2]) if len(fx) >= 2 else (float(fx.values.flat[-1]) if len(fx) > 0 else 1450)
+    fx_rate = float(fx.values.flat[-2]) if len(fx) >= 2 else (float(fx.values.flat[-1]) if len(fx) > 0 else DEFAULT_FX_RATE_KRW)
 print(f"환율: {fx_rate:.2f}원/$ ({_fx_source})")
 
 def _fetch_naver_stock_prices(tickers_list):

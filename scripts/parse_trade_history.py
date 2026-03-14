@@ -25,95 +25,88 @@ def parse_trade_pdf(pdf_path: str | Path, password: str = "970624") -> list[dict
     import pdfplumber
 
     records: list[dict] = []
-    pdf = pdfplumber.open(str(pdf_path), password=password)
 
     currency = "KRW"
 
-    for page in pdf.pages:
-        text = page.extract_text()
-        if not text:
-            continue
-
-        for line in text.split("\n"):
-            # 통화 섹션 감지
-            if "원화 거래내역" in line:
-                currency = "KRW"
-                continue
-            if "달러 거래내역" in line:
-                currency = "USD"
+    with pdfplumber.open(str(pdf_path), password=password) as pdf:
+        for page in pdf.pages:
+            text = page.extract_text()
+            if not text:
                 continue
 
-            # 보조행 건너뛰기
-            if line.strip().startswith("($"):
-                continue
-            if "거래일자" in line and "거래구분" in line:
-                continue
-            if "수량단위" in line or "발급" in line:
-                continue
+            for line in text.split("\n"):
+                # 통화 섹션 감지
+                if "원화 거래내역" in line:
+                    currency = "KRW"
+                    continue
+                if "달러 거래내역" in line:
+                    currency = "USD"
+                    continue
 
-            # 거래 데이터행: YYYY.MM.DD 구매|판매 ...
-            m = re.match(r"(\d{4}\.\d{2}\.\d{2})\s+(구매|판매)\s+", line)
-            if not m:
-                continue
+                # 보조행 건너뛰기
+                if line.strip().startswith("($"):
+                    continue
+                if "거래일자" in line and "거래구분" in line:
+                    continue
+                if "수량단위" in line or "발급" in line:
+                    continue
 
-            date_str = m.group(1).replace(".", "-")
-            trade_type = "매수" if m.group(2) == "구매" else "매도"
+                # 거래 데이터행: YYYY.MM.DD 구매|판매 ...
+                m = re.match(r"(\d{4}\.\d{2}\.\d{2})\s+(구매|판매)\s+", line)
+                if not m:
+                    continue
 
-            rest = line[m.end():]
+                date_str = m.group(1).replace(".", "-")
+                trade_type = "매수" if m.group(2) == "구매" else "매도"
 
-            # 종목명(코드) 추출 — 코드는 괄호 안 영문숫자
-            # 종목명이 여러 단어일 수 있고, 코드 뒤에 숫자 필드가 옴
-            # 패턴: 종목명(코드) 숫자들... 또는 종목명(코드)\n종목명계속(코드) 숫자들...
-            code_match = re.search(r"\(([A-Z0-9.]+)\)", rest)
-            if not code_match:
-                continue
+                rest = line[m.end():]
 
-            name = rest[:code_match.start()].strip()
-            code = code_match.group(1)
-            nums_str = rest[code_match.end():]
+                # 종목명(코드) 추출 — 코드는 괄호 안 영문숫자
+                code_match = re.search(r"\(([A-Z0-9.]+)\)", rest)
+                if not code_match:
+                    continue
 
-            # 모든 숫자 필드 추출
-            nums = re.findall(r"-?[\d,]+\.?\d*", nums_str)
-            if len(nums) < 4:
-                continue
+                name = rest[:code_match.start()].strip()
+                code = code_match.group(1)
+                nums_str = rest[code_match.end():]
 
-            try:
-                if currency == "USD":
-                    # USD: 환율 거래수량 거래대금 단가 수수료 제세금 변제/연체합 잔고 잔액
-                    fx_rate = _num(nums[0])
-                    qty = _num(nums[1])
-                    amount = _num(nums[2])  # 거래대금 (원화)
-                    price = _num(nums[3])   # 단가 (원화)
-                    fee = _num(nums[4]) if len(nums) > 4 else 0
-                else:
-                    # KRW: 거래수량 거래대금 단가 수수료 거래세 제세금 ...
-                    # (환율 필드 없음)
-                    fx_rate = 0
-                    qty = _num(nums[0])
-                    amount = _num(nums[1])  # 거래대금
-                    price = _num(nums[2])   # 단가
-                    fee = _num(nums[3]) if len(nums) > 3 else 0
-            except (IndexError, ValueError):
-                continue
+                # 모든 숫자 필드 추출
+                nums = re.findall(r"-?[\d,]+\.?\d*", nums_str)
+                if len(nums) < 4:
+                    continue
 
-            # 거래대금이 0이면 건너뛰기
-            if amount <= 0:
-                continue
+                try:
+                    if currency == "USD":
+                        fx_rate = _num(nums[0])
+                        qty = _num(nums[1])
+                        amount = _num(nums[2])
+                        price = _num(nums[3])
+                        fee = _num(nums[4]) if len(nums) > 4 else 0
+                    else:
+                        fx_rate = 0
+                        qty = _num(nums[0])
+                        amount = _num(nums[1])
+                        price = _num(nums[2])
+                        fee = _num(nums[3]) if len(nums) > 3 else 0
+                except (IndexError, ValueError):
+                    continue
 
-            records.append({
-                "date": date_str,
-                "type": trade_type,
-                "name": name,
-                "code": code,
-                "currency": currency,
-                "fx_rate": fx_rate,
-                "qty": qty,
-                "amount_krw": amount,
-                "price_krw": price,
-                "fee": fee,
-            })
+                if amount <= 0:
+                    continue
 
-    pdf.close()
+                records.append({
+                    "date": date_str,
+                    "type": trade_type,
+                    "name": name,
+                    "code": code,
+                    "currency": currency,
+                    "fx_rate": fx_rate,
+                    "qty": qty,
+                    "amount_krw": amount,
+                    "price_krw": price,
+                    "fee": fee,
+                })
+
     return records
 
 

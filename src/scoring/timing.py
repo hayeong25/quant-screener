@@ -50,7 +50,10 @@ def compute_macd_crossover(
     macd_line = ema_fast - ema_slow
     signal_line = macd_line.ewm(span=signal, adjust=False).mean()
     histogram = macd_line - signal_line
-    return float(histogram.iloc[-1]), float(histogram.iloc[-2])
+    h_now = histogram.iloc[-1]
+    h_prev = histogram.iloc[-2]
+    return (float(h_now) if pd.notna(h_now) else 0.0,
+            float(h_prev) if pd.notna(h_prev) else 0.0)
 
 
 # ── 볼린저 밴드 계산 ──────────────────────────────────────────────────
