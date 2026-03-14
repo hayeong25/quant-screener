@@ -53,6 +53,18 @@ DEFAULT_CONFIG = {
 }
 
 
+def _count_consecutive_down(ts: pd.Series, max_lookback: int = 8) -> int:
+    """최근 연속 하락일 수를 센다."""
+    count = 0
+    for i in range(1, min(max_lookback, len(ts))):
+        cur, prev = ts.iloc[-i], ts.iloc[-i - 1]
+        if pd.notna(cur) and pd.notna(prev) and float(cur) < float(prev):
+            count += 1
+        else:
+            break
+    return count
+
+
 def _compute_dynamic_profit_targets(
     ts: pd.Series,
 ) -> tuple[float, float, float]:
@@ -278,13 +290,7 @@ def compute_sell_signals(
 
     # ── 6) 연속 하락일 ──
     if len(ts) >= 5:
-        consecutive_down = 0
-        for i in range(1, min(8, len(ts))):
-            cur, prev = ts.iloc[-i], ts.iloc[-i - 1]
-            if pd.notna(cur) and pd.notna(prev) and float(cur) < float(prev):
-                consecutive_down += 1
-            else:
-                break
+        consecutive_down = _count_consecutive_down(ts)
         if consecutive_down >= 5:
             reasons.append(f"연속 {consecutive_down}일 하락")
             urgency += 2
@@ -597,13 +603,7 @@ def analyze_followup_sell(
         }
 
     # 2) 이전보다 손익 악화 + 연속 하락 → 즉시 매도
-    consecutive_down = 0
-    for i in range(1, min(6, len(ts))):
-        cur_p, prev_p = ts.iloc[-i], ts.iloc[-i - 1]
-        if pd.notna(cur_p) and pd.notna(prev_p) and float(cur_p) < float(prev_p):
-            consecutive_down += 1
-        else:
-            break
+    consecutive_down = _count_consecutive_down(ts, max_lookback=6)
 
     if pnl_change < -2.0 and consecutive_down >= 2:
         return {

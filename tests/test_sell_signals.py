@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
+from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label, _count_consecutive_down
 
 
 class TestComputeSellSignals:
@@ -1453,3 +1453,46 @@ class TestSellSignalsBoundaries:
                                                "dynamic_profit_targets": False})
         has_profit = any("익절" in r or "매도" in r for r in result.reasons)
         assert not has_profit, f"8% 미만에서 익절 발동: {result.reasons}"
+
+
+# ── _count_consecutive_down 단위 테스트 ─────────────────────────────
+
+
+class TestCountConsecutiveDown:
+    """연속 하락일 카운트 헬퍼 함수 테스트."""
+
+    def test_no_down_days(self):
+        ts = pd.Series([100, 101, 102, 103, 104])
+        assert _count_consecutive_down(ts) == 0
+
+    def test_all_down(self):
+        ts = pd.Series([105, 104, 103, 102, 101, 100])
+        assert _count_consecutive_down(ts) == 5
+
+    def test_partial_down(self):
+        """3일 상승 후 2일 하락."""
+        ts = pd.Series([100, 101, 102, 101.5, 101])
+        assert _count_consecutive_down(ts) == 2
+
+    def test_flat_day_breaks_streak(self):
+        """동일 가격은 하락이 아님 → 스트릭 중단."""
+        ts = pd.Series([100, 99, 99, 98])
+        assert _count_consecutive_down(ts) == 1  # 마지막만 하락
+
+    def test_nan_in_series(self):
+        """NaN은 하락 판정 불가 → 스트릭 중단."""
+        ts = pd.Series([100, 99, np.nan, 97])
+        assert _count_consecutive_down(ts) == 0  # NaN에서 중단
+
+    def test_max_lookback_limit(self):
+        """max_lookback으로 최대 탐색 범위 제한."""
+        ts = pd.Series([110, 109, 108, 107, 106, 105, 104, 103, 102, 101])
+        assert _count_consecutive_down(ts, max_lookback=3) == 2  # 3-1=2개만 검사
+
+    def test_single_element(self):
+        ts = pd.Series([100])
+        assert _count_consecutive_down(ts) == 0
+
+    def test_two_elements_down(self):
+        ts = pd.Series([101, 100])
+        assert _count_consecutive_down(ts) == 1
