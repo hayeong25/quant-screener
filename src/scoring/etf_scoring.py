@@ -94,7 +94,8 @@ def compute_kr_etf_div_beta(
                 recent = divs[_div_idx >= one_year_ago]
                 total_div = recent.sum()
                 _ts = prices[tk].dropna() if tk in prices.columns else pd.Series(dtype=float)
-                price_now = _latest.get(tk) or (float(_ts.iloc[-1]) if len(_ts) > 0 else 0)
+                _lp = _latest.get(tk)
+                price_now = _lp if _lp is not None else (float(_ts.iloc[-1]) if len(_ts) > 0 else 0)
                 if price_now > 0:
                     div_yield_map[tk] = total_div / float(price_now)
             beta_val = (tk_obj.info or {}).get("beta")

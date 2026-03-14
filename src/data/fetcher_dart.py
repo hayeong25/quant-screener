@@ -246,41 +246,51 @@ def merge_dart_fundamentals(fundamentals: pd.DataFrame, dart_df: pd.DataFrame) -
     if dart_df.empty:
         return fundamentals
 
+    def _is_na(col: str) -> bool:
+        """fundamentals에 컬럼이 없거나 NaN이면 True."""
+        if col not in fundamentals.columns:
+            return True
+        return pd.isna(fundamentals.loc[tk, col])
+
+    def _set(col: str, val) -> None:
+        """fundamentals에 값을 설정 (컬럼 자동 생성)."""
+        fundamentals.loc[tk, col] = val
+
     for tk in dart_df.index:
         if tk not in fundamentals.index:
             continue
         d = dart_df.loc[tk]
 
         # 매출액
-        if pd.notna(d.get("revenue")) and pd.isna(fundamentals.loc[tk, "totalRevenue"]):
-            fundamentals.loc[tk, "totalRevenue"] = d["revenue"]
+        if pd.notna(d.get("revenue")) and _is_na("totalRevenue"):
+            _set("totalRevenue", d["revenue"])
 
         # 순이익
-        if pd.notna(d.get("net_income")) and pd.isna(fundamentals.loc[tk, "netIncomeToCommon"]):
-            fundamentals.loc[tk, "netIncomeToCommon"] = d["net_income"]
+        if pd.notna(d.get("net_income")) and _is_na("netIncomeToCommon"):
+            _set("netIncomeToCommon", d["net_income"])
 
         # ROE = 순이익 / 자본총계
         equity = d.get("total_equity")
         net_income = d.get("net_income")
-        if pd.notna(equity) and pd.notna(net_income) and equity > 0 and pd.isna(fundamentals.loc[tk, "returnOnEquity"]):
-            fundamentals.loc[tk, "returnOnEquity"] = net_income / equity
+        if pd.notna(equity) and pd.notna(net_income) and equity > 0 and _is_na("returnOnEquity"):
+            _set("returnOnEquity", net_income / equity)
 
         # ROA = 순이익 / 자산총계
         assets = d.get("total_assets")
-        if pd.notna(assets) and pd.notna(net_income) and assets > 0 and pd.isna(fundamentals.loc[tk, "returnOnAssets"]):
-            fundamentals.loc[tk, "returnOnAssets"] = net_income / assets
+        if pd.notna(assets) and pd.notna(net_income) and assets > 0 and _is_na("returnOnAssets"):
+            _set("returnOnAssets", net_income / assets)
 
         # 매출총이익률
         revenue = d.get("revenue")
         gross_profit = d.get("gross_profit")
-        if pd.notna(revenue) and pd.notna(gross_profit) and revenue > 0 and pd.isna(fundamentals.loc[tk, "grossMargins"]):
-            fundamentals.loc[tk, "grossMargins"] = gross_profit / revenue
+        if pd.notna(revenue) and pd.notna(gross_profit) and revenue > 0 and _is_na("grossMargins"):
+            _set("grossMargins", gross_profit / revenue)
 
         # 영업이익률
         op_income = d.get("operating_income")
         if pd.notna(revenue) and pd.notna(op_income) and revenue > 0:
-            if pd.isna(fundamentals.loc[tk, "operatingMargins"]):
-                fundamentals.loc[tk, "operatingMargins"] = op_income / revenue
+            if _is_na("operatingMargins"):
+                _set("operatingMargins", op_income / revenue)
 
         # debtToEquity: yfinance는 금융부채(Total Debt)/자본총계를 사용하지만
         # DART에서는 금융부채를 분리할 수 없음 → 부채총계 사용 시 2~5배 과장
@@ -289,35 +299,35 @@ def merge_dart_fundamentals(fundamentals: pd.DataFrame, dart_df: pd.DataFrame) -
         # 유동비율 = 유동자산 / 유동부채
         ca = d.get("current_assets")
         cl = d.get("current_liabilities")
-        if pd.notna(ca) and pd.notna(cl) and cl > 0 and pd.isna(fundamentals.loc[tk, "currentRatio"]):
-            fundamentals.loc[tk, "currentRatio"] = ca / cl
+        if pd.notna(ca) and pd.notna(cl) and cl > 0 and _is_na("currentRatio"):
+            _set("currentRatio", ca / cl)
 
         # EBIT (영업이익) → ROIC 계산용 (yfinance 값이 없을 때만 채움)
-        if pd.notna(d.get("operating_income")) and pd.isna(fundamentals.loc[tk, "fs_ebit"]):
-            fundamentals.loc[tk, "fs_ebit"] = d["operating_income"]
+        if pd.notna(d.get("operating_income")) and _is_na("fs_ebit"):
+            _set("fs_ebit", d["operating_income"])
         # DART에서는 금융부채(차입금+사채)를 별도 구분할 수 없으므로
         # 자본총계만 사용 (total_liabilities 합산 시 total_assets가 되어 ROIC→ROA로 왜곡)
-        if pd.notna(d.get("total_equity")) and pd.isna(fundamentals.loc[tk, "fs_invested_capital"]):
-            fundamentals.loc[tk, "fs_invested_capital"] = d["total_equity"]
-        if pd.notna(d.get("revenue")) and pd.isna(fundamentals.loc[tk, "fs_revenue_latest"]):
-            fundamentals.loc[tk, "fs_revenue_latest"] = d["revenue"]
-        if pd.notna(d.get("revenue_prev")) and pd.isna(fundamentals.loc[tk, "fs_revenue_3y_ago"]):
-            fundamentals.loc[tk, "fs_revenue_3y_ago"] = d["revenue_prev"]
-            fundamentals.loc[tk, "fs_cagr_years"] = 1.0  # 전기 대비
+        if pd.notna(d.get("total_equity")) and _is_na("fs_invested_capital"):
+            _set("fs_invested_capital", d["total_equity"])
+        if pd.notna(d.get("revenue")) and _is_na("fs_revenue_latest"):
+            _set("fs_revenue_latest", d["revenue"])
+        if pd.notna(d.get("revenue_prev")) and _is_na("fs_revenue_3y_ago"):
+            _set("fs_revenue_3y_ago", d["revenue_prev"])
+            _set("fs_cagr_years", 1.0)  # 전기 대비
 
         # F-Score용 전년도 데이터
         if pd.notna(d.get("total_assets")) and pd.notna(d.get("total_assets_prev")):
             if d["total_assets"] > 0 and d.get("total_assets_prev", 0) > 0:
                 # revenue가 없으면 NaN 유지 (0 기록 시 F-Score 왜곡)
                 if pd.notna(revenue) and revenue:
-                    fundamentals.loc[tk, "fs_asset_turnover"] = revenue / d["total_assets"]
+                    _set("fs_asset_turnover", revenue / d["total_assets"])
                 _rev_prev = d.get("revenue_prev")
                 if pd.notna(_rev_prev) and _rev_prev:
-                    fundamentals.loc[tk, "fs_asset_turnover_prev"] = _rev_prev / d["total_assets_prev"]
+                    _set("fs_asset_turnover_prev", _rev_prev / d["total_assets_prev"])
 
         shares = fundamentals.loc[tk, "sharesOutstanding"] if "sharesOutstanding" in fundamentals.columns else None
         if pd.notna(shares):
-            fundamentals.loc[tk, "fs_shares_prev"] = shares  # 근사값 (DART에서 전기 주식수 미제공 시)
+            _set("fs_shares_prev", shares)  # 근사값 (DART에서 전기 주식수 미제공 시)
 
     logger.info("DART → yfinance 보완 완료: %d종목", len(dart_df))
     return fundamentals
