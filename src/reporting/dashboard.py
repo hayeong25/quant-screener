@@ -180,6 +180,7 @@ def _fetch_naver_fx() -> float | None:
 
 
 
+@st.cache_data(ttl=60)
 def _fetch_simple_fx_rate() -> float:
     """yfinance에서 USD/KRW 환율을 조회한다 (ETF 전용 간이 버전)."""
     import yfinance as yf
