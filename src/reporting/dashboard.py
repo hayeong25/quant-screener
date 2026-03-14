@@ -1048,6 +1048,8 @@ if my_holdings:
         logger.warning("매도 설정 로드 실패, 기본값 사용: %s", e)
 
     # 레짐별 손절 기준 반영 (meta JSON에서 로드)
+    # 사용자 설정보다 느슨한 레짐 손절은 무시 (사용자 기준 우선)
+    # 이중 조정 방지: meta stop_loss_pct 적용 시 regime 파라미터 비활성화
     _meta_sell_path = ROOT / "output" / f"meta_{_market_code}.json"
     _dash_regime_name = ""
     if _meta_sell_path.exists():
@@ -1056,9 +1058,15 @@ if my_holdings:
                 _meta_sell = json.load(_msf)
             _regime_adj_d = (_meta_sell.get("regime") or {}).get("adjustments") or {}
             _regime_stop_d = _regime_adj_d.get("stop_loss_pct")
+            _regime_label_d = (_meta_sell.get("regime") or {}).get("regime", "")
             if _regime_stop_d is not None:
-                _hold_sell_cfg["stop_loss_pct"] = _regime_stop_d
-            _dash_regime_name = (_meta_sell.get("regime") or {}).get("regime", "")
+                _user_stop_d = _hold_sell_cfg.get("stop_loss_pct", -6.0)
+                if _regime_stop_d > _user_stop_d:
+                    # 레짐이 더 타이트 → 적용 (bear: -5% > -6%)
+                    _hold_sell_cfg["stop_loss_pct"] = _regime_stop_d
+                # 이중 조정 방지: regime 파라미터 비활성화
+            else:
+                _dash_regime_name = _regime_label_d
         except Exception as e:
             logger.debug("레짐 meta 로드 실패: %s", e)
 
@@ -1427,16 +1435,19 @@ if my_holdings:
                     _sell_cfg = (yaml.safe_load(_scf) or {}).get("sell_signals")
         except Exception as e:
             logger.debug("매도 시그널 설정 로드 실패: %s", e)
-        # 레짐별 손절 기준 반영
+        # 레짐별 손절 기준 반영 (사용자 설정보다 타이트할 때만 적용)
         if _meta_sell_path.exists():
             try:
                 with open(_meta_sell_path, encoding="utf-8") as _msf2:
                     _meta_sell2 = json.load(_msf2)
                 _rs2 = (_meta_sell2.get("regime") or {}).get("adjustments") or {}
-                if _rs2.get("stop_loss_pct") is not None:
+                _rs2_stop = _rs2.get("stop_loss_pct")
+                if _rs2_stop is not None:
                     if _sell_cfg is None:
                         _sell_cfg = {}
-                    _sell_cfg["stop_loss_pct"] = _rs2["stop_loss_pct"]
+                    _user_stop2 = _sell_cfg.get("stop_loss_pct", -6.0)
+                    if _rs2_stop > _user_stop2:
+                        _sell_cfg["stop_loss_pct"] = _rs2_stop
             except Exception as _meta_err:
                 logger.warning("레짐 meta 파싱 오류 — 기본 손절 기준 적용: %s", _meta_err)
         # 매도 시그널용 FX: 이미 로드된 hold_fx 사용
