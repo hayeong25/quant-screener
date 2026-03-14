@@ -225,6 +225,7 @@ def compute_sell_signals(
                 urgency += 3 if pnl_pct < 0 else 2
 
     # ── 4) 기술적 매도 시그널 ──
+    rsi = 50.0  # 기본값 (데이터 부족 시)
     if len(ts) >= 20:
         # RSI 과매수
         rsi = compute_rsi(ts)
@@ -457,7 +458,7 @@ def compute_sell_signals(
         _above_ma200 = (current > _cached_ma50_now)
 
     # RSI 30 미만 = 과매도 → 반등 임박
-    _rsi_val = rsi if len(ts) >= 20 else 50  # rsi는 기술적 시그널 블록에서 계산됨
+    _rsi_val = rsi  # 기본값 50 (데이터 부족 시), 블록 앞에서 초기화됨
     _oversold = _rsi_val < 35
 
     # 반등 조건: (골든크로스 또는 MA200 위) + 손절 기준 미도달

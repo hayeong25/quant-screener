@@ -7,8 +7,11 @@ if sys.stderr is not None:
 import pandas as pd
 import numpy as np
 import yfinance as yf
+import logging
 import yaml
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -100,7 +103,8 @@ def _fetch_naver_stock_prices(tickers_list):
                     if price > 0:
                         result[tk] = price
                         break
-            except Exception:
+            except Exception as e:
+                logger.debug("네이버 시세 조회 실패 (%s): %s", code, e)
                 continue
     return result
 
