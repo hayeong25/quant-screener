@@ -286,9 +286,17 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, output_dir: Path, market
     # 파일 락: US/KR 파이프라인이 동시에 같은 파일을 수정하는 것을 방지
     _bench_lock = _PipelineLock(output_dir, "benchmarks")
 
-    if not _bench_lock.acquire():
-        # 락 획득 실패 — read-modify-write 레이스 방지를 위해 건너뜀
-        logger.warning("동적 벤치마크 락 획득 실패 — 다른 시장 파이프라인 실행 중, 이번 갱신 건너뜀")
+    # 락 획득 대기 (다른 시장 파이프라인과 동시 수정 방지)
+    _acquired = False
+    for _lock_attempt in range(4):
+        if _bench_lock.acquire():
+            _acquired = True
+            break
+        if _lock_attempt < 3:
+            logger.info("동적 벤치마크 락 대기... (%d/4)", _lock_attempt + 1)
+            time.sleep(30)
+    if not _acquired:
+        logger.warning("동적 벤치마크 락 타임아웃 — 이번 갱신 건너뜀")
         return
 
     try:

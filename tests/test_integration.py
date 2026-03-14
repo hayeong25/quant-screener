@@ -2,6 +2,7 @@
 
 import json
 import os
+from unittest.mock import patch
 import numpy as np
 import pandas as pd
 import pytest
@@ -665,8 +666,9 @@ class TestHourlySchedulerHolidayGuard:
 class TestBenchmarkLockEnforcement:
     """benchmarks_dynamic.json 락 실패 시 건너뛰기 검증."""
 
-    def test_benchmark_update_skipped_when_locked(self, tmp_path, monkeypatch):
-        """다른 파이프라인이 벤치마크 락을 잡고 있으면 갱신을 건너뛰어야."""
+    @patch("scripts.auto_screener.time.sleep")
+    def test_benchmark_update_skipped_when_locked(self, mock_sleep, tmp_path, monkeypatch):
+        """다른 파이프라인이 벤치마크 락을 잡고 있으면 재시도 후 건너뛰어야."""
         import scripts.auto_screener as mod
 
         output_dir = tmp_path / "output"
@@ -697,6 +699,8 @@ class TestBenchmarkLockEnforcement:
         result = json.loads(dyn_path.read_text(encoding="utf-8"))
         assert "KR" in result, "KR data should be preserved when lock fails"
         assert "US" not in result, "US data should not be written when lock fails"
+        # 락 재시도 대기 확인 (3회 sleep(30))
+        assert mock_sleep.call_count == 3
 
 
 class TestPipelineLockEdgeCases:
