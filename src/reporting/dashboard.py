@@ -25,7 +25,7 @@ _TIMING_SORT_ORDER = {3: 0, 2: 0, 1: 1, 0: 2, -1: 3, -2: 4, -3: 4}
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.utils import load_checklist_data
+from src.utils import load_checklist_data, DEFAULT_FX_RATE_KRW
 from src.scoring.timing import compute_timing_score, compute_target_price, compute_sell_target_prices, classify_buy_style, estimate_sell_date
 from src.scoring.holdings import (
     upside_label as _upside_label_fn,
@@ -259,7 +259,7 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
     if market == "KR":
         fx_rate = 1.0
     else:
-        fx_rate = 1450.0  # USD/KRW 기본값
+        fx_rate = DEFAULT_FX_RATE_KRW  # USD/KRW 기본값
         _fx_cfg = _load_fx_config()
         _fx_src = _fx_cfg.get("fx_source", "naver")
         if _fx_src == "manual":
@@ -422,13 +422,13 @@ def load_dividend_etfs() -> pd.DataFrame:
         logger.debug("US ETF 장중 가격 조회 실패: %s", e)
 
     # 환율
-    fx_rate = 1450.0
+    fx_rate = DEFAULT_FX_RATE_KRW
     try:
         fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
         if len(fx_data) > 0:
             fx_rate = float(fx_data.values.flat[-1])
     except Exception as e:
-        logger.debug("환율 조회 실패, 기본값 1450 사용: %s", e)
+        logger.debug("환율 조회 실패, 기본값 %s 사용: %s", DEFAULT_FX_RATE_KRW, e)
 
     rows = []
     for tk in tickers:
@@ -537,13 +537,13 @@ def load_accumulation_etfs() -> pd.DataFrame:
         return pd.DataFrame()
 
     # 환율
-    fx_rate = 1450.0
+    fx_rate = DEFAULT_FX_RATE_KRW
     try:
         fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
         if len(fx_data) > 0:
             fx_rate = float(fx_data.values.flat[-1])
     except Exception as e:
-        logger.debug("환율 조회 실패, 기본값 1450 사용: %s", e)
+        logger.debug("환율 조회 실패, 기본값 %s 사용: %s", DEFAULT_FX_RATE_KRW, e)
 
     rows = []
     for tk in tickers:
@@ -1033,7 +1033,7 @@ if my_holdings:
         hold_prices, hold_fx, hold_latest = load_prices_and_fx(tuple(holding_tickers), market=_market_code)
     except Exception as _hp_e:
         logger.warning("보유 종목 가격 로드 실패: %s", _hp_e)
-        hold_prices, hold_fx, hold_latest = pd.DataFrame(), 1.0 if _market_code == "KR" else 1450.0, {}
+        hold_prices, hold_fx, hold_latest = pd.DataFrame(), 1.0 if _market_code == "KR" else DEFAULT_FX_RATE_KRW, {}
     fund_data = load_holding_fundamentals(tuple(holding_tickers))
 
     # 매도 설정 로드 (손절 기준 연동)

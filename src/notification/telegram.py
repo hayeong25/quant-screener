@@ -21,7 +21,7 @@ import pandas as pd
 import yaml
 from dotenv import load_dotenv
 
-from src.utils import load_checklist_data
+from src.utils import load_checklist_data, DEFAULT_FX_RATE_KRW
 from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import compute_holding_score
 from src.scoring.etf_scoring import compute_etf_score, compute_kr_etf_div_beta
@@ -433,7 +433,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             fx = float(yf.Ticker("USDKRW=X").history(period="1d", timeout=30)["Close"].iloc[-1])
         except Exception as e:
             logger.warning("USDKRW 환율 조회 실패, 기본값 1450 사용: %s", e)
-            fx = 1450.0
+            fx = DEFAULT_FX_RATE_KRW
 
     aggressive_buy = []
     sell_alerts = []

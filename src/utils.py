@@ -15,6 +15,9 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
+# USD/KRW 환율 fallback 기본값 (yfinance 조회 실패 시 사용)
+DEFAULT_FX_RATE_KRW: float = 1450.0
+
 
 def load_yaml_config(path: Path | str) -> dict:
     """YAML 설정 파일을 안전하게 로드한다 (None → {}, 파일 없음 → {})."""

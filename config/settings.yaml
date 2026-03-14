@@ -23,7 +23,7 @@ logging:
   level: "INFO"
   file: "logs/screener.log"
 
-# [미사용] 참고용 — 실제 환율 fallback은 코드 내 1450.0 하드코딩
+# 참고용 — 실제 환율 fallback은 src/utils.py DEFAULT_FX_RATE_KRW 상수 사용
 default_fx_rate: 1450.0
 
 # [미사용] 참고용 — 거래비용은 아래 transaction_costs 섹션 사용
