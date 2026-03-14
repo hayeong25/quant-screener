@@ -89,7 +89,7 @@ def main():
         return
     spy = _spy_raw["Close"]
     if isinstance(spy, pd.DataFrame):
-        spy = spy.iloc[:, 0]
+        spy = spy.iloc[:, 0] if spy.shape[1] > 0 else pd.Series(dtype=float)
 
     # 3. 백테스트 실행
     # calculate_factors에 volume 전달하는 wrapper

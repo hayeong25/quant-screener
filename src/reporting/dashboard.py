@@ -1071,6 +1071,8 @@ if my_holdings:
         _scr_files = sorted(_output_dir.glob(f"screening_{_market_code}_*.csv"), reverse=True)
         if _scr_files:
             _scr_df = pd.read_csv(_scr_files[0], encoding="utf-8-sig")
+            if _scr_df.columns.empty:
+                raise ValueError("screening CSV 컬럼 없음")
             _tcol = "ticker" if "ticker" in _scr_df.columns else _scr_df.columns[0]
             _dash_screening_tickers = set(_scr_df[_tcol].astype(str).tolist())
     except Exception as e:
@@ -1079,6 +1081,8 @@ if my_holdings:
         _fac_files = sorted(_output_dir.glob(f"factors_{_market_code}_*.csv"), reverse=True)
         if _fac_files:
             _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8-sig")
+            if _fac_df.columns.empty:
+                raise ValueError("factors CSV 컬럼 없음")
             _tcol = "ticker" if "ticker" in _fac_df.columns else _fac_df.columns[0]
             _fac_df[_tcol] = _fac_df[_tcol].astype(str)
             _dash_factors_map = _fac_df.set_index(_tcol).to_dict("index")
@@ -1088,6 +1092,8 @@ if my_holdings:
         _trend_files = sorted(_output_dir.glob(f"trend_analysis_{_market_code}_*.csv"), reverse=True)
         if _trend_files:
             _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8-sig")
+            if _trend_df.columns.empty:
+                raise ValueError("trend CSV 컬럼 없음")
             _tcol = "ticker" if "ticker" in _trend_df.columns else _trend_df.columns[0]
             _trend_df[_tcol] = _trend_df[_tcol].astype(str)
             _dash_trend_map = _trend_df.set_index(_tcol).to_dict("index")
@@ -1475,7 +1481,7 @@ if my_holdings:
                     import yfinance as _yf_sell
                     _sell_ts = _yf_sell.download(_tk, period="1y", auto_adjust=True, progress=False, timeout=30)["Close"]
                     if isinstance(_sell_ts, pd.DataFrame):
-                        _sell_ts = _sell_ts.iloc[:, 0]
+                        _sell_ts = _sell_ts.iloc[:, 0] if _sell_ts.shape[1] > 0 else pd.Series(dtype=float)
                     _sell_ts = _sell_ts.dropna()
                 if len(_sell_ts) < 5:
                     _kr_name = get_korean_name(_tk, h.get("name", _tk))

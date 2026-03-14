@@ -67,9 +67,9 @@ class TestSafeReadCsv:
         assert result.empty
 
     def test_missing_file(self, tmp_path):
-        """존재하지 않는 파일 → 예외 발생 (FileNotFoundError)."""
-        with pytest.raises(FileNotFoundError):
-            safe_read_csv(tmp_path / "nonexistent.csv")
+        """존재하지 않는 파일 → 빈 DataFrame (FileNotFoundError 안전 처리)."""
+        result = safe_read_csv(tmp_path / "nonexistent.csv")
+        assert result.empty
 
     def test_bad_lines_skipped(self, tmp_path):
         """잘못된 행 → 건너뜀."""

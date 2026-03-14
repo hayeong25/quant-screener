@@ -1072,7 +1072,7 @@ def main() -> None:
         return
     spy = _spy_raw["Close"]
     if isinstance(spy, pd.DataFrame):
-        spy = spy.iloc[:, 0]
+        spy = spy.iloc[:, 0] if spy.shape[1] > 0 else pd.Series(dtype=float)
 
     # ── 3. 재무 데이터 수집 ──
     fundamentals = fetch_fundamentals(tickers)

@@ -1255,7 +1255,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         return False
     spy = _bm_raw["Close"]
     if isinstance(spy, pd.DataFrame):
-        spy = spy.iloc[:, 0]
+        spy = spy.iloc[:, 0] if spy.shape[1] > 0 else pd.Series(dtype=float)
 
     # 4) 재무 데이터
     fundamentals = _f_fund.result()

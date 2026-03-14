@@ -32,7 +32,7 @@ def safe_read_csv(path: Path | str, **kwargs) -> pd.DataFrame:
     kwargs.setdefault("encoding", "utf-8-sig")
     try:
         return pd.read_csv(path, **kwargs)
-    except (pd.errors.ParserError, pd.errors.EmptyDataError) as e:
+    except (pd.errors.ParserError, pd.errors.EmptyDataError, FileNotFoundError, OSError) as e:
         logger.warning("CSV 읽기 실패 (%s): %s", path, e)
         return pd.DataFrame()
 

@@ -430,6 +430,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         _scr_files = sorted(_output_dir.glob(f"screening_{_market_code}_*.csv"), reverse=True)
         if _scr_files:
             _scr_df = pd.read_csv(_scr_files[0], encoding="utf-8-sig")
+            if _scr_df.columns.empty:
+                raise ValueError("screening CSV 컬럼 없음")
             _tcol = "ticker" if "ticker" in _scr_df.columns else _scr_df.columns[0]
             _screening_tickers = set(_scr_df[_tcol].astype(str).tolist())
     except Exception as e:
@@ -438,6 +440,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         _fac_files = sorted(_output_dir.glob(f"factors_{_market_code}_*.csv"), reverse=True)
         if _fac_files:
             _fac_df = pd.read_csv(_fac_files[0], encoding="utf-8-sig")
+            if _fac_df.columns.empty:
+                raise ValueError("factors CSV 컬럼 없음")
             _tcol = "ticker" if "ticker" in _fac_df.columns else _fac_df.columns[0]
             _fac_df[_tcol] = _fac_df[_tcol].astype(str)
             _factors_map = _fac_df.set_index(_tcol).to_dict("index")
@@ -447,6 +451,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         _trend_files = sorted(_output_dir.glob(f"trend_analysis_{_market_code}_*.csv"), reverse=True)
         if _trend_files:
             _trend_df = pd.read_csv(_trend_files[0], encoding="utf-8-sig")
+            if _trend_df.columns.empty:
+                raise ValueError("trend CSV 컬럼 없음")
             _tcol = "ticker" if "ticker" in _trend_df.columns else _trend_df.columns[0]
             _trend_df[_tcol] = _trend_df[_tcol].astype(str)
             _trend_map = _trend_df.set_index(_tcol).to_dict("index")

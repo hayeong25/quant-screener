@@ -285,7 +285,7 @@ def fetch_vix(period: str = "1y") -> pd.Series | None:
         import yfinance as yf
         vix = yf.download("^VIX", period=period, auto_adjust=True, progress=False, timeout=30)["Close"]
         if isinstance(vix, pd.DataFrame):
-            vix = vix.iloc[:, 0]
+            vix = vix.iloc[:, 0] if vix.shape[1] > 0 else pd.Series(dtype=float)
         return vix.dropna()
     except Exception as e:
         logger.warning("VIX 데이터 수집 실패: %s", e)

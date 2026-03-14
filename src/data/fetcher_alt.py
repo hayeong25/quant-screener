@@ -270,8 +270,8 @@ def fetch_macro_signals() -> dict:
         irx = yf.download("^IRX", period="3mo", auto_adjust=True, progress=False, timeout=30)
 
         if not tnx.empty and not irx.empty:
-            tnx_close = tnx["Close"].iloc[:, 0] if isinstance(tnx["Close"], pd.DataFrame) else tnx["Close"]
-            irx_close = irx["Close"].iloc[:, 0] if isinstance(irx["Close"], pd.DataFrame) else irx["Close"]
+            tnx_close = tnx["Close"].iloc[:, 0] if isinstance(tnx["Close"], pd.DataFrame) and tnx["Close"].shape[1] > 0 else tnx["Close"]
+            irx_close = irx["Close"].iloc[:, 0] if isinstance(irx["Close"], pd.DataFrame) and irx["Close"].shape[1] > 0 else irx["Close"]
 
             _tnx_valid = tnx_close.dropna()
             _irx_valid = irx_close.dropna()
@@ -299,7 +299,7 @@ def fetch_macro_signals() -> dict:
     try:
         vix = yf.download("^VIX", period="3mo", auto_adjust=True, progress=False, timeout=30)
         if not vix.empty:
-            vix_close = vix["Close"].iloc[:, 0] if isinstance(vix["Close"], pd.DataFrame) else vix["Close"]
+            vix_close = vix["Close"].iloc[:, 0] if isinstance(vix["Close"], pd.DataFrame) and vix["Close"].shape[1] > 0 else vix["Close"]
             vix_close = vix_close.dropna()
             if vix_close.empty:
                 raise ValueError("VIX 데이터 부족 (전부 NaN)")
