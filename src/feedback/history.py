@@ -138,8 +138,12 @@ def save_recommendations(
     _holdings_key = "holdings_kr" if market == "KR" else "holdings"
     holdings_path = output_dir.parent / "config" / "my_holdings.yaml"
     if holdings_path.exists():
-        with open(holdings_path, encoding="utf-8") as f:
-            holdings = (yaml.safe_load(f) or {}).get(_holdings_key, [])
+        try:
+            with open(holdings_path, encoding="utf-8") as f:
+                holdings = (yaml.safe_load(f) or {}).get(_holdings_key, [])
+        except Exception as e:
+            logger.warning("my_holdings.yaml 파싱 실패: %s", e)
+            holdings = []
 
         if not isinstance(holdings, list):
             holdings = []

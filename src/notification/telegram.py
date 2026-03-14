@@ -279,8 +279,12 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
     if not etf_path.exists():
         logger.warning("config/us_dividend_etfs.yaml 없음")
         return []
-    with open(etf_path, encoding="utf-8") as f:
-        etf_cfg = yaml.safe_load(f) or {}
+    try:
+        with open(etf_path, encoding="utf-8") as f:
+            etf_cfg = yaml.safe_load(f) or {}
+    except Exception as e:
+        logger.warning("us_dividend_etfs.yaml 파싱 실패: %s", e)
+        return []
     etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_cfg.get("etfs", []) if "ticker" in e}
 
     tickers = list(etf_list.keys())
@@ -324,8 +328,12 @@ def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
     if not etf_path.exists():
         return []
 
-    with open(etf_path, encoding="utf-8") as f:
-        etf_cfg = yaml.safe_load(f) or {}
+    try:
+        with open(etf_path, encoding="utf-8") as f:
+            etf_cfg = yaml.safe_load(f) or {}
+    except Exception as e:
+        logger.warning("korean_etfs.yaml 파싱 실패: %s", e)
+        return []
 
     etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_cfg.get("etfs", []) if "ticker" in e}
     tickers = list(etf_list.keys())
@@ -389,8 +397,11 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
     settings_path = PROJECT_ROOT / "config" / "settings.yaml"
     sell_cfg = None
     if settings_path.exists():
-        with open(settings_path, encoding="utf-8") as f:
-            sell_cfg = (yaml.safe_load(f) or {}).get("sell_signals")
+        try:
+            with open(settings_path, encoding="utf-8") as f:
+                sell_cfg = (yaml.safe_load(f) or {}).get("sell_signals")
+        except Exception as e:
+            logger.warning("settings.yaml 파싱 실패 (기본 매도 설정 사용): %s", e)
 
     # 레짐별 손절 기준 반영 (meta JSON에서 로드)
     _regime_name = ""
@@ -694,8 +705,11 @@ def send_screening_alert(market: str = "US") -> bool:
         names_path = PROJECT_ROOT / "config" / "korean_names.yaml"
         kr_names = {}
         if names_path.exists():
-            with open(names_path, encoding="utf-8") as f:
-                kr_names = yaml.safe_load(f) or {}
+            try:
+                with open(names_path, encoding="utf-8") as f:
+                    kr_names = yaml.safe_load(f) or {}
+            except Exception as e:
+                logger.warning("korean_names.yaml 파싱 실패: %s", e)
 
     # composite_score 컬럼 없으면 알림 불가
     if "composite_score" not in screening.columns:
