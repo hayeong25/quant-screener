@@ -1584,3 +1584,44 @@ class TestRegimeStopLossBounds:
         # -1% + 2 = +1% → 바운드 max(1, -2) = -2%, 즉 -1% 하락은 손절 미발동
         stop_loss_reasons = [r for r in result.reasons if "손절 기준 도달" in r]
         assert len(stop_loss_reasons) == 0
+
+
+class TestSkipRegimeStopFlag:
+    """_skip_regime_stop 플래그로 stop_loss 이중 조정 방지 + 다른 조정 유지 테스트."""
+
+    def test_skip_flag_prevents_stop_loss_adjustment(self):
+        """_skip_regime_stop=True → stop_loss 조정 건너뜀."""
+        ts = pd.Series(np.linspace(100, 95, 60))  # -5%
+        cfg_with_flag = {"stop_loss_pct": -5.0, "_skip_regime_stop": True, "dynamic_profit_targets": False}
+        result = compute_sell_signals(ts, cost_price=100.0, config=cfg_with_flag, regime="bear")
+        # _skip_regime_stop이므로 -5%에서 +2 조정이 적용되지 않음
+        # pnl=-5%, stop_loss=-5% → 손절 발동
+        stop_reasons = [r for r in result.reasons if "손절 기준 도달" in r]
+        assert len(stop_reasons) > 0
+
+    def test_skip_flag_allows_profit_target_adjustment(self):
+        """_skip_regime_stop=True여도 profit_target 조정은 적용."""
+        ts = pd.Series(np.linspace(100, 112, 60))  # +12%
+        # bear regime: profit_target_pct = 15 * 0.7 = 10.5
+        # 12% > 10.5% → 목표 수익률 달성
+        cfg = {"stop_loss_pct": -5.0, "_skip_regime_stop": True, "dynamic_profit_targets": False}
+        result = compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bear")
+        target_reasons = [r for r in result.reasons if "목표 수익률" in r]
+        assert len(target_reasons) > 0, "bear 레짐의 profit_target 조정(10.5%)이 적용되어야 함"
+
+    def test_no_flag_applies_all_adjustments(self):
+        """_skip_regime_stop 없으면 모든 조정 적용."""
+        ts = pd.Series(np.linspace(100, 95, 60))
+        cfg = {"stop_loss_pct": -6.0, "dynamic_profit_targets": False}
+        result = compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bear")
+        # bear: -6 + 2 = -4. pnl=-5% <= -4% → 손절 발동
+        stop_reasons = [r for r in result.reasons if "손절 기준 도달" in r]
+        assert len(stop_reasons) > 0
+
+    def test_flag_does_not_mutate_original_config(self):
+        """원본 config dict는 변경되지 않아야 함 (내부 복사본 사용)."""
+        cfg = {"stop_loss_pct": -6.0, "_skip_regime_stop": True, "dynamic_profit_targets": False}
+        ts = pd.Series(np.linspace(100, 95, 60))
+        compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bear")
+        # 원본 cfg는 변경되지 않아야 함 (내부에서 {**DEFAULT_CONFIG, **config}로 복사)
+        assert cfg["stop_loss_pct"] == -6.0, "원본 config가 변경되면 안 됨"

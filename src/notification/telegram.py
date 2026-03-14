@@ -404,8 +404,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             logger.warning("settings.yaml 파싱 실패 (기본 매도 설정 사용): %s", e)
 
     # 레짐별 손절 기준 반영 (meta JSON에서 로드)
-    # 주의: meta에서 stop_loss_pct를 설정하면 compute_sell_signals의 regime 파라미터와
-    # 이중 조정 발생하므로, regime_name은 meta stop_loss_pct 미적용 시에만 전달
+    # meta stop_loss_pct가 있으면 sell_cfg에 설정 + _skip_regime_stop 플래그로 이중 조정 방지
+    # regime name은 항상 전달하여 profit_target/trailing_stop 등 다른 레짐 조정도 적용
     _regime_name = ""
     _meta_path = PROJECT_ROOT / "output" / f"meta_{market}.json"
     if _meta_path.exists():
@@ -414,25 +414,16 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                 _meta = json.load(f)
             _regime_adj = (_meta.get("regime") or {}).get("adjustments") or {}
             _regime_stop = _regime_adj.get("stop_loss_pct")
-            _regime_label = (_meta.get("regime") or {}).get("regime", "")
+            _regime_name = (_meta.get("regime") or {}).get("regime", "")
             if _regime_stop is not None:
-                # meta에서 레짐 기반 stop_loss_pct를 직접 설정 → regime 파라미터 불필요
                 if sell_cfg is None:
                     sell_cfg = {}
-                # 사용자 설정보다 느슨한 레짐 손절은 무시 (사용자 손절 기준 우선)
-                # stop_loss_pct: 덜 음수 = 더 타이트 (-5% > -6% → -5%가 더 빨리 발동)
+                # 사용자 설정보다 타이트할 때만 적용 (덜 음수 = 더 타이트)
                 _user_stop = sell_cfg.get("stop_loss_pct", -6.0)
                 if _regime_stop > _user_stop:
-                    # 레짐 기준이 더 타이트 → 적용 (bear: -5% > -6%)
                     sell_cfg["stop_loss_pct"] = _regime_stop
-                    logger.debug("레짐 손절 기준 적용: %.1f%% (사용자 %.1f%%보다 타이트)", _regime_stop, _user_stop)
-                else:
-                    # 레짐 기준이 사용자보다 느슨 → 사용자 기준 유지 (bull: -15% < -6%)
-                    logger.debug("레짐 손절 %.1f%% < 사용자 %.1f%% → 사용자 기준 유지", _regime_stop, _user_stop)
-                # _regime_name을 빈 문자열로 유지하여 compute_sell_signals에서 재조정 방지
-            else:
-                # meta에 stop_loss_pct 없으면 regime 파라미터로 조정 위임
-                _regime_name = _regime_label
+                # stop_loss 이중 조정 방지 플래그 (regime의 다른 조정은 유지)
+                sell_cfg["_skip_regime_stop"] = True
         except Exception as e:
             logger.debug("레짐 meta 로드 실패: %s", e)
 
