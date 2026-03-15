@@ -450,42 +450,12 @@ if _updated_at:
 else:
     st.caption(_market_status)
 
-# ── 시장 개요 (레짐 + 매크로 시그널) ──
+# ── 시장 개요 (레짐만 표시) ──
 _regime_data = _meta.get("regime", {})
-_macro_data = _meta.get("macro", {})
-if _regime_data or _macro_data:
-    with st.expander("시장 개요", expanded=True):
-        _ov_cols = st.columns(5)
-        # 레짐
-        _regime_label = _regime_data.get("label", "알 수 없음")
-        _regime_conf = _regime_data.get("confidence", 0)
-        _regime_emoji = {"상승장": "🟢", "하락장": "🔴", "횡보장": "🟡"}.get(_regime_label, "⚪")
-        _ov_cols[0].metric("시장 레짐", f"{_regime_emoji} {_regime_label}", f"확신도 {_regime_conf * 100:.0f}%")
-        # VIX
-        _vix = _macro_data.get("vix_level", 0)
-        _vix_trend = _macro_data.get("vix_trend", "")
-        _vix_emoji = "🔴" if _vix > 25 else ("🟡" if _vix > 18 else "🟢")
-        _ov_cols[1].metric("VIX", f"{_vix_emoji} {_vix:.1f}", _vix_trend)
-        # Fear & Greed
-        _fg = _macro_data.get("fear_greed_value", 0)
-        _fg_label = _macro_data.get("fear_greed_label", "")
-        _fg_emoji = "🔴" if _fg < 30 else ("🟡" if _fg < 50 else "🟢")
-        _ov_cols[2].metric("Fear & Greed", f"{_fg_emoji} {_fg:.0f}", _fg_label)
-        # 수익률 곡선
-        _yc = _macro_data.get("yield_curve_spread", 0)
-        _yc_sig = _macro_data.get("yield_curve_signal", "")
-        _yc_emoji = "🔴" if _yc_sig == "inverted" else ("🟡" if _yc_sig == "flat" else "🟢")
-        _ov_cols[3].metric("수익률 곡선", f"{_yc_emoji} {_yc:.2f}%", _yc_sig)
-        # 시장 광폭 (MA200 위 종목 비율)
-        _breadth = _meta.get("market_breadth_pct", 0)
-        _breadth_emoji = "🟢" if _breadth > 60 else ("🟡" if _breadth > 40 else "🔴")
-        _ov_cols[4].metric("시장 광폭", f"{_breadth_emoji} {_breadth:.0f}%", "MA200 위 비율")
-
-        # 레짐 시그널 상세
-        _sig_details = _regime_data.get("signals", {})
-        if _sig_details:
-            _sig_text = " | ".join(f"**{k}**: {v}" for k, v in _sig_details.items() if k != "종합점수")
-            st.caption(_sig_text)
+if _regime_data:
+    _regime_label = _regime_data.get("label", "알 수 없음")
+    _regime_emoji = {"상승장": "🟢", "하락장": "🔴", "횡보장": "🟡"}.get(_regime_label, "⚪")
+    st.caption(f"시장 레짐: {_regime_emoji} {_regime_label}")
 
 # 섹터, 기업명 매핑
 
@@ -617,16 +587,7 @@ else:
     _top30_height = min(700, _header_height + len(display_df) * _row_height + 2)
     st.dataframe(display_df, height=_top30_height, hide_index=True)
 
-# ── AI 예측 모델 요약 (prediction_summary 파일에서 로드) ──
 _output_dir = ROOT / "output"
-_pred_summary_path = _output_dir / f"prediction_summary_{_market_code}.txt"
-if _pred_summary_path.exists():
-    try:
-        _pred_text = _pred_summary_path.read_text(encoding="utf-8").strip()
-        if _pred_text:
-            st.caption(_pred_text)
-    except OSError:
-        pass
 
 st.markdown("---")
 
@@ -1099,11 +1060,26 @@ else:
             _show_closed["수익률(%)"] = _show_closed["수익률(%)"].apply(lambda x: f"{x:+.1f}%")
             st.dataframe(_show_closed, hide_index=True, height=400)
 
-        # 월별 거래 추이 차트
-        st.markdown("**월별 거래 추이**")
-        _trades["month"] = _trades["date"].dt.to_period("M").astype(str)
-        _monthly_buy = _buys.groupby(_buys["date"].dt.to_period("M").astype(str))["krw"].sum()
-        _monthly_sell = _sells.groupby(_sells["date"].dt.to_period("M").astype(str))["krw"].sum()
-        _monthly_df = pd.DataFrame({"매수": _monthly_buy, "매도": _monthly_sell}).fillna(0)
-        st.bar_chart(_monthly_df)
+        # 월별 실현 손익 차트 (0원 기준 양/음 막대)
+        st.markdown("**월별 실현 손익**")
+        if _closed:
+            # 완전 매도 종목의 마지막 매도일 기준으로 월별 집계
+            _closed_for_chart = pd.DataFrame(_closed)
+            # 매도 종목별 최종 매도일 찾기
+            _sell_dates = {}
+            for _, _st in _sells.iterrows():
+                _sell_dates[_st["name"]] = _st["date"]
+            _closed_for_chart["month"] = _closed_for_chart["종목"].map(
+                lambda nm: _sell_dates.get(nm, pd.NaT)
+            )
+            _closed_for_chart = _closed_for_chart.dropna(subset=["month"])
+            if not _closed_for_chart.empty:
+                _closed_for_chart["month"] = _closed_for_chart["month"].dt.to_period("M").astype(str)
+                _monthly_pnl = _closed_for_chart.groupby("month")["실현손익(₩)"].sum()
+                _pnl_chart = pd.DataFrame({"실현손익": _monthly_pnl}).fillna(0)
+                st.bar_chart(_pnl_chart)
+            else:
+                st.info("월별 실현 손익 데이터가 없습니다.")
+        else:
+            st.info("완전 매도 종목이 없어 실현 손익 차트를 표시할 수 없습니다.")
 
