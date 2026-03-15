@@ -309,7 +309,8 @@ def _fetch_etf_timings() -> list[tuple[str, str, str]]:
             logger.debug("ETF %s info 조회 실패: %s", tk, e)
             continue
         _dy = info.get("yield")
-        div_yield_map[tk] = _dy if _dy is not None else (info.get("dividendYield") or 0)
+        _div = _dy if (_dy is not None and pd.notna(_dy)) else (info.get("dividendYield") or 0)
+        div_yield_map[tk] = _div if pd.notna(_div) else 0.0
         _b3 = info.get("beta3Year")
         _b1 = info.get("beta")
         beta_map[tk] = _b3 if _b3 is not None else (_b1 if _b1 is not None else None)
@@ -639,11 +640,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             _new_pending.append(_prev_data)
 
     try:
-        import tempfile
-        _fd, _tmp = tempfile.mkstemp(dir=str(PROJECT_ROOT / "output"), suffix=".json")
-        with os.fdopen(_fd, "w", encoding="utf-8") as f:
-            json.dump(_new_pending, f, ensure_ascii=False, indent=2)
-        os.replace(_tmp, str(_pending_path))
+        from src.utils import atomic_json_write
+        atomic_json_write(_pending_path, _new_pending)
         logger.debug("pending_sells 저장: %d건", len(_new_pending))
     except Exception as e:
         logger.debug("pending_sells 저장 실패: %s", e)
