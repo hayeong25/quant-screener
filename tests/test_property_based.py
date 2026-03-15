@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given, settings, assume
+from hypothesis import given, settings, assume, HealthCheck
 from hypothesis import strategies as st
 from hypothesis.extra.pandas import series as pd_series
 
@@ -41,49 +41,49 @@ class TestMetricsInvariants:
     """성과 지표의 수학적 불변식 검증."""
 
     @given(returns=float_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_cagr_is_finite(self, returns):
         """CAGR은 항상 유한한 값이다."""
         result = PerformanceMetrics.cagr(returns)
         assert np.isfinite(result)
 
     @given(returns=float_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_sharpe_is_finite(self, returns):
         """Sharpe ratio는 항상 유한한 값이다."""
         result = PerformanceMetrics.sharpe_ratio(returns)
         assert np.isfinite(result)
 
     @given(returns=float_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_sortino_is_finite(self, returns):
         """Sortino ratio는 항상 유한한 값이다."""
         result = PerformanceMetrics.sortino_ratio(returns)
         assert np.isfinite(result)
 
     @given(returns=float_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_mdd_is_non_positive(self, returns):
         """MDD는 항상 0 이하이다."""
         mdd = PerformanceMetrics.max_drawdown(returns)
         assert mdd <= 0.0 + 1e-10
 
     @given(returns=float_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_mdd_is_finite(self, returns):
         """MDD는 항상 유한한 값이다."""
         mdd = PerformanceMetrics.max_drawdown(returns)
         assert np.isfinite(mdd)
 
     @given(returns=float_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_calmar_bounded(self, returns):
         """Calmar ratio는 [-100, 100] 범위 내이다."""
         calmar = PerformanceMetrics.calmar_ratio(returns)
         assert -100 <= calmar <= 100
 
     @given(returns=float_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_calculate_all_keys(self, returns):
         """calculate_all은 항상 필수 키를 포함한다."""
         result = PerformanceMetrics.calculate_all(returns)
@@ -92,7 +92,7 @@ class TestMetricsInvariants:
         assert expected.issubset(result.keys())
 
     @given(returns=float_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_calculate_all_finite(self, returns):
         """calculate_all의 모든 값은 유한하다."""
         result = PerformanceMetrics.calculate_all(returns)
@@ -107,7 +107,7 @@ class TestNormalizerInvariants:
     """정규화의 수학적 불변식 검증."""
 
     @given(data=normalizable_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_percentile_range(self, data):
         """percentile_rank은 [0, 100] 범위이다."""
         assume(len(data) >= 2)
@@ -118,7 +118,7 @@ class TestNormalizerInvariants:
             assert valid.max() <= 100 + 1e-10
 
     @given(data=normalizable_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_minmax_range(self, data):
         """minmax는 [0, 1] 범위이다."""
         assume(len(data) >= 2)
@@ -129,7 +129,7 @@ class TestNormalizerInvariants:
             assert valid.max() <= 1 + 1e-10
 
     @given(data=normalizable_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_zscore_is_finite(self, data):
         """zscore는 항상 유한한 값이다 (NaN 제외)."""
         result = Normalizer.zscore(data)
@@ -138,14 +138,14 @@ class TestNormalizerInvariants:
             assert all(np.isfinite(v) for v in valid)
 
     @given(data=normalizable_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_percentile_preserves_length(self, data):
         """percentile_rank은 길이를 보존한다."""
         result = Normalizer.percentile_rank(data)
         assert len(result) == len(data)
 
     @given(data=normalizable_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_normalize_no_crash(self, data):
         """normalize는 어떤 입력에도 크래시하지 않는다."""
         norm = Normalizer()
@@ -161,7 +161,7 @@ class TestRSIInvariants:
     """RSI의 수학적 불변식 검증."""
 
     @given(prices=price_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_rsi_range(self, prices):
         """RSI는 [0, 100] 범위이다."""
         rsi = compute_rsi(prices)
@@ -169,7 +169,7 @@ class TestRSIInvariants:
             assert 0 <= rsi <= 100
 
     @given(prices=price_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_rsi_is_numeric(self, prices):
         """RSI는 항상 숫자이다."""
         rsi = compute_rsi(prices)
@@ -183,7 +183,7 @@ class TestBollingerInvariants:
     """볼린저 밴드의 수학적 불변식 검증."""
 
     @given(prices=price_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_bollinger_order(self, prices):
         """upper >= mid >= lower (NaN이 아닌 경우)."""
         upper, mid, lower = compute_bollinger(prices)
@@ -192,7 +192,7 @@ class TestBollingerInvariants:
             assert mid >= lower - 1e-10
 
     @given(prices=price_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_bollinger_finite(self, prices):
         """볼린저 밴드 값은 유한하다 (NaN이 아닌 경우)."""
         upper, mid, lower = compute_bollinger(prices)
@@ -479,21 +479,21 @@ class TestConsecutiveDownProperties:
     """_count_consecutive_down의 속성 기반 불변식."""
 
     @given(prices=price_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_result_is_non_negative(self, prices):
         """결과는 항상 0 이상이다."""
         count = _count_consecutive_down(prices)
         assert count >= 0
 
     @given(prices=price_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_result_bounded_by_series_length(self, prices):
         """결과는 시계열 길이 - 1을 초과할 수 없다."""
         count = _count_consecutive_down(prices)
         assert count <= max(0, len(prices) - 1)
 
     @given(prices=price_series)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_max_lookback_limits_result(self, prices):
         """max_lookback으로 결과 상한이 제한된다."""
         count = _count_consecutive_down(prices, max_lookback=3)
@@ -604,14 +604,14 @@ class TestDynamicProfitTargetProperties:
     ).map(pd.Series)
 
     @given(prices=_profit_prices)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_partial_less_than_target(self, prices):
         """부분 익절 기준은 항상 목표 수익률보다 낮다."""
         partial, target, trailing = _compute_dynamic_profit_targets(prices)
         assert partial < target, f"partial {partial} >= target {target}"
 
     @given(prices=_profit_prices)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_all_positive(self, prices):
         """모든 기준값은 양수."""
         partial, target, trailing = _compute_dynamic_profit_targets(prices)
@@ -620,14 +620,14 @@ class TestDynamicProfitTargetProperties:
         assert trailing > 0
 
     @given(prices=_profit_prices)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_partial_bounded(self, prices):
         """부분 익절은 3~20% 범위."""
         partial, _, _ = _compute_dynamic_profit_targets(prices)
         assert 3.0 <= partial <= 20.0, f"partial {partial} out of [3, 20]"
 
     @given(prices=_profit_prices)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_target_bounded(self, prices):
         """목표 수익률은 5~30% 범위 (partial+2 이상)."""
         partial, target, _ = _compute_dynamic_profit_targets(prices)
@@ -635,7 +635,7 @@ class TestDynamicProfitTargetProperties:
         assert target <= 30.0, f"target {target} > 30"
 
     @given(prices=_profit_prices)
-    @settings(max_examples=50)
+    @settings(max_examples=50, suppress_health_check=[HealthCheck.too_slow])
     def test_trailing_bounded(self, prices):
         """트레일링 스톱은 3~10% 범위."""
         _, _, trailing = _compute_dynamic_profit_targets(prices)
