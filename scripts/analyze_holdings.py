@@ -28,9 +28,16 @@ factors = pd.read_csv(_factor_files[0], index_col=0, encoding="utf-8-sig", on_ba
 screening = pd.read_csv(_screening_files[0], index_col=0, encoding="utf-8-sig", on_bad_lines="skip")
 print(f"데이터: {_factor_files[0].name}, {_screening_files[0].name}")
 
-with open(ROOT / "config/my_holdings.yaml", encoding="utf-8") as f:
+_holdings_path = ROOT / "config/my_holdings.yaml"
+if not _holdings_path.exists():
+    print("config/my_holdings.yaml 파일이 없습니다.")
+    sys.exit(1)
+with open(_holdings_path, encoding="utf-8") as f:
     _yaml_data = yaml.safe_load(f) or {}
     holdings = _yaml_data.get("holdings", [])
+if not holdings:
+    print("보유 종목이 없습니다 (holdings 키가 비어있음).")
+    sys.exit(0)
 
 def _fetch_naver_fx():
     """네이버 금융 매매기준율 스크래핑."""
