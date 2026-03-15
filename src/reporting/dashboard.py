@@ -744,7 +744,7 @@ if my_holdings:
                 "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
                 "투자원금(원)": f"₩{cost:,}",
                 "현재가치(원)": f"₩{current_val:,}" if current_val else "-",
-                "수익률": f"{pnl_pct_display:+.1f}%" if current_val else "-",
+                "수익률": f"{(pnl_pct_display if abs(pnl_pct_display) >= 0.05 else 0.0):+.1f}%" if current_val else "-",
                 "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
                 "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
             })
@@ -779,7 +779,8 @@ if my_holdings:
         with col_h2:
             st.metric("총 현재가", f"₩{total_value:,}")
         with col_h3:
-            st.metric("현재 수익률", f"{total_pnl_pct:+.1f}%", f"₩{total_pnl:,}")
+            _display_pnl_pct = total_pnl_pct if abs(total_pnl_pct) >= 0.05 else 0.0
+            st.metric("현재 수익률", f"{_display_pnl_pct:+.1f}%", f"₩{total_pnl:,}")
         with col_h4:
             st.metric("보유 종목 수", f"{len(my_holdings)}종목")
 
@@ -817,6 +818,7 @@ if my_holdings:
                         "종목": _kr_name,
                         "매도 판단": "-",
                         "긴급도": "분석 불가",
+                        "매도 비율": "-",
                         "수익률": "-",
                         "예상 반등": "-",
                         "사유": "가격 데이터 부족",
@@ -862,6 +864,7 @@ if my_holdings:
                     "종목": _kr_name,
                     "매도 판단": "-",
                     "긴급도": "분석 불가",
+                    "매도 비율": "-",
                     "수익률": "-",
                     "예상 반등": "-",
                     "사유": f"데이터 로드 오류",
@@ -1056,8 +1059,8 @@ else:
             _show_closed = _closed_df.copy()
             _show_closed["매수(₩)"] = _show_closed["매수(₩)"].apply(lambda x: f"₩{x:,.0f}")
             _show_closed["매도(₩)"] = _show_closed["매도(₩)"].apply(lambda x: f"₩{x:,.0f}")
-            _show_closed["실현손익(₩)"] = _show_closed["실현손익(₩)"].apply(lambda x: f"₩{x:+,.0f}")
-            _show_closed["수익률(%)"] = _show_closed["수익률(%)"].apply(lambda x: f"{x:+.1f}%")
+            _show_closed["실현손익(₩)"] = _show_closed["실현손익(₩)"].apply(lambda x: f"₩{(x if abs(x) >= 1 else 0):+,.0f}")
+            _show_closed["수익률(%)"] = _show_closed["수익률(%)"].apply(lambda x: f"{(x if abs(x) >= 0.05 else 0.0):+.1f}%")
             st.dataframe(_show_closed, hide_index=True, height=400)
 
         # 월별 실현 손익 차트 (0원 기준 양/음 막대)
