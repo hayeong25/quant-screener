@@ -2,7 +2,7 @@
 
 사용법:
   1. .env 파일에 TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID 설정
-  2. send_screening_alert() 호출 → TOP 30 + 배당 ETF + 보유 종목 알림 전송
+  2. send_screening_alert() 호출 → TOP 30 + 보유 종목 알림 전송
 """
 
 from __future__ import annotations
@@ -24,7 +24,6 @@ from dotenv import load_dotenv
 from src.utils import load_checklist_data, DEFAULT_FX_RATE_KRW
 from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import compute_holding_score
-from src.scoring.etf_scoring import compute_etf_score, compute_kr_etf_div_beta, compute_etf_stats
 from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label, analyze_followup_sell
 
 logger = logging.getLogger(__name__)
@@ -220,136 +219,6 @@ def _buy_timing_label(ts) -> str:
     """가격 시계열 → 매수 타이밍 라벨 (공유 모듈 위임)."""
     label, _, _, _ = compute_timing_score(ts)
     return label
-
-
-def _score_etf_timings(
-    etf_list: dict[str, str],
-    prices: pd.DataFrame,
-    div_yield_map: dict[str, float],
-    beta_map: dict[str, float | None],
-    rate_limit_delay: float = 0.0,
-) -> list[tuple[str, str, str]]:
-    """ETF 목록에 대해 매수 타이밍 + ETF 점수를 계산하고 순위를 매긴다.
-
-    US/KR 공통 로직을 통합한 내부 헬퍼.
-
-    Args:
-        etf_list: {ticker: display_name} 매핑
-        prices: 3개월 일별 종가 DataFrame
-        div_yield_map: {ticker: 배당수익률(소수)} 매핑
-        beta_map: {ticker: 베타값 or None} 매핑
-        rate_limit_delay: N건마다 삽입할 대기(초). 0이면 대기 없음.
-
-    Returns:
-        [(기업명, 티커, 타이밍)] 리스트 (점수순 내림차순)
-    """
-    tickers = list(etf_list.keys())
-    results = []
-    for idx, tk in enumerate(tickers):
-        if tk not in prices.columns:
-            continue
-        ts = prices[tk].dropna()
-        if len(ts) < 20:
-            continue
-
-        div_yield = div_yield_map.get(tk, 0)
-        beta = beta_map.get(tk, None)
-        vol, ret_3m = compute_etf_stats(ts)
-
-        etf_score = compute_etf_score(div_yield, vol, ret_3m, beta)
-        timing = _buy_timing_label(ts)
-        results.append((etf_list[tk], tk, timing, etf_score))
-
-        # rate limit 방어 (US ETF는 info 개별 조회 필요)
-        if rate_limit_delay > 0 and (idx + 1) % 5 == 0:
-            time.sleep(rate_limit_delay)
-
-    results.sort(key=lambda x: x[3], reverse=True)
-    return [(name, tk, timing) for name, tk, timing, _ in results]
-
-
-def _fetch_etf_timings() -> list[tuple[str, str, str]]:
-    """배당 ETF 목록의 매수 타이밍을 계산하여 (기업명, 티커, 타이밍) 리스트를 반환."""
-    import yfinance as yf
-
-    etf_path = PROJECT_ROOT / "config" / "us_dividend_etfs.yaml"
-    if not etf_path.exists():
-        logger.warning("config/us_dividend_etfs.yaml 없음")
-        return []
-    try:
-        with open(etf_path, encoding="utf-8") as f:
-            etf_cfg = yaml.safe_load(f) or {}
-    except Exception as e:
-        logger.warning("us_dividend_etfs.yaml 파싱 실패: %s", e)
-        return []
-    etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_cfg.get("etfs", []) if "ticker" in e}
-
-    tickers = list(etf_list.keys())
-    if not tickers:
-        return []
-    try:
-        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False, timeout=30)["Close"]
-        if isinstance(prices, pd.Series):
-            prices = prices.to_frame(tickers[0])
-    except Exception as e:
-        logger.warning("US 배당 ETF 가격 수집 실패: %s", e)
-        return []
-
-    # US ETF: yfinance info에서 배당수익률/베타 개별 조회
-    div_yield_map: dict[str, float] = {}
-    beta_map: dict[str, float | None] = {}
-    valid_etf_list: dict[str, str] = {}
-    for idx, tk in enumerate(tickers):
-        try:
-            info = yf.Ticker(tk).info or {}
-        except Exception as e:
-            logger.debug("ETF %s info 조회 실패: %s", tk, e)
-            continue
-        _dy = info.get("yield")
-        _div = _dy if (_dy is not None and pd.notna(_dy)) else (info.get("dividendYield") or 0)
-        div_yield_map[tk] = _div if pd.notna(_div) else 0.0
-        _b3 = info.get("beta3Year")
-        _b1 = info.get("beta")
-        beta_map[tk] = _b3 if _b3 is not None else (_b1 if _b1 is not None else None)
-        valid_etf_list[tk] = etf_list[tk]
-        if (idx + 1) % 5 == 0:
-            time.sleep(0.5)
-
-    return _score_etf_timings(valid_etf_list, prices, div_yield_map, beta_map)
-
-
-def _fetch_kr_etf_timings() -> list[tuple[str, str, str]]:
-    """한국 배당 ETF 목록의 매수 타이밍을 계산하여 (기업명, 티커, 타이밍) 리스트를 반환."""
-    import yfinance as yf
-
-    etf_path = PROJECT_ROOT / "config" / "korean_etfs.yaml"
-    if not etf_path.exists():
-        return []
-
-    try:
-        with open(etf_path, encoding="utf-8") as f:
-            etf_cfg = yaml.safe_load(f) or {}
-    except Exception as e:
-        logger.warning("korean_etfs.yaml 파싱 실패: %s", e)
-        return []
-
-    etf_list = {e["ticker"]: e.get("name", e["ticker"]) for e in etf_cfg.get("etfs", []) if "ticker" in e}
-    tickers = list(etf_list.keys())
-    if not tickers:
-        return []
-
-    try:
-        prices = yf.download(tickers, period="3mo", auto_adjust=True, progress=False, timeout=30)["Close"]
-        if isinstance(prices, pd.Series):
-            prices = prices.to_frame(tickers[0])
-    except Exception as e:
-        logger.warning("KR 배당 ETF 가격 수집 실패: %s", e)
-        return []
-
-    # KR ETF: 배당수익률 + 베타 직접 계산 (공유 모듈 위임)
-    div_yield_map, beta_map = compute_kr_etf_div_beta(tickers, prices)
-
-    return _score_etf_timings(etf_list, prices, div_yield_map, beta_map)
 
 
 def _holding_score(ts, pnl_pct: float, fund_info: dict) -> int:
@@ -647,7 +516,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
 
 
 def send_screening_alert(market: str = "US") -> bool:
-    """파이프라인 완료 후 TOP 30 + 배당 ETF + 보유 종목 알림을 텔레그램으로 전송한다."""
+    """파이프라인 완료 후 TOP 30 + 보유 종목 알림을 텔레그램으로 전송한다."""
     # 토큰 미설정 시 조기 종료 (불필요한 yfinance 호출 방지)
     if not BOT_TOKEN or not CHAT_ID:
         logger.warning("텔레그램 설정 없음 — 알림 건너뜀")
@@ -774,15 +643,6 @@ def send_screening_alert(market: str = "US") -> bool:
     # ── 메시지 구성 ──
     updated = meta.get("last_updated", "알 수 없음")
 
-    # 배당 ETF 중 매수 타이밍 '지금 매수' 종목만 필터
-    logger.info("배당 ETF 데이터 수집 중...")
-    etf_results = _fetch_kr_etf_timings() if market == "KR" else _fetch_etf_timings()
-    etf_filtered = [
-        html_mod.escape(name) if market == "KR" else f"{html_mod.escape(name)}({html_mod.escape(tk)})"
-        for name, tk, timing in etf_results
-        if timing == "지금 매수"
-    ][:10]
-
     market_label = market
     action_date = _get_action_date(market)
     # 데이터 수집률 경고 (50% 미만 시 알림에 표시)
@@ -826,27 +686,18 @@ def send_screening_alert(market: str = "US") -> bool:
     else:
         lines.append("해당 종목 없음")
 
-    lines.append("")
-    lines.append(f"<b>2. 배당 ETF</b> (지금 매수 → {action_date} 실행)")
-
-    if etf_filtered:
-        for j, name in enumerate(etf_filtered[:10], 1):
-            lines.append(f"{j}. {name}")
-    else:
-        lines.append("해당 종목 없음")
-
     # 보유 종목 통합 분석 (가격 데이터 1회 다운로드)
     logger.info("보유 종목 통합 분석 중...")
     agg_buy, _unused, sell_alerts, followup_alerts = _fetch_holdings_combined(market)
     if agg_buy:
         lines.append("")
-        lines.append("🟢 <b>3. 보유 종목</b> (적극 추가 매수)")
+        lines.append("🟢 <b>2. 보유 종목</b> (적극 추가 매수)")
         for k, item in enumerate(agg_buy, 1):
             lines.append(f"{k}. {item}")
 
     if sell_alerts:
         lines.append("")
-        lines.append(f"🚨 <b>4. 매도/손절</b> ({action_date} 실행)")
+        lines.append(f"🚨 <b>3. 매도/손절</b> ({action_date} 실행)")
         _sell_display = sell_alerts[:10]
         for sa in _sell_display:
             _esc_name = html_mod.escape(sa["name"])
@@ -873,7 +724,7 @@ def send_screening_alert(market: str = "US") -> bool:
     # ── 5. 미실행 매도 후속 분석 ──
     if followup_alerts:
         lines.append("")
-        lines.append(f"🔔 <b>5. 미실행 매도 후속 분석</b>")
+        lines.append(f"🔔 <b>4. 미실행 매도 후속 분석</b>")
         for fu in followup_alerts[:10]:
             _esc_name = html_mod.escape(fu["name"])
             _esc_tk = html_mod.escape(fu["ticker"])

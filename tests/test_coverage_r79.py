@@ -64,29 +64,6 @@ class TestCompositeAllNaNCategory:
         assert result.loc["B", "rank"] == 1
 
 
-# ── etf_scoring.py: compute_etf_qty 경계값 테스트 ──
-class TestComputeEtfQty:
-
-    def test_high_score_high_timing(self):
-        from src.scoring.etf_scoring import compute_etf_qty
-        assert compute_etf_qty(60, 3) == "5주"
-
-    def test_medium_score_medium_timing(self):
-        from src.scoring.etf_scoring import compute_etf_qty
-        assert compute_etf_qty(40, 2) == "3주"
-
-    def test_low_score_low_timing(self):
-        from src.scoring.etf_scoring import compute_etf_qty
-        assert compute_etf_qty(20, 1) == "-"
-
-    def test_boundary_30_score(self):
-        from src.scoring.etf_scoring import compute_etf_qty
-        assert compute_etf_qty(30, 1) == "1주"
-
-    def test_zero_everything(self):
-        from src.scoring.etf_scoring import compute_etf_qty
-        assert compute_etf_qty(0, 0) == "-"
-
 
 # ── auto_screener.py: _load_universe_cfg 캐시 동작 ──
 class TestUniverseCfgCache:

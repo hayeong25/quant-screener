@@ -252,7 +252,6 @@ class TestTelegramScreeningCsvGuard:
         self._setup_output_dir(tmp_path, csv_content)
 
         with patch("src.notification.telegram.PROJECT_ROOT", tmp_path), \
-             patch("src.notification.telegram._fetch_etf_timings", return_value=[]), \
              patch("src.notification.telegram._fetch_holdings_combined",
                    return_value=([], [], [], [])), \
              patch("yfinance.download", side_effect=Exception("no network")), \

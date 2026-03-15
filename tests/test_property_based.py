@@ -13,7 +13,6 @@ from src.scoring.timing import compute_rsi, compute_bollinger, compute_timing_sc
 from src.scoring.sell_signals import compute_sell_signals, SellSignal, sell_urgency_label
 from src.scoring.holdings import compute_holding_score, upside_label
 from src.scoring.sell_signals import analyze_followup_sell, _count_consecutive_down
-from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty
 from src.scoring.moving_averages import safe_ma_value, compute_ma_percentage, detect_ma_crossover
 
 
@@ -431,47 +430,6 @@ class TestFollowupSellInvariants:
 
 
 # ── ETF 스코어링 불변식 ─────────────────────────────────────────────
-
-
-class TestEtfScoringInvariants:
-    """ETF 스코어링의 불변식 검증."""
-
-    @given(
-        div_yield=st.floats(min_value=-0.1, max_value=0.3, allow_nan=False),
-        vol=st.floats(min_value=0, max_value=1.0, allow_nan=False),
-        ret_3m=st.floats(min_value=-50, max_value=50, allow_nan=False),
-    )
-    @settings(max_examples=50)
-    def test_etf_score_is_finite(self, div_yield, vol, ret_3m):
-        """ETF 점수는 항상 유한하다."""
-        score = compute_etf_score(div_yield, vol, ret_3m)
-        assert np.isfinite(score)
-
-    @given(
-        div_yield=st.floats(min_value=-0.1, max_value=0.3, allow_nan=False),
-        vol=st.floats(min_value=0, max_value=1.0, allow_nan=False),
-        ret_3m=st.floats(min_value=-50, max_value=50, allow_nan=False),
-        beta=st.one_of(
-            st.floats(min_value=-2, max_value=3, allow_nan=False),
-            st.just(None),
-            st.just(float("nan")),
-        ),
-    )
-    @settings(max_examples=50)
-    def test_etf_score_bounded(self, div_yield, vol, ret_3m, beta):
-        """ETF 점수는 합리적 범위 내이다."""
-        score = compute_etf_score(div_yield, vol, ret_3m, beta)
-        assert -50 <= score <= 100
-
-    @given(
-        etf_score=st.floats(min_value=-50, max_value=100, allow_nan=False),
-        timing=st.integers(min_value=-3, max_value=3),
-    )
-    @settings(max_examples=50)
-    def test_etf_qty_valid(self, etf_score, timing):
-        """ETF 추천 수량은 유효한 값이다."""
-        result = compute_etf_qty(etf_score, timing)
-        assert result in {"5주", "3주", "2주", "1주", "-"}
 
 
 # ── 이동평균 불변식 ─────────────────────────────────────────────────
@@ -906,38 +864,3 @@ class TestHoldingScoreInvariants:
         assert isinstance(score, int)
 
 
-# ── compute_etf_score 불변식 ──────────────────────────────────────
-
-
-class TestEtfScoreInvariants:
-    """ETF 점수의 수학적 불변식 검증."""
-
-    @given(
-        div_yield=st.floats(min_value=0, max_value=0.1, allow_nan=False, allow_infinity=False),
-        vol=st.floats(min_value=0.01, max_value=1.0, allow_nan=False, allow_infinity=False),
-        ret_3m=st.floats(min_value=-30, max_value=30, allow_nan=False, allow_infinity=False),
-    )
-    @settings(max_examples=30)
-    def test_score_is_finite(self, div_yield, vol, ret_3m):
-        """ETF 점수는 유한한 float."""
-        score = compute_etf_score(div_yield, vol, ret_3m)
-        assert pd.notna(score)
-        assert not np.isinf(score)
-
-    def test_higher_div_yield_higher_score(self):
-        """배당수익률이 높을수록 점수가 높다."""
-        low_div = compute_etf_score(0.01, 0.1, 5.0)
-        high_div = compute_etf_score(0.05, 0.1, 5.0)
-        assert high_div > low_div
-
-    def test_inverse_etf_penalized(self):
-        """인버스 ETF (beta < 0)는 감점."""
-        normal = compute_etf_score(0.03, 0.1, 5.0, beta=0.8)
-        inverse = compute_etf_score(0.03, 0.1, 5.0, beta=-1.0)
-        assert inverse < normal
-
-    def test_nan_inputs_use_default(self):
-        """NaN 입력은 기본값으로 대체하여 크래시 없음."""
-        score = compute_etf_score(float("nan"), float("nan"), float("nan"))
-        assert pd.notna(score)
-        assert isinstance(score, float)

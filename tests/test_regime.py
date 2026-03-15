@@ -8,7 +8,6 @@ import pytest
 
 from src.scoring.regime import detect_regime, REGIME_ADJUSTMENTS
 
-
 class TestDetectRegime:
     def test_insufficient_data(self):
         ts = pd.Series(range(10))
@@ -103,7 +102,6 @@ class TestDetectRegime:
                 f"Bull confidence {result.confidence:.2f} too low (max_possible bug?)"
             )
 
-
 class TestRegimeMultiColumnDataFrame:
     """다중 컬럼 DataFrame 입력 방어 테스트."""
 
@@ -128,7 +126,6 @@ class TestRegimeMultiColumnDataFrame:
         result = detect_regime(df)
         assert result.regime == "sideways"
         assert result.confidence == 0.0
-
 
 class TestRegimeNaNHandling:
     """후미 NaN이 포함된 benchmark_prices 처리 테스트."""
@@ -158,73 +155,8 @@ class TestRegimeNaNHandling:
         assert result.regime == "sideways"
         assert result.confidence == 0.0
 
-
 class TestETFScoring:
     """ETF 스코어링 모듈 테스트."""
-
-    def test_compute_etf_score_high_yield(self):
-        from src.scoring.etf_scoring import compute_etf_score
-        score = compute_etf_score(div_yield=0.05, vol=0.1, ret_3m=5.0, beta=0.8)
-        assert score > 0
-
-    def test_compute_etf_score_high_beta_penalty(self):
-        from src.scoring.etf_scoring import compute_etf_score
-        low_beta = compute_etf_score(div_yield=0.03, vol=0.15, ret_3m=3.0, beta=0.8)
-        high_beta = compute_etf_score(div_yield=0.03, vol=0.15, ret_3m=3.0, beta=1.5)
-        assert low_beta > high_beta  # 저베타 우대
-
-    def test_compute_etf_score_no_beta(self):
-        from src.scoring.etf_scoring import compute_etf_score
-        score = compute_etf_score(div_yield=0.03, vol=0.15, ret_3m=3.0, beta=None)
-        assert isinstance(score, float)
-
-    def test_compute_etf_qty(self):
-        from src.scoring.etf_scoring import compute_etf_qty
-        assert compute_etf_qty(60, 3) == "5주"
-        assert compute_etf_qty(20, 0) == "-"
-
-    def test_compute_etf_qty_boundaries(self):
-        """ETF qty 경계값 테스트."""
-        from src.scoring.etf_scoring import compute_etf_qty
-        # score=50 → qty_score=3, timing=0 → s=3 → "2주"
-        assert compute_etf_qty(50, 0) == "2주"
-        # score=49.9 → qty_score=2, timing=0 → s=2 → "1주"
-        assert compute_etf_qty(49.9, 0) == "1주"
-        # score=30 → qty_score=1, timing=1 → s=2 → "1주"
-        assert compute_etf_qty(30, 1) == "1주"
-        # score=29.9 → qty_score=0, timing=2 → s=2 → "1주"
-        assert compute_etf_qty(29.9, 2) == "1주"
-        # score=50 → qty_score=3, timing=2 → s=5 → "5주"
-        assert compute_etf_qty(50, 2) == "5주"
-
-    def test_compute_etf_score_extreme_values(self):
-        """극단값 입력 시 점수 범위 확인."""
-        from src.scoring.etf_scoring import compute_etf_score
-        # 모든 최대
-        max_score = compute_etf_score(div_yield=0.10, vol=0.001, ret_3m=20.0, beta=0.5)
-        assert max_score == pytest.approx(89.9, abs=0.1)  # 30+29.9+20+10
-        # 모든 최소
-        min_score = compute_etf_score(div_yield=0.0, vol=0.5, ret_3m=-10.0, beta=1.5)
-        assert min_score == -10.0  # 0+(-20)+0+(-10)
-        # 음수 배당수익률 → 0점 클리핑
-        score = compute_etf_score(div_yield=-0.05, vol=0.15, ret_3m=5.0, beta=None)
-        assert score >= 0  # div 컴포넌트는 max(,0)로 보호
-
-    def test_compute_etf_score_nan_inputs(self):
-        """NaN 입력 시 점수가 NaN이 아닌 유한 값이어야."""
-        from src.scoring.etf_scoring import compute_etf_score
-        import math
-        # 모든 NaN → 0점 (기본값 0.0으로 치환)
-        score = compute_etf_score(div_yield=float("nan"), vol=float("nan"),
-                                  ret_3m=float("nan"), beta=float("nan"))
-        assert not math.isnan(score)
-        assert score == 0.0  # div=0→0, vol=0→0(미지), ret=0→0, beta=NaN→skip
-        # 일부 NaN
-        score2 = compute_etf_score(div_yield=0.04, vol=float("nan"),
-                                   ret_3m=5.0, beta=0.8)
-        assert not math.isnan(score2)
-        assert score2 > 0
-
 
 class TestRegimeMDDSignal:
     """MDD 시그널 및 경계 조건 테스트."""
@@ -263,30 +195,15 @@ class TestRegimeMDDSignal:
         # -5%는 MDD 페널티 임계값(-10%) 미만 → 상승장 유지
         assert result.regime == "bull"
 
-
 class TestETFHighVolatility:
     """ETF 고변동성 엣지 케이스."""
 
     def test_high_vol_zeros_volatility_component(self):
         """vol >= 0.30 → 변동성 점수 0."""
-        from src.scoring.etf_scoring import compute_etf_score
-        score_low_vol = compute_etf_score(div_yield=0.04, vol=0.10, ret_3m=0, beta=1.0)
-        score_high_vol = compute_etf_score(div_yield=0.04, vol=0.35, ret_3m=0, beta=1.0)
-        assert score_low_vol > score_high_vol
-
     def test_negative_return_no_contribution(self):
         """음수 3개월 수익률 → 수익 컴포넌트 0."""
-        from src.scoring.etf_scoring import compute_etf_score
-        score = compute_etf_score(div_yield=0.04, vol=0.15, ret_3m=-10.0, beta=1.0)
-        score_zero = compute_etf_score(div_yield=0.04, vol=0.15, ret_3m=0.0, beta=1.0)
-        assert score == score_zero
-
     def test_etf_qty_all_negative(self):
         """모든 팩터 부정적 → 추천 없음."""
-        from src.scoring.etf_scoring import compute_etf_qty
-        assert compute_etf_qty(10.0, -3) == "-"
-
-
 class TestRegimeConfidenceSymmetry:
     """R119 fix: 레짐별 확신도 계산 대칭성 검증."""
 

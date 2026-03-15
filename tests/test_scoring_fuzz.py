@@ -17,8 +17,6 @@ from src.scoring.timing import (
     compute_target_price,
 )
 from src.scoring.sell_signals import compute_sell_signals, _compute_dynamic_profit_targets
-from src.scoring.etf_scoring import compute_etf_score
-
 
 class TestTimingFuzz:
     """타이밍 함수들에 다양한 엣지 입력."""
@@ -106,7 +104,6 @@ class TestTimingFuzz:
         result = compute_target_price(ts, 3, 1400.0)
         assert result is None or result > 0
 
-
 class TestSellSignalsFuzz:
     """매도 시그널 퍼즈 테스트."""
 
@@ -145,30 +142,3 @@ class TestSellSignalsFuzz:
         assert target > 0
         assert trailing > 0
 
-
-class TestETFScoreFuzz:
-    """ETF 스코어 엣지 케이스."""
-
-    @pytest.mark.parametrize("div_yield,vol,ret_3m,beta,expected_min,expected_max", [
-        (0.05, 0.15, 10.0, 0.8, 0, 100),       # 정상
-        (0.0, 0.0, 0.0, None, -50, 100),         # 모두 0
-        (1.0, 0.0, 100.0, 0.5, 0, 100),          # 극단 양수
-        (0.0, 1.0, -50.0, 2.0, -50, 100),        # 극단 음수
-        (float("nan"), 0.15, 10.0, 0.8, -50, 100),  # NaN 배당
-        (0.05, float("nan"), 10.0, None, -50, 100),  # NaN 변동성
-        (0.05, 0.15, float("nan"), 1.5, -50, 100),   # NaN 수익률
-        (0.05, 0.15, 10.0, float("nan"), -50, 100),  # NaN 베타
-        (0.05, 0.15, 10.0, -0.5, -50, 100),      # 인버스 ETF
-        (0.05, 0.15, 10.0, "invalid", -50, 100),  # 문자열 베타
-    ])
-    def test_compute_etf_score_parametric(self, div_yield, vol, ret_3m, beta, expected_min, expected_max):
-        """다양한 입력 조합에서 점수가 유한한 값."""
-        score = compute_etf_score(div_yield, vol, ret_3m, beta)
-        assert isinstance(score, float)
-        assert math.isfinite(score)
-
-    def test_inverse_etf_heavily_penalized(self):
-        """인버스 ETF (beta<0) → 대폭 감점."""
-        normal = compute_etf_score(0.05, 0.15, 10.0, 0.8)
-        inverse = compute_etf_score(0.05, 0.15, 10.0, -0.5)
-        assert inverse < normal - 15  # 20점 이상 차이
