@@ -127,3 +127,17 @@ def compute_etf_qty(etf_score: float, timing_score: int) -> str:
     elif qty_score >= 2:
         return "1주"
     return "-"
+
+
+def compute_etf_stats(ts: pd.Series) -> tuple[float, float]:
+    """ETF 시계열에서 연율화 변동성과 3개월 수익률을 계산한다.
+
+    Returns:
+        (vol, ret_3m)
+    """
+    daily_ret = ts.pct_change(fill_method=None).dropna()
+    vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0.0
+    base_price = float(ts.iloc[0])
+    current = float(ts.iloc[-1])
+    ret_3m = (current / base_price - 1) * 100 if abs(base_price) > 1e-10 else 0.0
+    return vol, ret_3m

@@ -32,7 +32,7 @@ from src.scoring.holdings import (
     recommend_qty as _recommend_qty_fn,
     assess_holding,
 )
-from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty, compute_kr_etf_div_beta
+from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty, compute_kr_etf_div_beta, compute_etf_stats
 from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
 
 
@@ -192,19 +192,6 @@ def _fetch_simple_fx_rate() -> float:
         logger.debug("환율 조회 실패, 기본값 %s 사용: %s", DEFAULT_FX_RATE_KRW, e)
     return DEFAULT_FX_RATE_KRW
 
-
-def _compute_etf_stats(ts: "pd.Series") -> tuple[float, float]:
-    """ETF 시계열에서 연율화 변동성과 3개월 수익률을 계산한다.
-
-    Returns:
-        (vol, ret_3m)
-    """
-    daily_ret = ts.pct_change(fill_method=None).dropna()
-    vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-    base_price = float(ts.iloc[0])
-    current = float(ts.iloc[-1])
-    ret_3m = (current / base_price - 1) * 100 if abs(base_price) > 1e-10 else 0.0
-    return vol, ret_3m
 
 
 def _extract_div_yield(info: dict) -> float:
@@ -477,7 +464,7 @@ def load_dividend_etfs() -> pd.DataFrame:
         current = _etf_latest.get(tk, float(ts.iloc[-1]))
         current_krw = int(round(current * fx_rate))
 
-        vol, ret_3m = _compute_etf_stats(ts)
+        vol, ret_3m = compute_etf_stats(ts)
 
         # 매수 타이밍 (공유 모듈)
         timing, timing_score, _rsi, _ma20_dist = compute_timing_score(ts)
@@ -577,7 +564,7 @@ def load_accumulation_etfs() -> pd.DataFrame:
         current = float(ts.iloc[-1])
         current_krw = int(round(current * fx_rate))
 
-        vol, ret_3m = _compute_etf_stats(ts)
+        vol, ret_3m = compute_etf_stats(ts)
 
         # 매수 타이밍
         timing, timing_score, _, _ = compute_timing_score(ts)
@@ -678,7 +665,7 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         current = _kr_etf_latest.get(tk, float(ts.iloc[-1]))
         current_krw = int(round(current))  # 원화 직접
 
-        vol, ret_3m = _compute_etf_stats(ts)
+        vol, ret_3m = compute_etf_stats(ts)
 
         # 매수 타이밍 (공유 모듈)
         timing, timing_score, _rsi, _ma20_dist = compute_timing_score(ts)

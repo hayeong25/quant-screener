@@ -24,7 +24,7 @@ from dotenv import load_dotenv
 from src.utils import load_checklist_data, DEFAULT_FX_RATE_KRW
 from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import compute_holding_score
-from src.scoring.etf_scoring import compute_etf_score, compute_kr_etf_div_beta
+from src.scoring.etf_scoring import compute_etf_score, compute_kr_etf_div_beta, compute_etf_stats
 from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label, analyze_followup_sell
 
 logger = logging.getLogger(__name__)
@@ -254,10 +254,7 @@ def _score_etf_timings(
 
         div_yield = div_yield_map.get(tk, 0)
         beta = beta_map.get(tk, None)
-        daily_ret = ts.pct_change(fill_method=None).dropna()
-        vol = float(daily_ret.std() * (252 ** 0.5)) if len(daily_ret) > 10 else 0
-        _base_price = float(ts.iloc[0])
-        ret_3m = (float(ts.iloc[-1]) / _base_price - 1) * 100 if abs(_base_price) > 1e-10 else 0.0
+        vol, ret_3m = compute_etf_stats(ts)
 
         etf_score = compute_etf_score(div_yield, vol, ret_3m, beta)
         timing = _buy_timing_label(ts)
