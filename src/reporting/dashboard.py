@@ -871,6 +871,9 @@ if _trade_csv.exists():
     _trades = _load_trades()
     _sells = _calc_sell_pnl(_trades)
 
+    # NaT 행 제거 (pd.to_datetime errors="coerce" 시 NaT 가능)
+    if "date" in _sells.columns:
+        _sells = _sells.dropna(subset=["date"])
     if not _sells.empty:
         _min_month = _sells["date"].min().to_period("M")
         _max_month = _sells["date"].max().to_period("M")
