@@ -1369,3 +1369,52 @@ class TestRegimeStopLossUserPriority:
         # -15% triggers at -15% loss (very loose, far from 0)
         assert -5 > -6   # -5 is tighter ✓
         assert -15 < -6  # -15 is looser ✓
+
+
+class TestSkipRegimeStopFlagFlow:
+    """_skip_regime_stop 플래그가 telegram meta 로딩에서 sell_cfg로 전달되는 flow 테스트."""
+
+    def test_meta_with_stop_loss_sets_skip_flag(self):
+        """meta에 stop_loss_pct가 있으면 sell_cfg에 _skip_regime_stop=True 설정."""
+        # Simulate the meta loading logic from _fetch_holdings_combined
+        sell_cfg = {"stop_loss_pct": -6.0}
+        meta_regime = {"regime": "bear", "adjustments": {"stop_loss_pct": -5.0}}
+
+        _regime_adj = meta_regime.get("adjustments") or {}
+        _regime_stop = _regime_adj.get("stop_loss_pct")
+        if _regime_stop is not None:
+            _user_stop = sell_cfg.get("stop_loss_pct", -6.0)
+            if _regime_stop > _user_stop:
+                sell_cfg["stop_loss_pct"] = _regime_stop
+            sell_cfg["_skip_regime_stop"] = True
+
+        assert sell_cfg.get("_skip_regime_stop") is True
+        assert sell_cfg["stop_loss_pct"] == -5.0  # bear -5 > user -6 → applied
+
+    def test_meta_without_stop_loss_no_skip_flag(self):
+        """meta에 stop_loss_pct가 없으면 _skip_regime_stop 설정 안 됨."""
+        sell_cfg = {"stop_loss_pct": -6.0}
+        meta_regime = {"regime": "bull", "adjustments": {}}
+
+        _regime_adj = meta_regime.get("adjustments") or {}
+        _regime_stop = _regime_adj.get("stop_loss_pct")
+        if _regime_stop is not None:
+            sell_cfg["_skip_regime_stop"] = True
+
+        assert "_skip_regime_stop" not in sell_cfg
+
+    def test_bull_meta_stop_loss_not_applied_but_flag_set(self):
+        """bull 레짐 -15% < 사용자 -6% → stop_loss 미적용, 하지만 flag는 설정."""
+        sell_cfg = {"stop_loss_pct": -6.0}
+        meta_regime = {"regime": "bull", "adjustments": {"stop_loss_pct": -15.0}}
+
+        _regime_adj = meta_regime.get("adjustments") or {}
+        _regime_stop = _regime_adj.get("stop_loss_pct")
+        if _regime_stop is not None:
+            _user_stop = sell_cfg.get("stop_loss_pct", -6.0)
+            if _regime_stop > _user_stop:
+                sell_cfg["stop_loss_pct"] = _regime_stop
+            sell_cfg["_skip_regime_stop"] = True
+
+        assert sell_cfg["stop_loss_pct"] == -6.0  # 사용자 기준 유지
+        assert sell_cfg["_skip_regime_stop"] is True  # flag는 설정 (이중조정 방지)
