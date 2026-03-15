@@ -205,8 +205,8 @@ for h in holdings:
 
     # 현재가: 네이버 시세 > yfinance 종가
     _nv = _naver_prices.get(tk)
-    current = _nv if _nv is not None else close.iloc[-1]
-    _price_tag = "네이버" if _nv is not None else "yfinance"
+    current = _nv if (_nv is not None and pd.notna(_nv)) else float(close.iloc[-1])
+    _price_tag = "네이버" if (_nv is not None and pd.notna(_nv)) else "yfinance"
     current_krw = current * fx_rate
     current_val = current * fx_rate * shares
     pnl = current_val - cost
