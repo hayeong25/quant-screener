@@ -204,7 +204,6 @@ def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
     """
     import ssl
     import urllib.request
-    import json as _json
 
     result: dict[str, float] = {}
     ctx = ssl.create_default_context()
@@ -229,7 +228,7 @@ def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
                 except ssl.SSLError:
                     with urllib.request.urlopen(req, timeout=5, context=_ssl_fallback_ctx) as resp:
                         raw = resp.read()
-                data = _json.loads(raw.decode("utf-8"))
+                data = json.loads(raw.decode("utf-8"))
                 price_str = data.get("closePrice")
                 if price_str is not None:
                     price = float(str(price_str).replace(",", ""))
