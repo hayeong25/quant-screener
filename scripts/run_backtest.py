@@ -138,25 +138,18 @@ def main():
     })
     cum_df.to_csv(output_dir / f"cumulative_{today}.csv", encoding="utf-8-sig")
 
-    # 메트릭 저장
-    import json
-    with open(output_dir / f"metrics_{today}.json", "w", encoding="utf-8") as f:
-        _safe_metrics = {}
-        for k, v in result.metrics.items():
-            if isinstance(v, float):
-                v = 0.0 if (np.isnan(v) or np.isinf(v)) else round(v, 6)
-            _safe_metrics[k] = v
-        json.dump(_safe_metrics, f, ensure_ascii=False, indent=2)
+    # 메트릭 저장 (atomic + NaN sanitize)
+    from src.utils import atomic_json_write
+    atomic_json_write(output_dir / f"metrics_{today}.json", result.metrics)
 
     # 시장 레짐 저장
-    with open(output_dir / f"regime_{today}.json", "w", encoding="utf-8") as f:
-        json.dump({
-            "regime": regime.regime,
-            "label": regime.label,
-            "confidence": round(regime.confidence, 3),
-            "signals": regime.signals,
-            "adjustments": regime.adjustments,
-        }, f, ensure_ascii=False, indent=2)
+    atomic_json_write(output_dir / f"regime_{today}.json", {
+        "regime": regime.regime,
+        "label": regime.label,
+        "confidence": round(regime.confidence, 3),
+        "signals": regime.signals,
+        "adjustments": regime.adjustments,
+    })
 
     logger.info("결과 저장: %s", output_dir)
 
