@@ -127,10 +127,11 @@ class TestSafeFloat:
     def test_pd_na(self):
         assert safe_float(pd.NA) == 0.0
 
-    def test_inf_is_valid_float(self):
-        # float("inf") is a valid float, pd.notna(inf) is True
-        result = safe_float(float("inf"))
-        assert result == float("inf")
+    def test_inf_returns_default(self):
+        # inf는 금융 계산에 유해하므로 default 반환
+        assert safe_float(float("inf")) == 0.0
+        assert safe_float(float("-inf")) == 0.0
+        assert safe_float(float("inf"), default=99.0) == 99.0
 
 
 # ── _sanitize_for_json ──────────────────────────────────────────────

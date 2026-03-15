@@ -41,10 +41,10 @@ def safe_read_csv(path: Path | str, **kwargs) -> pd.DataFrame:
 
 
 def safe_float(val, default: float = 0.0) -> float:
-    """값을 안전하게 float으로 변환 (None, NaN, 변환 실패 → default)."""
+    """값을 안전하게 float으로 변환 (None, NaN, inf, 변환 실패 → default)."""
     try:
         v = float(val)
-        return v if pd.notna(v) else default
+        return v if pd.notna(v) and np.isfinite(v) else default
     except (TypeError, ValueError):
         return default
 

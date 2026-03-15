@@ -109,9 +109,10 @@ class TestSafeFloat:
         assert safe_float(np.float64(3.14)) == 3.14
         assert safe_float(np.int64(42)) == 42.0
 
-    def test_inf_is_kept(self):
-        """inf는 float이므로 유지 (NaN만 default)."""
-        assert safe_float(float("inf")) == float("inf")
+    def test_inf_returns_default(self):
+        """inf는 금융 계산에 유해하므로 default 반환."""
+        assert safe_float(float("inf")) == 0.0
+        assert safe_float(float("-inf")) == 0.0
 
     def test_custom_default(self):
         assert safe_float(None, default=50.0) == 50.0
