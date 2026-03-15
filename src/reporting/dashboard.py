@@ -142,7 +142,10 @@ def load_my_holdings(_file_mtime: float = 0, market: str = "US") -> list[dict]:
 def get_my_holdings(market: str = "US") -> list[dict]:
     """보유 종목 로드 (파일 변경 시 캐시 자동 갱신)."""
     path = ROOT / "config" / "my_holdings.yaml"
-    mtime = path.stat().st_mtime if path.exists() else 0
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        mtime = 0
     return load_my_holdings(_file_mtime=mtime, market=market)
 
 

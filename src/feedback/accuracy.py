@@ -45,7 +45,7 @@ ACCURACY_COLS = [
     "was_positive", "beat_benchmark",
     "composite_score", "timing_score", "recommended_qty",
     "score_risk", "score_quality", "score_value",
-    "score_momentum", "score_growth",
+    "score_momentum", "score_growth", "score_sentiment",
     "rsi_14", "ma20_distance_pct", "adx_14",
     "pred_return", "prob_up",
 ]

@@ -21,7 +21,7 @@ HISTORY_COLS = [
     "buy_timing", "timing_score", "buy_style", "recommended_qty",
     "price_local", "rsi_14", "ma20_distance_pct", "adx_14",
     "score_risk", "score_quality", "score_value",
-    "score_momentum", "score_growth",
+    "score_momentum", "score_growth", "score_sentiment",
     "pred_return", "pred_signal", "prob_up",
 ]
 

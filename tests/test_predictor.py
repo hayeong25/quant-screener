@@ -45,6 +45,7 @@ def _make_accuracy_csv(tmp_dir: Path, n: int = 100, horizon: int = 7) -> Path:
             "score_value": sv,
             "score_momentum": 55 + np.random.randn() * 20,
             "score_growth": 35 + np.random.randn() * 20,
+            "score_sentiment": 50 + np.random.randn() * 15,
             "rsi_14": 30 + np.random.random() * 40,
             "ma20_distance_pct": np.random.randn() * 3,
         })

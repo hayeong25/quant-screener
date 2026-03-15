@@ -32,6 +32,9 @@ BASE_FEATURE_COLS = [
     "score_growth",
 ]
 
+# 선택적 피처 (CSV에 없을 수 있음 — 이전 데이터 호환)
+OPTIONAL_FEATURE_COLS = ["score_sentiment"]
+
 # 기술적 피처 (accuracy_report에 추가됨)
 TECH_FEATURE_COLS = ["rsi_14", "ma20_distance_pct", "adx_14"]
 
@@ -414,6 +417,10 @@ def train_predictor(
 
         # 피처 엔지니어링 (기술적 피처 포함)
         feat_cols = list(dict.fromkeys(BASE_FEATURE_COLS))
+        # 선택적 피처 (score_sentiment 등)가 있으면 추가
+        for oc in OPTIONAL_FEATURE_COLS:
+            if oc in df.columns:
+                feat_cols.append(oc)
         # 기술적 피처가 있으면 추가
         for tc in TECH_FEATURE_COLS:
             if tc in df.columns:
