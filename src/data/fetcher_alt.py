@@ -66,6 +66,10 @@ def fetch_insider_signals(tickers: list[str]) -> pd.DataFrame:
                     results[tk] = {"insider_net_buy_ratio": np.nan}
                     continue
 
+                # tz-aware → tz-naive 변환 (cutoff은 datetime.now()로 tz-naive)
+                if hasattr(txns["_date"].dt, "tz") and txns["_date"].dt.tz is not None:
+                    txns["_date"] = txns["_date"].dt.tz_localize(None)
+
                 recent = txns[txns["_date"] >= cutoff]
                 if recent.empty:
                     results[tk] = {"insider_net_buy_ratio": np.nan}
@@ -451,6 +455,8 @@ def _fetch_single_ticker_signals(tk: str, cutoff: datetime, now: datetime) -> tu
                         break
                 if date_col:
                     txns["_date"] = pd.to_datetime(txns[date_col], errors="coerce")
+                    if hasattr(txns["_date"].dt, "tz") and txns["_date"].dt.tz is not None:
+                        txns["_date"] = txns["_date"].dt.tz_localize(None)
                     recent = txns[txns["_date"] >= cutoff]
                     if not recent.empty:
                         text_col = None
