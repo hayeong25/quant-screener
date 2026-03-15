@@ -70,20 +70,28 @@ def _clamp_weights(
     baseline: dict[str, float],
     max_change: float,
 ) -> dict[str, float]:
-    """각 가중치의 변동을 max_change 이내로 제한하고 합계 1.0으로 정규화한다."""
-    clamped = {}
-    for k in new_weights:
-        base = baseline.get(k, new_weights[k])
-        lo = max(base - max_change, 0.01)
-        hi = base + max_change
-        clamped[k] = max(lo, min(hi, new_weights[k]))
-    # 합계 1.0으로 정규화
-    total = sum(clamped.values())
-    if total > 0:
-        clamped = {k: v / total for k, v in clamped.items()}
-    else:
-        # fallback: baseline 반환
-        clamped = dict(baseline)
+    """각 가중치의 변동을 max_change 이내로 제한하고 합계 1.0으로 정규화한다.
+
+    반복 수렴: 정규화 후 max_change를 초과하면 재클램핑 (최대 10회).
+    """
+    clamped = dict(new_weights)
+    for _ in range(10):
+        # 클램핑
+        for k in clamped:
+            base = baseline.get(k, clamped[k])
+            lo = max(base - max_change, 0.01)
+            hi = base + max_change
+            clamped[k] = max(lo, min(hi, clamped[k]))
+        # 정규화
+        total = sum(clamped.values())
+        if total > 0:
+            clamped = {k: v / total for k, v in clamped.items()}
+        else:
+            return dict(baseline)
+        # 수렴 체크: 모든 가중치가 max_change 이내인지
+        if all(abs(clamped[k] - baseline.get(k, clamped[k])) <= max_change + 1e-6
+               for k in clamped):
+            break
     return clamped
 
 
