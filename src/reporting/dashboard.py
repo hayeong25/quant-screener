@@ -1035,31 +1035,8 @@ if my_holdings:
     st.markdown("---")
     st.subheader("매도 시그널")
     try:
-        # settings.yaml에서 매도 시그널 설정 로드
-        _sell_cfg = None
-        try:
-            _sell_cfg_path = ROOT / "config" / "settings.yaml"
-            if _sell_cfg_path.exists():
-                with open(_sell_cfg_path, encoding="utf-8") as _scf:
-                    _sell_cfg = (yaml.safe_load(_scf) or {}).get("sell_signals")
-        except Exception as e:
-            logger.debug("매도 시그널 설정 로드 실패: %s", e)
-        # 레짐별 손절 기준 반영 (사용자보다 타이트할 때만 + 이중조정 방지)
-        if _meta_sell_path.exists():
-            try:
-                with open(_meta_sell_path, encoding="utf-8") as _msf2:
-                    _meta_sell2 = json.load(_msf2)
-                _rs2 = (_meta_sell2.get("regime") or {}).get("adjustments") or {}
-                _rs2_stop = _rs2.get("stop_loss_pct")
-                if _rs2_stop is not None:
-                    if _sell_cfg is None:
-                        _sell_cfg = {}
-                    _user_stop2 = _sell_cfg.get("stop_loss_pct", -6.0)
-                    if _rs2_stop > _user_stop2:
-                        _sell_cfg["stop_loss_pct"] = _rs2_stop
-                    _sell_cfg["_skip_regime_stop"] = True
-            except Exception as _meta_err:
-                logger.warning("레짐 meta 파싱 오류 — 기본 손절 기준 적용: %s", _meta_err)
+        # 보유 종목 섹션에서 이미 로드된 설정 재사용 (중복 파일 I/O 제거)
+        _sell_cfg = dict(_hold_sell_cfg) if _hold_sell_cfg else None
         # 매도 시그널용 FX: 이미 로드된 hold_fx 사용
         _sell_fx = hold_fx
         _sell_rows = []
