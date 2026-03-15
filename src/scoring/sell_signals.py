@@ -39,6 +39,14 @@ class SellSignal:
         return f"[{label}] {self.action}{sell_info} | {reason_str}"
 
 
+# ── 동적 익절/트레일링 바운드 ───────────────────────────────────────────
+MIN_PARTIAL_PROFIT_PCT = 3.0    # 부분 익절 하한
+MAX_PARTIAL_PROFIT_PCT = 20.0   # 부분 익절 상한
+MIN_PROFIT_TARGET_PCT = 5.0     # 목표 수익률 하한 (partial + 2.0)
+MAX_PROFIT_TARGET_PCT = 30.0    # 목표 수익률 상한
+MIN_TRAILING_STOP_PCT = 3.0     # 수익 구간 트레일링 스톱 하한
+MAX_TRAILING_STOP_PCT = 10.0    # 수익 구간 트레일링 스톱 상한
+
 # ── 기본 설정 ──────────────────────────────────────────────────────────
 
 DEFAULT_CONFIG = {
@@ -111,10 +119,10 @@ def _compute_dynamic_profit_targets(
     # NaN 방어 후 바운드 적용 (max/min은 NaN과 비교 시 비결정적)
     partial = partial if pd.notna(partial) else DEFAULT_CONFIG["partial_profit_pct"]
     target = target if pd.notna(target) else DEFAULT_CONFIG["profit_target_pct"]
-    partial = round(max(3.0, min(20.0, partial)), 1)
-    target = round(max(partial + 2.0, min(30.0, target)), 1)
+    partial = round(max(MIN_PARTIAL_PROFIT_PCT, min(MAX_PARTIAL_PROFIT_PCT, partial)), 1)
+    target = round(max(partial + 2.0, min(MAX_PROFIT_TARGET_PCT, target)), 1)
     # 수익 구간 트레일링 스톱: 일간 변동성의 3배 (정상 노이즈 범위 밖에서만 발동)
-    trailing = round(max(3.0, min(10.0, daily_vol * 3)), 1)
+    trailing = round(max(MIN_TRAILING_STOP_PCT, min(MAX_TRAILING_STOP_PCT, daily_vol * 3)), 1)
 
     return partial, target, trailing
 
