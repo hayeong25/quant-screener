@@ -603,7 +603,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             _ts,
             _cost_per,
             prev_signal_date=_prev_data.get("date", ""),
-            prev_pnl_pct=float(_prev_data.get("pnl_pct", 0)),
+            prev_pnl_pct=float(_prev_data.get("pnl_pct") or 0),
             prev_reasons=_prev_data.get("reasons", []),
             config=sell_cfg,
         )
