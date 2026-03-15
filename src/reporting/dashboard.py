@@ -1023,7 +1023,7 @@ else:
             if _t["type"] == "구매":
                 _h["buy_qty"] += _t["qty"]
                 _h["buy_krw"] += _t["krw"]
-            else:
+            elif _t["type"] == "판매":
                 _h["sell_qty"] += _t["qty"]
                 _h["sell_krw"] += _t["krw"]
 
