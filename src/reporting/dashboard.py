@@ -356,11 +356,12 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
                 pre = info.get("preMarketPrice")
                 post = info.get("postMarketPrice")
                 regular = info.get("regularMarketPrice")
-                if pre is not None:
+                # NaN 방어: yfinance가 NaN 반환 시 latest_prices에 NaN 저장 방지
+                if pre is not None and pd.notna(pre):
                     latest_prices[tk] = float(pre)
-                elif post is not None:
+                elif post is not None and pd.notna(post):
                     latest_prices[tk] = float(post)
-                elif regular is not None:
+                elif regular is not None and pd.notna(regular):
                     latest_prices[tk] = float(regular)
         except Exception as e:
             logger.debug("Ticker.info 시세 조회 실패: %s", e)
