@@ -273,17 +273,23 @@ def fetch_macro_signals() -> dict:
     macro_score = 0.0
     signals_count = 0
 
-    # 수익률 곡선: 10Y(^TNX) - 2Y(^TYX 대신 2YY=F 또는 직접 계산)
+    # 수익률 곡선 + VIX 배치 다운로드 (3건 → 1건 요청)
+    _macro_tickers = ["^TNX", "^IRX", "^VIX"]
+    _macro_data = pd.DataFrame()
     try:
-        tnx = yf.download("^TNX", period="3mo", auto_adjust=True, progress=False, timeout=30)
-        irx = yf.download("^IRX", period="3mo", auto_adjust=True, progress=False, timeout=30)
+        _macro_raw = yf.download(_macro_tickers, period="3mo", auto_adjust=True, progress=False, timeout=30)
+        if not _macro_raw.empty:
+            _macro_data = _macro_raw["Close"]
+            if isinstance(_macro_data, pd.Series):
+                _macro_data = _macro_data.to_frame(_macro_tickers[0])
+    except Exception as e:
+        logger.warning("매크로 지표 배치 다운로드 실패: %s", e)
 
-        if not tnx.empty and not irx.empty:
-            tnx_close = tnx["Close"].iloc[:, 0] if isinstance(tnx["Close"], pd.DataFrame) and tnx["Close"].shape[1] > 0 else tnx["Close"]
-            irx_close = irx["Close"].iloc[:, 0] if isinstance(irx["Close"], pd.DataFrame) and irx["Close"].shape[1] > 0 else irx["Close"]
-
-            _tnx_valid = tnx_close.dropna()
-            _irx_valid = irx_close.dropna()
+    # 수익률 곡선: 10Y(^TNX) - 3M(^IRX)
+    try:
+        if not _macro_data.empty and "^TNX" in _macro_data.columns and "^IRX" in _macro_data.columns:
+            _tnx_valid = _macro_data["^TNX"].dropna()
+            _irx_valid = _macro_data["^IRX"].dropna()
             if _tnx_valid.empty or _irx_valid.empty:
                 raise ValueError("수익률 곡선 데이터 부족 (TNX/IRX 전부 NaN)")
             y10 = float(_tnx_valid.iloc[-1])
@@ -306,10 +312,8 @@ def fetch_macro_signals() -> dict:
 
     # VIX
     try:
-        vix = yf.download("^VIX", period="3mo", auto_adjust=True, progress=False, timeout=30)
-        if not vix.empty:
-            vix_close = vix["Close"].iloc[:, 0] if isinstance(vix["Close"], pd.DataFrame) and vix["Close"].shape[1] > 0 else vix["Close"]
-            vix_close = vix_close.dropna()
+        if not _macro_data.empty and "^VIX" in _macro_data.columns:
+            vix_close = _macro_data["^VIX"].dropna()
             if vix_close.empty:
                 raise ValueError("VIX 데이터 부족 (전부 NaN)")
             current_vix = float(vix_close.iloc[-1])

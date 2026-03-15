@@ -347,25 +347,41 @@ class TestMacroSignalsNormalOperation:
             index=pd.bdate_range("2025-01-01", periods=len(values)),
         )
 
+    def _make_batch_mock(self, data_map: dict):
+        """배치 yf.download mock — 리스트 입력 시 MultiIndex Close DataFrame 반환."""
+        def mock_dl(tickers, **kw):
+            if isinstance(tickers, list):
+                # 배치 호출: MultiIndex DataFrame 구성
+                max_len = max((len(v) for v in data_map.values() if isinstance(v, list)), default=0)
+                idx = pd.bdate_range("2025-01-01", periods=max_len)
+                close_frames = {}
+                for tk in tickers:
+                    vals = data_map.get(tk, [])
+                    if not vals:
+                        close_frames[tk] = pd.Series([float("nan")] * max_len, index=idx)
+                    else:
+                        padded = [float("nan")] * (max_len - len(vals)) + list(vals)
+                        close_frames[tk] = pd.Series(padded, index=idx)
+                close_df = pd.DataFrame(close_frames, index=idx)
+                result_df = pd.concat({"Close": close_df}, axis=1)
+                return result_df
+            # 개별 호출 fallback
+            tk = tickers
+            if tk in data_map:
+                return self._make_mock_data(tk, data_map[tk])
+            return pd.DataFrame()
+        return mock_dl
+
     def test_positive_yield_curve_and_low_vix(self):
         """양호한 매크로 환경: positive yield curve + low VIX → 긍정적 점수."""
         from unittest.mock import patch
         from src.data.fetcher_alt import fetch_macro_signals
 
-        tnx_data = self._make_mock_data("^TNX", [4.0, 4.1, 4.2])
-        irx_data = self._make_mock_data("^IRX", [3.0, 3.1, 3.2])
-        # 낮은 VIX (< 15) + 20일 데이터
-        vix_values = [14.0] * 25
-        vix_data = self._make_mock_data("^VIX", vix_values)
-
-        def mock_dl(ticker, **kw):
-            if ticker == "^TNX":
-                return tnx_data
-            elif ticker == "^IRX":
-                return irx_data
-            elif ticker == "^VIX":
-                return vix_data
-            return pd.DataFrame()
+        mock_dl = self._make_batch_mock({
+            "^TNX": [4.0, 4.1, 4.2],
+            "^IRX": [3.0, 3.1, 3.2],
+            "^VIX": [14.0] * 25,
+        })
 
         with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
@@ -380,20 +396,11 @@ class TestMacroSignalsNormalOperation:
         from unittest.mock import patch
         from src.data.fetcher_alt import fetch_macro_signals
 
-        tnx_data = self._make_mock_data("^TNX", [3.0, 3.0, 3.0])
-        irx_data = self._make_mock_data("^IRX", [4.0, 4.0, 4.0])
-        # 높은 VIX (> 30) + rising trend
-        vix_values = [25.0] * 19 + [35.0]  # MA20 ~25.5, current 35 > MA20*1.1
-        vix_data = self._make_mock_data("^VIX", vix_values)
-
-        def mock_dl(ticker, **kw):
-            if ticker == "^TNX":
-                return tnx_data
-            elif ticker == "^IRX":
-                return irx_data
-            elif ticker == "^VIX":
-                return vix_data
-            return pd.DataFrame()
+        mock_dl = self._make_batch_mock({
+            "^TNX": [3.0, 3.0, 3.0],
+            "^IRX": [4.0, 4.0, 4.0],
+            "^VIX": [25.0] * 19 + [35.0],
+        })
 
         with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
@@ -409,15 +416,10 @@ class TestMacroSignalsNormalOperation:
         from unittest.mock import patch
         from src.data.fetcher_alt import fetch_macro_signals
 
-        tnx_data = self._make_mock_data("^TNX", [4.0, 4.0, 4.1])
-        irx_data = self._make_mock_data("^IRX", [3.9, 3.9, 3.95])
-
-        def mock_dl(ticker, **kw):
-            if ticker == "^TNX":
-                return tnx_data
-            elif ticker == "^IRX":
-                return irx_data
-            return pd.DataFrame()
+        mock_dl = self._make_batch_mock({
+            "^TNX": [4.0, 4.0, 4.1],
+            "^IRX": [3.9, 3.9, 3.95],
+        })
 
         with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
@@ -431,13 +433,9 @@ class TestMacroSignalsNormalOperation:
         from unittest.mock import patch
         from src.data.fetcher_alt import fetch_macro_signals
 
-        vix_values = [25.0] * 19 + [18.0]  # MA20 ~24.65, current 18 < 24.65*0.9=22.2
-        vix_data = self._make_mock_data("^VIX", vix_values)
-
-        def mock_dl(ticker, **kw):
-            if ticker == "^VIX":
-                return vix_data
-            return pd.DataFrame()
+        mock_dl = self._make_batch_mock({
+            "^VIX": [25.0] * 19 + [18.0],
+        })
 
         with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
@@ -450,20 +448,11 @@ class TestMacroSignalsNormalOperation:
         from src.data.fetcher_alt import fetch_macro_signals
 
         # 극단적으로 좋은 환경
-        tnx_data = self._make_mock_data("^TNX", [5.0, 5.0, 5.0])
-        irx_data = self._make_mock_data("^IRX", [1.0, 1.0, 1.0])
-        vix_values = [10.0] * 25  # 매우 낮은 VIX
-        vix_data = self._make_mock_data("^VIX", vix_values)
-
-        def mock_dl(ticker, **kw):
-            if ticker == "^TNX":
-                return tnx_data
-            elif ticker == "^IRX":
-                return irx_data
-            elif ticker == "^VIX":
-                return vix_data
-            return pd.DataFrame()
-
+        mock_dl = self._make_batch_mock({
+            "^TNX": [5.0, 5.0, 5.0],
+            "^IRX": [1.0, 1.0, 1.0],
+            "^VIX": [10.0] * 25,
+        })
         with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
 

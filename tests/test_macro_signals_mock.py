@@ -21,41 +21,69 @@ def _make_close_df(values, periods=60):
     return pd.DataFrame({"Close": data})
 
 
+def _make_batch_mock(data_map: dict, periods: int = 60):
+    """배치 yf.download mock — 리스트/문자열 입력 모두 지원.
+
+    data_map: {"^TNX": 4.5, "^VIX": pd.Series(...)} 등
+    값이 숫자이면 상수 시계열로 변환.
+    """
+    def mock_dl(tickers, **kw):
+        if isinstance(tickers, list):
+            dates = pd.bdate_range("2025-01-01", periods=periods)
+            close_frames = {}
+            for tk in tickers:
+                if tk in data_map:
+                    v = data_map[tk]
+                    if isinstance(v, pd.Series):
+                        close_frames[tk] = v
+                    elif isinstance(v, (int, float)):
+                        close_frames[tk] = pd.Series(float(v), index=dates)
+                    elif isinstance(v, list):
+                        padded = [float("nan")] * (periods - len(v)) + list(v)
+                        close_frames[tk] = pd.Series(padded, index=dates)
+                    else:
+                        close_frames[tk] = pd.Series(float("nan"), index=dates)
+                else:
+                    close_frames[tk] = pd.Series(float("nan"), index=dates)
+            close_df = pd.DataFrame(close_frames, index=dates)
+            return pd.concat({"Close": close_df}, axis=1)
+        # 개별 호출 fallback
+        tk = tickers
+        if tk in data_map:
+            v = data_map[tk]
+            if isinstance(v, pd.Series):
+                return pd.DataFrame({"Close": v})
+            elif isinstance(v, (int, float)):
+                return _make_close_df(v, periods)
+            elif isinstance(v, list):
+                return _make_close_df(v, max(periods, len(v)))
+        return pd.DataFrame()
+    return mock_dl
+
+
 class TestYieldCurveSignal:
     """수익률 곡선 분기 테스트."""
 
     def test_positive_spread(self):
         """TNX > IRX + 0.5 → positive."""
-        def mock_download(ticker, **kwargs):
-            if "TNX" in ticker:
-                return _make_close_df(4.5)
-            return _make_close_df(3.5)
-
-        with patch("yfinance.download", side_effect=mock_download):
+        mock_dl = _make_batch_mock({"^TNX": 4.5, "^IRX": 3.5})
+        with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
             assert result["yield_curve_signal"] == "positive"
             assert result["yield_curve_spread"] == 1.0
 
     def test_inverted_spread(self):
         """TNX < IRX - 0.2 → inverted."""
-        def mock_download(ticker, **kwargs):
-            if "TNX" in ticker:
-                return _make_close_df(3.0)
-            return _make_close_df(4.0)
-
-        with patch("yfinance.download", side_effect=mock_download):
+        mock_dl = _make_batch_mock({"^TNX": 3.0, "^IRX": 4.0})
+        with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
             assert result["yield_curve_signal"] == "inverted"
             assert result["yield_curve_spread"] < 0
 
     def test_flat_spread(self):
         """-0.2 ≤ spread ≤ 0.5 → flat."""
-        def mock_download(ticker, **kwargs):
-            if "TNX" in ticker:
-                return _make_close_df(4.0)
-            return _make_close_df(3.9)
-
-        with patch("yfinance.download", side_effect=mock_download):
+        mock_dl = _make_batch_mock({"^TNX": 4.0, "^IRX": 3.9})
+        with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
             assert result["yield_curve_signal"] == "flat"
 
@@ -74,13 +102,8 @@ class TestVIXSignal:
         dates = pd.bdate_range("2025-01-01", periods=60)
         vix_vals = pd.Series(20.0, index=dates)
         vix_vals.iloc[-1] = 25.0  # 25 > 20*1.1=22
-
-        def mock_download(ticker, **kwargs):
-            if "VIX" in ticker:
-                return pd.DataFrame({"Close": vix_vals})
-            return pd.DataFrame()
-
-        with patch("yfinance.download", side_effect=mock_download):
+        mock_dl = _make_batch_mock({"^VIX": vix_vals})
+        with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
             assert result["vix_trend"] == "rising"
 
@@ -89,13 +112,8 @@ class TestVIXSignal:
         dates = pd.bdate_range("2025-01-01", periods=60)
         vix_vals = pd.Series(20.0, index=dates)
         vix_vals.iloc[-1] = 15.0  # 15 < 20*0.9=18
-
-        def mock_download(ticker, **kwargs):
-            if "VIX" in ticker:
-                return pd.DataFrame({"Close": vix_vals})
-            return pd.DataFrame()
-
-        with patch("yfinance.download", side_effect=mock_download):
+        mock_dl = _make_batch_mock({"^VIX": vix_vals})
+        with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
             assert result["vix_trend"] == "falling"
 
@@ -103,13 +121,8 @@ class TestVIXSignal:
         """VIX ≈ MA20 → stable."""
         dates = pd.bdate_range("2025-01-01", periods=60)
         vix_vals = pd.Series(20.0, index=dates)
-
-        def mock_download(ticker, **kwargs):
-            if "VIX" in ticker:
-                return pd.DataFrame({"Close": vix_vals})
-            return pd.DataFrame()
-
-        with patch("yfinance.download", side_effect=mock_download):
+        mock_dl = _make_batch_mock({"^VIX": vix_vals})
+        with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
             assert result["vix_trend"] == "stable"
 
@@ -141,16 +154,7 @@ class TestMacroBreadthScore:
         """강세 매크로 → positive breadth score."""
         dates = pd.bdate_range("2025-01-01", periods=60)
         vix_vals = pd.Series(15.0, index=dates)  # 낮은 VIX
-
-        def mock_download(ticker, **kwargs):
-            if "TNX" in ticker:
-                return _make_close_df(4.5)  # 높은 10Y
-            if "IRX" in ticker:
-                return _make_close_df(3.5)  # 낮은 3M → positive spread
-            if "VIX" in ticker:
-                return pd.DataFrame({"Close": vix_vals})
-            return pd.DataFrame()
-
-        with patch("yfinance.download", side_effect=mock_download):
+        mock_dl = _make_batch_mock({"^TNX": 4.5, "^IRX": 3.5, "^VIX": vix_vals})
+        with patch("yfinance.download", side_effect=mock_dl):
             result = fetch_macro_signals()
             assert result["market_breadth_score"] > 0

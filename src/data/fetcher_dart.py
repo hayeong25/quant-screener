@@ -65,7 +65,11 @@ class DartFetcher:
         mapping: dict[str, str] = {}
         try:
             with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                xml_data = zf.read(zf.namelist()[0])
+                names = zf.namelist()
+                if not names:
+                    logger.error("DART corpCode ZIP 파일이 비어있습니다")
+                    return {}
+                xml_data = zf.read(names[0])
             root = ET.fromstring(xml_data)
             for item in root.iter("list"):
                 stock_code = item.findtext("stock_code", "").strip()
