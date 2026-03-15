@@ -189,6 +189,187 @@ def _fetch_naver_fx() -> float | None:
     return None
 
 
+@st.cache_data(ttl=60)
+def _fetch_naver_stock_prices(tickers: tuple[str, ...]) -> dict[str, float]:
+    """네이버 증권 해외주식 API에서 최신 시세를 조회한다.
+
+    토스증권과 동일한 데이터 벤더(연합인포맥스)를 사용하므로
+    한국 증권사 가격과 가장 근접한 시세를 제공한다.
+
+    Returns:
+        {ticker: 최신가(USD)} dict.
+    """
+    import ssl
+    import urllib.request
+    import json as _json
+
+    result: dict[str, float] = {}
+    ctx = ssl.create_default_context()
+    _ssl_fallback_ctx = ssl.create_default_context()
+    _ssl_fallback_ctx.check_hostname = False
+    _ssl_fallback_ctx.verify_mode = ssl.CERT_NONE
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36",
+        "Referer": "https://m.stock.naver.com/",
+    }
+
+    for tk in tickers:
+        # reutersCode 자동 탐색: 접미사 없음(NYSE) → .O(NASDAQ) → .A(AMEX)
+        for suffix in ("", ".O", ".A"):
+            code = tk + suffix
+            url = f"https://api.stock.naver.com/stock/{code}/basic"
+            try:
+                req = urllib.request.Request(url, headers=headers)
+                try:
+                    with urllib.request.urlopen(req, timeout=5, context=ctx) as resp:
+                        raw = resp.read()
+                except ssl.SSLError:
+                    with urllib.request.urlopen(req, timeout=5, context=_ssl_fallback_ctx) as resp:
+                        raw = resp.read()
+                data = _json.loads(raw.decode("utf-8"))
+                price_str = data.get("closePrice")
+                if price_str is not None:
+                    price = float(str(price_str).replace(",", ""))
+                    if price > 0:
+                        result[tk] = price
+                        break
+            except Exception as e_nv:
+                logger.debug("네이버 시세 %s 실패: %s", tk, e_nv)
+                continue
+
+    if result:
+        logger.info("네이버 시세 조회 완료: %d/%d종목", len(result), len(tickers))
+    else:
+        logger.warning("네이버 시세 조회 실패: 0/%d종목", len(tickers))
+    return result
+
+
+@st.cache_data(ttl=60)
+def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd.DataFrame, float, dict]:
+    """종목들의 최근 3개월 가격과 환율, 최신 시세를 가져온다.
+
+    Note: tickers는 tuple로 받아야 st.cache_data가 정상 작동한다.
+
+    Returns:
+        (3개월 일봉 DataFrame, 환율, {ticker: 최신가} dict)
+    """
+    import yfinance as yf
+
+    # 한국 시장: 환율 불필요 (원화 직접 표시)
+    if market == "KR":
+        fx_rate = 1.0
+    else:
+        fx_rate = DEFAULT_FX_RATE_KRW
+        _fx_cfg = _load_fx_config()
+        _fx_src = _fx_cfg.get("fx_source", "naver")
+        if _fx_src == "manual":
+            _manual = _fx_cfg.get("fx_manual")
+            if _manual is not None:
+                fx_rate = float(_manual)
+            else:
+                logger.warning("fx_source=manual이지만 fx_manual 미설정, naver 폴백")
+                _fx_src = "naver"
+        if _fx_src == "naver":
+            _naver = _fetch_naver_fx()
+            if _naver is not None:
+                fx_rate = _naver
+                _fx_src = "_done"
+            else:
+                _fx_src = "prev_close"
+        if _fx_src in ("spot", "prev_close"):
+            try:
+                fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
+                if _fx_src == "spot":
+                    if len(fx_data) > 0:
+                        fx_rate = float(fx_data.values.flat[-1])
+                else:
+                    if len(fx_data) >= 2:
+                        fx_rate = float(fx_data.values.flat[-2])
+                    elif len(fx_data) > 0:
+                        fx_rate = float(fx_data.values.flat[-1])
+            except Exception as e:
+                logger.warning("환율(KRW=X) 조회 실패, 기본값 사용: %s", e)
+
+    # 주가 데이터 (3개월)
+    prices = pd.DataFrame()
+    if tickers:
+        try:
+            prices = yf.download(
+                list(tickers), period="3mo", auto_adjust=True,
+                progress=False, timeout=15, threads=True,
+            )["Close"]
+            if isinstance(prices, pd.Series):
+                prices = prices.to_frame(name=list(tickers)[0])
+        except Exception as e:
+            logger.warning("3개월 주가 다운로드 실패: %s", e)
+
+    # 시세 데이터 소스 설정
+    _price_src = _load_fx_config().get("price_source", "yfinance") if market == "US" else "yfinance"
+
+    # 최신 시세
+    latest_prices: dict[str, float] = {}
+
+    if _price_src in ("naver", "naver_yf") and market == "US":
+        latest_prices = _fetch_naver_stock_prices(tickers)
+
+    if _price_src == "naver" and not latest_prices:
+        _price_src = "yfinance"
+
+    _yf_missing = [tk for tk in tickers if tk not in latest_prices]
+    if _price_src in ("yfinance", "naver_yf") and _yf_missing:
+        try:
+            for tk in _yf_missing:
+                t = yf.Ticker(tk)
+                info = t.info or {}
+                pre = info.get("preMarketPrice")
+                post = info.get("postMarketPrice")
+                regular = info.get("regularMarketPrice")
+                if pre is not None and pd.notna(pre):
+                    latest_prices[tk] = float(pre)
+                elif post is not None and pd.notna(post):
+                    latest_prices[tk] = float(post)
+                elif regular is not None and pd.notna(regular):
+                    latest_prices[tk] = float(regular)
+        except Exception as e:
+            logger.debug("Ticker.info 시세 조회 실패: %s", e)
+
+        _still_missing = [tk for tk in tickers if tk not in latest_prices]
+        if _still_missing:
+            try:
+                intraday = yf.download(
+                    _still_missing if len(_still_missing) > 1 else _still_missing,
+                    period="1d", interval="1m",
+                    auto_adjust=True, progress=False, timeout=15, threads=True,
+                )["Close"]
+                if isinstance(intraday, pd.Series):
+                    intraday = intraday.to_frame(_still_missing[0])
+                if not intraday.empty:
+                    for tk in _still_missing:
+                        if tk in intraday.columns:
+                            ts = intraday[tk].dropna()
+                            if len(ts) > 0:
+                                latest_prices[tk] = float(ts.iloc[-1])
+            except Exception as e:
+                logger.debug("장중 시세 조회 실패: %s", e)
+
+    return prices, fx_rate, latest_prices
+
+
+@st.cache_data(ttl=60)
+def load_holding_fundamentals(tickers: tuple[str, ...]) -> dict[str, dict]:
+    """보유 종목 펀더멘탈을 yfinance에서 직접 로드한다."""
+    import yfinance as yf
+
+    result: dict[str, dict] = {}
+    for tk in tickers:
+        try:
+            result[tk] = yf.Ticker(tk).info or {}
+        except Exception as e:
+            logger.debug("보유종목 %s 정보 조회 실패: %s", tk, e)
+            result[tk] = {}
+    return result
+
+
 # =========================================================================
 # 페이지 설정
 # =========================================================================
