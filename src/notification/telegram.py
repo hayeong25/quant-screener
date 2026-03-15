@@ -409,6 +409,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                     "label": sell_urgency_label(sig.urgency),
                     "pnl_pct": sig.pnl_pct,
                     "reasons": sig.reasons[:3],
+                    "sell_pct": sig.sell_pct,
                 })
                 _seen_tickers.add(tk)
         elif s >= 5:
@@ -428,6 +429,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                     "label": "손절 검토",
                     "pnl_pct": pnl_pct,
                     "reasons": sig.reasons[:3] if sig.reasons else ["보유 점수 낮음"],
+                    "sell_pct": sig.sell_pct,
                 })
                 _seen_tickers.add(tk)
       except Exception as e:
