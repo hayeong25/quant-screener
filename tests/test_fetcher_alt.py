@@ -709,3 +709,42 @@ class TestFetchInstitutionalSignals:
         with patch("yfinance.Ticker", side_effect=RuntimeError("fail")):
             result = fetch_institutional_signals(["FAIL"])
         assert pd.isna(result.loc["FAIL", "institutional_pct"])
+
+
+class TestEarningsProximityTimezone:
+    """earnings_proximity tz-aware 날짜 처리 테스트."""
+
+    def test_tz_aware_earnings_date_no_error(self):
+        """tz-aware earnings date를 tz-naive now와 비교해도 에러 없어야 함."""
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_earnings_signals
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {"earningsQuarterlyGrowth": 0.05}
+        # tz-aware earnings date
+        mock_ticker.calendar = {
+            "Earnings Date": [pd.Timestamp("2026-04-15", tz="America/New_York")]
+        }
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_earnings_signals(["AAPL"])
+
+        # Should NOT be NaN (tz conversion should work)
+        assert pd.notna(result.loc["AAPL", "earnings_proximity"]), \
+            "tz-aware date should be converted and produce valid proximity"
+
+    def test_tz_naive_earnings_date_works(self):
+        """tz-naive earnings date도 정상 동작."""
+        from unittest.mock import patch, MagicMock
+        from src.data.fetcher_alt import fetch_earnings_signals
+
+        mock_ticker = MagicMock()
+        mock_ticker.info = {}
+        mock_ticker.calendar = {
+            "Earnings Date": [pd.Timestamp("2026-04-15")]  # tz-naive
+        }
+
+        with patch("yfinance.Ticker", return_value=mock_ticker):
+            result = fetch_earnings_signals(["MSFT"])
+
+        assert pd.notna(result.loc["MSFT", "earnings_proximity"])

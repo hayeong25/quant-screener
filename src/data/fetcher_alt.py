@@ -176,12 +176,17 @@ def fetch_earnings_signals(tickers: list[str]) -> pd.DataFrame:
                         ed = cal.get("Earnings Date")
                         if ed:
                             next_date = pd.Timestamp(ed[0]) if isinstance(ed, list) else pd.Timestamp(ed)
+                            if next_date.tz is not None:
+                                next_date = next_date.tz_localize(None)
                             delta = (next_date - pd.Timestamp(now)).days
                             row["earnings_proximity"] = delta
                     elif isinstance(cal, pd.DataFrame) and not cal.empty:
                         ed = cal.iloc[0, 0] if cal.shape[1] > 0 else None
                         if ed is not None:
-                            delta = (pd.Timestamp(ed) - pd.Timestamp(now)).days
+                            _ed_ts = pd.Timestamp(ed)
+                            if _ed_ts.tz is not None:
+                                _ed_ts = _ed_ts.tz_localize(None)
+                            delta = (_ed_ts - pd.Timestamp(now)).days
                             row["earnings_proximity"] = delta
                 except Exception as e_inner:
                     logger.debug("earnings proximity %s 파싱 실패: %s", tk, e_inner)
@@ -422,11 +427,16 @@ def _fetch_single_ticker_signals(tk: str, cutoff: datetime, now: datetime) -> tu
                 ed = cal.get("Earnings Date")
                 if ed:
                     next_date = pd.Timestamp(ed[0]) if isinstance(ed, list) else pd.Timestamp(ed)
+                    if next_date.tz is not None:
+                        next_date = next_date.tz_localize(None)
                     row["earnings_proximity"] = (next_date - pd.Timestamp(now)).days
             elif isinstance(cal, pd.DataFrame) and not cal.empty:
                 ed = cal.iloc[0, 0] if cal.shape[1] > 0 else None
                 if ed is not None:
-                    row["earnings_proximity"] = (pd.Timestamp(ed) - pd.Timestamp(now)).days
+                    _ed_ts2 = pd.Timestamp(ed)
+                    if _ed_ts2.tz is not None:
+                        _ed_ts2 = _ed_ts2.tz_localize(None)
+                    row["earnings_proximity"] = (_ed_ts2 - pd.Timestamp(now)).days
         except Exception as e_prox:
             logger.debug("earnings proximity %s 파싱 실패: %s", tk, e_prox)
 
