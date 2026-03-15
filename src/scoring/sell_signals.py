@@ -183,9 +183,15 @@ def compute_sell_signals(
     # ── 종목별 동적 익절 기준 산출 ──
     if cfg.get("dynamic_profit_targets", True):
         _dyn_partial, _dyn_target, _dyn_trailing = _compute_dynamic_profit_targets(ts)
-        cfg["partial_profit_pct"] = _dyn_partial
-        cfg["profit_target_pct"] = _dyn_target
-        cfg["profit_trailing_stop_pct"] = _dyn_trailing
+        # 레짐 조정 반영: bear 시장에서는 동적 기준도 축소
+        if regime == "bear":
+            _dyn_partial *= 0.7
+            _dyn_target *= 0.7
+        elif regime == "bull":
+            _dyn_trailing *= 1.3  # 불장에서 트레일링 완화
+        cfg["partial_profit_pct"] = round(_dyn_partial, 1)
+        cfg["profit_target_pct"] = round(_dyn_target, 1)
+        cfg["profit_trailing_stop_pct"] = round(_dyn_trailing, 1)
         logger.debug(
             "동적 익절 기준: partial=%.1f%%, target=%.1f%%, trailing=%.1f%%",
             _dyn_partial, _dyn_target, _dyn_trailing,
