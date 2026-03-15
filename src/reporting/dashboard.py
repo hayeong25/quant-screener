@@ -36,6 +36,17 @@ from src.scoring.etf_scoring import compute_etf_score, compute_etf_qty, compute_
 from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label
 
 
+def _safe_int(val) -> int | None:
+    """NaN/inf 안전한 int(round(x)). NaN이면 None 반환."""
+    try:
+        v = float(val)
+        if pd.notna(v) and abs(v) < 1e15:
+            return int(round(v))
+    except (TypeError, ValueError):
+        pass
+    return None
+
+
 @st.cache_data(ttl=3600)
 def load_korean_names() -> dict[str, str]:
     """config/korean_names.yaml에서 한글 기업명 매핑을 로드한다."""
@@ -475,9 +486,9 @@ def load_dividend_etfs() -> pd.DataFrame:
         score = compute_etf_score(div_yield, vol, ret_3m, beta)
 
         # 1주/1개월 평균
-        avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate)) if len(ts) >= 5 else None
-        avg_1m = int(round(ts.iloc[-21:].mean() * fx_rate)) if len(ts) >= 21 else None
-        avg_3m_val = int(round(ts.iloc[-63:].mean() * fx_rate)) if len(ts) >= 63 else None
+        avg_1w = _safe_int(ts.iloc[-5:].mean() * fx_rate) if len(ts) >= 5 else None
+        avg_1m = _safe_int(ts.iloc[-21:].mean() * fx_rate) if len(ts) >= 21 else None
+        avg_3m_val = _safe_int(ts.iloc[-63:].mean() * fx_rate) if len(ts) >= 63 else None
 
         # 추천 수량 (공유 모듈)
         rec_qty = compute_etf_qty(score, timing_score)
@@ -675,9 +686,9 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         # 종합 점수 (공유 모듈 — 이진 베타 통일)
         score = compute_etf_score(div_yield, vol, ret_3m, beta)
 
-        avg_1w = int(round(ts.iloc[-5:].mean())) if len(ts) >= 5 else None
-        avg_1m = int(round(ts.iloc[-21:].mean())) if len(ts) >= 21 else None
-        avg_3m_val = int(round(ts.iloc[-63:].mean())) if len(ts) >= 63 else None
+        avg_1w = _safe_int(ts.iloc[-5:].mean()) if len(ts) >= 5 else None
+        avg_1m = _safe_int(ts.iloc[-21:].mean()) if len(ts) >= 21 else None
+        avg_3m_val = _safe_int(ts.iloc[-63:].mean()) if len(ts) >= 63 else None
 
         # 추천 수량 (공유 모듈)
         rec_qty = compute_etf_qty(score, timing_score)
@@ -886,11 +897,11 @@ for ticker in top30_tickers:
             _latest = latest_prices.get(ticker, float(ts.iloc[-1]))
             current_krw = int(round(_latest * fx_rate))
         if len(ts) >= 5:
-            avg_1w = int(round(ts.iloc[-5:].mean() * fx_rate))
+            avg_1w = _safe_int(ts.iloc[-5:].mean() * fx_rate)
         if len(ts) >= 21:
-            avg_1m = int(round(ts.iloc[-21:].mean() * fx_rate))
+            avg_1m = _safe_int(ts.iloc[-21:].mean() * fx_rate)
         if len(ts) >= 63:
-            avg_3m = int(round(ts.iloc[-63:].mean() * fx_rate))
+            avg_3m = _safe_int(ts.iloc[-63:].mean() * fx_rate)
         buy_timing, _t_score, _, _ = compute_timing_score(ts)
         target_krw = compute_target_price(ts, _t_score, fx_rate)
         _comp_score = screening.loc[ticker, "composite_score"] if ticker in screening.index else 0
@@ -1110,7 +1121,7 @@ if my_holdings:
                     current_krw = int(round(_h_latest * hold_fx))
                     current_val = int(round(_h_latest * hold_fx * shares))
                 if len(ts) >= 5:
-                    avg_1w = int(round(ts.iloc[-5:].mean() * hold_fx))
+                    avg_1w = _safe_int(ts.iloc[-5:].mean() * hold_fx)
 
                 if len(ts) > 0:
                     # 표시용: KRW 기준 수익률 (현재가치원 / 투자원금원 와 일관성 유지)
