@@ -66,6 +66,8 @@ def _sanitize_for_json(obj):
         return _sanitize_for_json(obj.tolist())
     if isinstance(obj, float) and (math.isnan(obj) or math.isinf(obj)):
         return None
+    if isinstance(obj, (pd.Timestamp, pd.Period)):
+        return str(obj)
     return obj
 
 
