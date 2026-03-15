@@ -472,7 +472,8 @@ def load_dividend_etfs() -> pd.DataFrame:
         _b1 = info.get("beta")
         beta = _b3 if _b3 is not None else (_b1 if _b1 is not None else None)
 
-        current = _etf_latest.get(tk, float(ts.iloc[-1]))
+        _elp = _etf_latest.get(tk)
+        current = _elp if (_elp is not None and pd.notna(_elp)) else float(ts.iloc[-1])
         current_krw = _safe_int(current * fx_rate) or 0
 
         vol, ret_3m = compute_etf_stats(ts)
@@ -673,7 +674,8 @@ def load_korean_dividend_etfs() -> pd.DataFrame:
         div_yield = div_yield_map.get(tk, 0)
         beta = beta_map.get(tk, None)
 
-        current = _kr_etf_latest.get(tk, float(ts.iloc[-1]))
+        _klp = _kr_etf_latest.get(tk)
+        current = _klp if (_klp is not None and pd.notna(_klp)) else float(ts.iloc[-1])
         current_krw = _safe_int(current) or 0  # 원화 직접
 
         vol, ret_3m = compute_etf_stats(ts)
@@ -893,8 +895,9 @@ for ticker in top30_tickers:
     if not prices_3m.empty and ticker in prices_3m.columns:
         ts = prices_3m[ticker].dropna()
         if len(ts) > 0:
-            # 최신 시세 우선, 없으면 일봉 종가 사용
-            _latest = latest_prices.get(ticker, float(ts.iloc[-1]))
+            # 최신 시세 우선, 없으면 일봉 종가 사용 (NaN 방어)
+            _lp = latest_prices.get(ticker)
+            _latest = _lp if (_lp is not None and pd.notna(_lp)) else float(ts.iloc[-1])
             current_krw = _safe_int(_latest * fx_rate) or 0
         if len(ts) >= 5:
             avg_1w = _safe_int(ts.iloc[-5:].mean() * fx_rate)
@@ -1117,7 +1120,8 @@ if my_holdings:
             if not hold_prices.empty and tk in hold_prices.columns:
                 ts = hold_prices[tk].dropna()
                 if len(ts) > 0:
-                    _h_latest = hold_latest.get(tk, float(ts.iloc[-1]))
+                    _hlp = hold_latest.get(tk)
+                    _h_latest = _hlp if (_hlp is not None and pd.notna(_hlp)) else float(ts.iloc[-1])
                     current_krw = _safe_int(_h_latest * hold_fx) or 0
                     current_val = _safe_int(_h_latest * hold_fx * shares) or 0
                 if len(ts) >= 5:
