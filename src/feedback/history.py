@@ -62,7 +62,7 @@ def save_recommendations(
             sector = factors.loc[ticker, "sector"] if "sector" in factors.columns else ""
             sector_m = sector_outlook.get(sector, 1.0)
             score_cats = ["score_risk", "score_quality", "score_value",
-                          "score_momentum", "score_growth"]
+                          "score_momentum", "score_growth", "score_sentiment"]
             factor_s = sum(_safe_float(row.get(c, 0)) for c in score_cats if c in row.index)
         if ticker in trend.index:
             tr = trend.loc[ticker]
@@ -123,6 +123,7 @@ def save_recommendations(
             "score_value": round(_safe_float(row.get("score_value", 0)), 2),
             "score_momentum": round(_safe_float(row.get("score_momentum", 0)), 2),
             "score_growth": round(_safe_float(row.get("score_growth", 0)), 2),
+            "score_sentiment": round(_safe_float(row.get("score_sentiment", 0)), 2),
             "pred_return": round(_safe_float(row.get("pred_return", 0)), 4),
             "pred_signal": str(row.get("pred_signal", "")),
             "prob_up": round(_safe_float(row.get("prob_up", 0)), 4),
@@ -207,6 +208,7 @@ def save_recommendations(
                 "score_value": round(s_val, 2),
                 "score_momentum": round(s_mom, 2),
                 "score_growth": round(s_grow, 2),
+                "score_sentiment": 0.0,
                 "pred_return": 0.0,
                 "pred_signal": "",
                 "prob_up": 0.0,
