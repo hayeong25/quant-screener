@@ -127,19 +127,17 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
     today = pd.Timestamp.now().strftime("%Y%m%d")
 
-    result.portfolio_returns.to_csv(output_dir / f"returns_{today}.csv", encoding="utf-8-sig")
-    result.period_returns.to_csv(output_dir / f"periods_{today}.csv", index=False, encoding="utf-8-sig")
-    result.trades.to_csv(output_dir / f"trades_{today}.csv", index=False, encoding="utf-8-sig")
+    from src.utils import atomic_json_write, atomic_csv_write
+    atomic_csv_write(output_dir / f"returns_{today}.csv", result.portfolio_returns)
+    atomic_csv_write(output_dir / f"periods_{today}.csv", result.period_returns, index=False)
+    atomic_csv_write(output_dir / f"trades_{today}.csv", result.trades, index=False)
 
     # 누적 수익률 저장
     cum_df = pd.DataFrame({
         "portfolio": result.cumulative_portfolio,
         "benchmark": result.cumulative_benchmark,
     })
-    cum_df.to_csv(output_dir / f"cumulative_{today}.csv", encoding="utf-8-sig")
-
-    # 메트릭 저장 (atomic + NaN sanitize)
-    from src.utils import atomic_json_write
+    atomic_csv_write(output_dir / f"cumulative_{today}.csv", cum_df)
     atomic_json_write(output_dir / f"metrics_{today}.json", result.metrics)
 
     # 시장 레짐 저장

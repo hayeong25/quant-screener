@@ -4,6 +4,7 @@ import pypdf
 import re
 import csv
 import json
+import pandas as pd
 from collections import defaultdict
 from pathlib import Path
 
@@ -401,17 +402,15 @@ def main():
         },
     }
 
-    with open(OUTPUT_DIR / "trade_analysis.json", "w", encoding="utf-8") as f:
-        json.dump(result, f, ensure_ascii=False, indent=2)
+    from src.utils import atomic_json_write, atomic_csv_write
+    atomic_json_write(OUTPUT_DIR / "trade_analysis.json", result)
 
     # CSV for all trades
     all_trades = krw_trades + all_usd
-    with open(OUTPUT_DIR / "trade_history_all.csv", "w", newline="", encoding="utf-8-sig") as f:
-        fields = ["date", "type", "name", "code", "market", "fx_rate", "qty",
-                  "amount_krw", "price_krw", "fee_krw", "tax_krw"]
-        writer = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")
-        writer.writeheader()
-        writer.writerows(all_trades)
+    fields = ["date", "type", "name", "code", "market", "fx_rate", "qty",
+              "amount_krw", "price_krw", "fee_krw", "tax_krw"]
+    trades_df = pd.DataFrame(all_trades)[fields] if all_trades else pd.DataFrame(columns=fields)
+    atomic_csv_write(OUTPUT_DIR / "trade_history_all.csv", trades_df, index=False)
 
     print(f"\n분석 결과 저장: {OUTPUT_DIR / 'trade_analysis.json'}")
     print(f"전체 거래 CSV: {OUTPUT_DIR / 'trade_history_all.csv'}")

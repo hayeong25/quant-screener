@@ -137,8 +137,9 @@ def main():
     # 중복 제거 (동일 날짜+종목+타입+수량+금액)
     df = df.drop_duplicates(subset=["date", "type", "name", "qty", "amount_krw"])
 
+    from src.utils import atomic_csv_write
     out_path = ROOT / "output" / "trade_history.csv"
-    df.to_csv(out_path, index=False, encoding="utf-8-sig")
+    atomic_csv_write(out_path, df, index=False)
     print(f"\n저장 완료: {out_path} ({len(df)}건)")
     print(f"기간: {df['date'].min().date()} ~ {df['date'].max().date()}")
     print(f"매수: {len(df[df['type'] == '매수'])}건, 매도: {len(df[df['type'] == '매도'])}건")
