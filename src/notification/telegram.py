@@ -504,13 +504,13 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         _fac_row = _factors_map.get(tk, {})
         _trend_row = _trend_map.get(tk, {})
         _eps_val = _fac_row.get("eps_growth_yoy")
-        if _eps_val is not None:
+        if _eps_val is not None and pd.notna(_eps_val):
             _cl_data["eps_growth_yoy"] = _eps_val
         _ma200_val = _trend_row.get("above_ma200")
-        if _ma200_val is not None:
+        if _ma200_val is not None and pd.notna(_ma200_val):
             _cl_data["above_ma200"] = bool(_ma200_val)
         _ep_val = _fac_row.get("earnings_proximity")
-        if _ep_val is not None:
+        if _ep_val is not None and pd.notna(_ep_val):
             _cl_data["earnings_proximity"] = _ep_val
 
         sig = compute_sell_signals(ts, cost_per_share, hold_days=hold_days, config=sell_cfg, checklist_data=_cl_data, regime=_regime_name)

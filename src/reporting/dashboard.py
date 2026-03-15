@@ -1080,13 +1080,13 @@ if my_holdings:
         _frow = _dash_factors_map.get(ticker, {})
         _trow = _dash_trend_map.get(ticker, {})
         _eps = _frow.get("eps_growth_yoy")
-        if _eps is not None:
+        if _eps is not None and pd.notna(_eps):
             _cl["eps_growth_yoy"] = _eps
         _ma200 = _trow.get("above_ma200")
-        if _ma200 is not None:
+        if _ma200 is not None and pd.notna(_ma200):
             _cl["above_ma200"] = bool(_ma200)
         _ep = _frow.get("earnings_proximity")
-        if _ep is not None:
+        if _ep is not None and pd.notna(_ep):
             _cl["earnings_proximity"] = _ep
         return _cl
 
