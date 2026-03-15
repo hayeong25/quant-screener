@@ -48,10 +48,10 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     """피처 엔지니어링 — 교차/비율/기술적/파생 피처를 생성한다."""
     out = df.copy()
 
-    # 안전한 float 변환
+    # 안전한 float 변환 + inf 제거 (XGBoost는 inf에서 크래시)
     for c in BASE_FEATURE_COLS + TECH_FEATURE_COLS + ALT_FEATURE_COLS:
         if c in out.columns:
-            out[c] = pd.to_numeric(out[c], errors="coerce").fillna(0.0)
+            out[c] = pd.to_numeric(out[c], errors="coerce").replace([float("inf"), float("-inf")], float("nan")).fillna(0.0)
 
     # ── 교차 피처: 유용한 팩터 간 상호작용 ──
     if "score_value" in out.columns and "score_risk" in out.columns:
@@ -422,7 +422,7 @@ def train_predictor(
 
         X_all = _engineer_features(df[feat_cols])
         feature_cols = [c for c in X_all.columns if c not in ("rec_date", "ticker")]
-        X = X_all[feature_cols].astype(float).fillna(0)
+        X = X_all[feature_cols].astype(float).replace([float("inf"), float("-inf")], float("nan")).fillna(0)
 
         # 타겟: 초과수익률 우선 (벤치마크 대비 성과), 없으면 절대수익률
         if "excess_return_pct" in df.columns:
@@ -797,7 +797,7 @@ def predict_returns(
                 X[col] = X_raw[col]
             else:
                 X[col] = 0.0
-        X = X.astype(float).fillna(0)
+        X = X.astype(float).replace([float("inf"), float("-inf")], float("nan")).fillna(0)
 
         # 성능 가중 앙상블 예측
         reg_preds = []
