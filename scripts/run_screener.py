@@ -892,14 +892,14 @@ def apply_universe_filter(
     from src.utils import DEFAULT_FX_RATE_KRW
     _fx = DEFAULT_FX_RATE_KRW if market == "KR" else 1.0
 
-    # 시가총액 필터
-    min_mcap = filters.get("min_market_cap", 0) * _fx
+    # 시가총액 필터 (None 방어: YAML에서 null 입력 시)
+    min_mcap = (filters.get("min_market_cap") or 0) * _fx
     if min_mcap > 0:
         valid = fundamentals["marketCap"].fillna(0) >= min_mcap
         factor_df = factor_df[valid.reindex(factor_df.index, fill_value=False)]
 
     # 최소 주가 필터 (페니주 제외)
-    min_price = filters.get("min_price", 0) * _fx
+    min_price = (filters.get("min_price") or 0) * _fx
     if min_price > 0:
         last_prices = close_prices.iloc[-1] if not close_prices.empty else pd.Series(dtype=float)
         valid_price = last_prices.reindex(factor_df.index).fillna(0) >= min_price
@@ -907,7 +907,7 @@ def apply_universe_filter(
         logger.info("  최소 주가 %.0f 필터: %d종목 제거", min_price, (~valid_price).sum())
 
     # 최소 상장일 필터
-    min_listing = filters.get("min_listing_days", 0)
+    min_listing = filters.get("min_listing_days") or 0
     if min_listing > 0:
         listing_counts = close_prices.reindex(columns=factor_df.index).count()
         valid_listing = listing_counts >= min_listing
@@ -916,7 +916,7 @@ def apply_universe_filter(
         logger.info("  최소 상장일 %d 필터: %d종목 제거", min_listing, removed)
 
     # 최소 일평균 거래대금 필터
-    min_adv = filters.get("min_avg_daily_volume", 0) * _fx
+    min_adv = (filters.get("min_avg_daily_volume") or 0) * _fx
     if min_adv > 0 and "averageVolume" in fundamentals.columns:
         avg_vol = fundamentals["averageVolume"].fillna(0)
         last_price = close_prices.iloc[-1] if not close_prices.empty else pd.Series(dtype=float)
