@@ -801,6 +801,7 @@ def comprehensive_scoring(
     combined["_tk"] = combined.index
     filtered = combined[mask].sort_values(["final_score", "_tk"], ascending=[False, True])
     filtered = filtered.drop(columns=["_tk"])
+    combined = combined.drop(columns=["_tk"])
 
     # TOP N 선별 — 상승 추세 + 하락 중 반등 전망 혼합
     # 상위: 상승 추세 종목 (200MA 위 + 골든크로스)
