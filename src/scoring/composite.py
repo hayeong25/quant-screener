@@ -40,7 +40,7 @@ class CompositeScorer:
         result = pd.Series(index=series.index, dtype=float)
         global_normed = None  # 소규모 섹터 fallback용 (lazy 계산)
         _groups = sector_groups if sector_groups is not None else sectors.groupby(sectors).groups
-        for sector, group_idx in _groups.items():
+        for _sector, group_idx in _groups.items():
             group_vals = series.loc[group_idx].dropna()
             if len(group_vals) < 5:
                 # 섹터 종목 수가 너무 적으면 전체 기준 정규화 (1회만 계산)
