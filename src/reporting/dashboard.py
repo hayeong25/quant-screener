@@ -359,16 +359,27 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
 
 @st.cache_data(ttl=60)
 def load_holding_fundamentals(tickers: tuple[str, ...]) -> dict[str, dict]:
-    """보유 종목 펀더멘탈을 yfinance에서 직접 로드한다."""
+    """보유 종목 펀더멘탈을 yfinance에서 직접 로드한다 (배치 방식)."""
     import yfinance as yf
 
+    if not tickers:
+        return {}
     result: dict[str, dict] = {}
-    for tk in tickers:
-        try:
-            result[tk] = yf.Ticker(tk).info or {}
-        except Exception as e:
-            logger.debug("보유종목 %s 정보 조회 실패: %s", tk, e)
-            result[tk] = {}
+    try:
+        ticker_objs = yf.Tickers(" ".join(tickers))
+        for tk in tickers:
+            try:
+                result[tk] = ticker_objs.tickers[tk].info or {}
+            except Exception as e:
+                logger.debug("보유종목 %s 정보 조회 실패: %s", tk, e)
+                result[tk] = {}
+    except Exception as e:
+        logger.warning("배치 Ticker 로드 실패: %s — 개별 조회 fallback", e)
+        for tk in tickers:
+            try:
+                result[tk] = yf.Ticker(tk).info or {}
+            except Exception:
+                result[tk] = {}
     return result
 
 
