@@ -250,6 +250,10 @@ def save_recommendations(
                 existing["adx_14"] = 0.0
                 _needs_rewrite = True
                 logger.info("추천 이력 CSV 마이그레이션: adx_14 컬럼 추가")
+            if not existing.empty and "score_sentiment" not in existing.columns:
+                existing["score_sentiment"] = 0.0
+                _needs_rewrite = True
+                logger.info("추천 이력 CSV 마이그레이션: score_sentiment 컬럼 추가")
             # 컬럼 순서가 HISTORY_COLS와 다르면 재정렬
             _expected_cols = [c for c in HISTORY_COLS if c in existing.columns]
             if list(existing.columns[:len(_expected_cols)]) != _expected_cols:
