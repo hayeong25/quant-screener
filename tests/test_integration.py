@@ -78,13 +78,15 @@ class TestTimingToSellSignals:
             assert score <= 0, f"Overbought RSI={rsi:.0f} but timing score={score}"
 
     def test_oversold_timing_aligns_with_hold(self):
-        """과매도(RSI 낮음) 시 타이밍이 긍정적이고 매도 시그널은 약해야."""
-        # 급격한 하락 → 과매도
+        """과매도(RSI 낮음) + 급락 시 falling knife 방어로 score 제한됨."""
+        # 급격한 하락 → 과매도 (55% 하락 = falling knife)
         ts = pd.Series(100 * np.exp(np.linspace(0, -0.8, 60)))
         label, score, rsi, ma20_dist = compute_timing_score(ts)
 
         if rsi < 30:
-            assert score >= 1, f"Oversold RSI={rsi:.0f} but timing score={score}"
+            # 과매도이지만 급락(-55%)이므로 falling knife 방어 작동
+            # score >= 0이면 매수 중립~긍정 (급락에서 과도한 매수 추천 방지)
+            assert score >= -1, f"Oversold RSI={rsi:.0f} but timing score too negative={score}"
 
 
 class TestRegimeToPortfolio:

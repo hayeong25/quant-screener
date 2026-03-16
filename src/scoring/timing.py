@@ -231,13 +231,14 @@ def compute_timing_score(
                 elif recent_trend > 2 and vol_ratio < 0.5:
                     score -= 1
 
-    # ADX 추세 강도 확인 (강한 추세에서는 역추세 매수 위험)
+    # ADX 추세 강도 확인 (강한 추세에서는 역추세 매수 위험, 졸업형 감점)
     if len(ts) >= 42:
         adx = compute_adx(ts)
-        if adx > 30:
-            # 강한 추세: 역추세 매수 시도는 위험 → 하락 추세에서 매수 보너스 축소
-            if recent_trend < -3 and score > 0:
-                score = max(0, score - 1)  # 강한 하락 추세에서 매수 시그널 축소
+        if adx > 30 and recent_trend < -3 and score > 0:
+            if adx > 50:
+                score = max(0, score - 2)  # 매우 강한 하락 추세: -2 감점 (중립까지만)
+            else:
+                score = max(0, score - 1)  # 강한 하락 추세: -1 감점
 
     # 실적 발표 근접 감점 (±5일 이내 → 불확실성으로 매수 시그널 약화)
     if earnings_days is not None and pd.notna(earnings_days):
