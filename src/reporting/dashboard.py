@@ -638,7 +638,6 @@ if my_holdings:
     _hold_stop_loss = _hold_sell_cfg.get("stop_loss_pct", -6.0)
 
     # 건전성 체크리스트용 데이터 로드 (screening, factors, trend)
-    _output_dir = ROOT / "output"
     _dash_screening_tickers, _dash_factors_map, _dash_trend_map = load_checklist_data(_output_dir, _market_code)
 
     def _build_checklist_data(ticker: str) -> dict:
