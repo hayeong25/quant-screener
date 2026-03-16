@@ -319,21 +319,25 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
 
     _yf_missing = [tk for tk in tickers if tk not in latest_prices]
     if _price_src in ("yfinance", "naver_yf") and _yf_missing:
+        # 배치 Tickers로 최신 시세 조회 (개별 호출 N회 → 1회)
         try:
+            _batch_tks = yf.Tickers(" ".join(_yf_missing))
             for tk in _yf_missing:
-                t = yf.Ticker(tk)
-                info = t.info or {}
-                pre = info.get("preMarketPrice")
-                post = info.get("postMarketPrice")
-                regular = info.get("regularMarketPrice")
-                if pre is not None and pd.notna(pre):
-                    latest_prices[tk] = float(pre)
-                elif post is not None and pd.notna(post):
-                    latest_prices[tk] = float(post)
-                elif regular is not None and pd.notna(regular):
-                    latest_prices[tk] = float(regular)
+                try:
+                    info = _batch_tks.tickers[tk].info or {}
+                    pre = info.get("preMarketPrice")
+                    post = info.get("postMarketPrice")
+                    regular = info.get("regularMarketPrice")
+                    if pre is not None and pd.notna(pre):
+                        latest_prices[tk] = float(pre)
+                    elif post is not None and pd.notna(post):
+                        latest_prices[tk] = float(post)
+                    elif regular is not None and pd.notna(regular):
+                        latest_prices[tk] = float(regular)
+                except Exception as e_tk:
+                    logger.debug("Ticker.info %s 시세 조회 실패: %s", tk, e_tk)
         except Exception as e:
-            logger.debug("Ticker.info 시세 조회 실패: %s", e)
+            logger.debug("배치 Ticker.info 시세 조회 실패: %s", e)
 
         _still_missing = [tk for tk in tickers if tk not in latest_prices]
         if _still_missing:
