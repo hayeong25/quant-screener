@@ -378,7 +378,8 @@ def load_holding_fundamentals(tickers: tuple[str, ...]) -> dict[str, dict]:
         for tk in tickers:
             try:
                 result[tk] = yf.Ticker(tk).info or {}
-            except Exception:
+            except Exception as e_fb:
+                logger.debug("보유종목 %s fallback 조회 실패: %s", tk, e_fb)
                 result[tk] = {}
     return result
 
