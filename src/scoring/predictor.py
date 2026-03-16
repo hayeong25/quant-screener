@@ -570,7 +570,6 @@ def train_predictor(
             if top20_return > best_val_score:
                 best_val_score = top20_return
                 best_models = models_list
-                best_model_weights = model_weights
 
         if best_models is None or not fold_metrics:
             continue

@@ -127,8 +127,6 @@ def fetch_short_interest(tickers: list[str]) -> pd.DataFrame:
                 if spf is not None:
                     results[tk] = {"short_pct_float": round(float(spf) * 100, 2)}
                 else:
-                    # fallback: shortRatio (days to cover)
-                    sr = info.get("shortRatio")
                     results[tk] = {"short_pct_float": np.nan}
             except Exception as e:
                 logger.debug("short interest %s 실패: %s", tk, e)
