@@ -88,7 +88,7 @@ def register():
         try:
             result = subprocess.run(cmd, capture_output=True, text=True)
             if result.returncode == 0:
-                print(f"  ✓ 성공")
+                print("  ✓ 성공")
             else:
                 err = result.stderr.strip() or result.stdout.strip()
                 print(f"  ✗ 실패: {err}")

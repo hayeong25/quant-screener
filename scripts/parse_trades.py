@@ -179,7 +179,7 @@ def parse_usd_trades(pages_text: list[str]) -> list[dict]:
             if fn:
                 fee_krw = int(round(float(fn[0].replace(",", ""))))
             i += 1
-        fee_usd = read_val_and_usd()
+        read_val_and_usd()  # fee_usd (미사용, 위치 진행용)
 
         # tax
         tax_krw = 0
@@ -188,7 +188,7 @@ def parse_usd_trades(pages_text: list[str]) -> list[dict]:
             if tn:
                 tax_krw = int(round(float(tn[0].replace(",", ""))))
             i += 1
-        tax_usd = read_val_and_usd()
+        read_val_and_usd()  # tax_usd (미사용, 위치 진행용)
 
         # 변제/연체합
         if i < len(lines):
