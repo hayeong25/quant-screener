@@ -194,6 +194,10 @@ def compute_sell_signals(
             _dyn_target *= 0.7
         elif regime == "bull":
             _dyn_trailing *= 1.3  # 불장에서 트레일링 완화
+        # 바운드 재적용 (레짐 조정 후 MIN/MAX 초과 방지)
+        _dyn_partial = max(MIN_PARTIAL_PROFIT_PCT, min(MAX_PARTIAL_PROFIT_PCT, _dyn_partial))
+        _dyn_target = max(_dyn_partial + 2.0, min(MAX_PROFIT_TARGET_PCT, _dyn_target))
+        _dyn_trailing = max(MIN_TRAILING_STOP_PCT, min(MAX_TRAILING_STOP_PCT, _dyn_trailing))
         cfg["partial_profit_pct"] = round(_dyn_partial, 1)
         cfg["profit_target_pct"] = round(_dyn_target, 1)
         cfg["profit_trailing_stop_pct"] = round(_dyn_trailing, 1)
