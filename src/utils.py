@@ -70,6 +70,8 @@ def _sanitize_for_json(obj):
         return str(obj)
     if isinstance(obj, set):
         return [_sanitize_for_json(v) for v in sorted(obj, key=str)]
+    if isinstance(obj, bytes):
+        return obj.decode("utf-8", errors="replace")
     return obj
 
 
