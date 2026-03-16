@@ -1183,7 +1183,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     logger.info("=== 파이프라인 시작: %s [%s] ===", timestamp, market)
 
     # 1~4) 독립 단계 병렬 실행: 섹터 전망 + 유니버스 → 가격/벤치마크/재무 동시
-    from concurrent.futures import ThreadPoolExecutor, as_completed
+    from concurrent.futures import ThreadPoolExecutor
 
     kr_sector_map = {}
 
