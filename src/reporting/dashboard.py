@@ -794,7 +794,8 @@ if my_holdings:
         with col_h4:
             st.metric("보유 종목 수", f"{len(my_holdings)}종목")
 
-        st.dataframe(hold_df, width="stretch", height=500, hide_index=True)
+        _hold_height = min(800, 38 + len(hold_df) * 35 + 2)
+        st.dataframe(hold_df, width="stretch", height=_hold_height, hide_index=True)
 
 st.markdown("---")
 
