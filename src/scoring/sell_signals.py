@@ -156,6 +156,11 @@ def compute_sell_signals(
     for k, v in DEFAULT_CONFIG.items():
         if cfg.get(k) is None:
             cfg[k] = v
+    # 알려지지 않은 키 경고 (오타 감지)
+    _known_keys = set(DEFAULT_CONFIG) | {"_skip_regime_stop"}
+    _unknown = [k for k in cfg if k not in _known_keys]
+    if _unknown:
+        logger.warning("매도 설정에 알 수 없는 키: %s (오타 확인 필요)", _unknown)
 
     # 레짐별 조정: stop_loss + profit_target + trailing_stop
     # _skip_regime_stop: meta에서 stop_loss를 이미 설정한 경우 이중 조정 방지
