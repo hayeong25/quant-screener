@@ -41,16 +41,18 @@ class FactorRegistry:
 
         for cat_name, cat_cfg in raw.get("categories", {}).items():
             cat_cfg = cat_cfg or {}  # YAML에서 값 없는 키 → None 방어
-            factors = [
-                FactorDef(
-                    name=f["name"],
-                    category=cat_name,
-                    weight=f.get("weight", 1.0),
-                    direction=f.get("direction", "desc"),
-                )
-                for f in cat_cfg.get("factors", [])
-                if f is not None and "name" in f
-            ]
+            factors = []
+            for f in cat_cfg.get("factors", []):
+                if f is None or "name" not in f:
+                    continue
+                _dir = f.get("direction", "desc")
+                if _dir not in ("asc", "desc"):
+                    logger.warning("팩터 '%s' direction='%s' 잘못됨 (asc/desc만 허용) → desc 사용", f["name"], _dir)
+                    _dir = "desc"
+                factors.append(FactorDef(
+                    name=f["name"], category=cat_name,
+                    weight=f.get("weight", 1.0), direction=_dir,
+                ))
             self.categories.append(
                 CategoryDef(name=cat_name, weight=cat_cfg.get("weight", 0.2), factors=factors)
             )
