@@ -499,6 +499,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
                 "action": sa["action"],
                 "urgency": sa["urgency"],
                 "pnl_pct": sa.get("pnl_pct", 0),
+                "sell_pct": sa.get("sell_pct", 0),
                 "reasons": sa.get("reasons", []),
                 "date": _today_str,
             })
