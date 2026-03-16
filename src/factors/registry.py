@@ -54,6 +54,10 @@ class FactorRegistry:
             self.categories.append(
                 CategoryDef(name=cat_name, weight=cat_cfg.get("weight", 0.2), factors=factors)
             )
+        # 0 가중치 카테고리 경고
+        for c in self.categories:
+            if abs(c.weight) < 1e-10 and c.factors:
+                logger.warning("카테고리 '%s' 가중치=0 (팩터 %d개가 무시됨)", c.name, len(c.factors))
         # 카테고리 가중치 합계 검증 및 정규화
         cat_weight_sum = sum(c.weight for c in self.categories)
         if abs(cat_weight_sum - 1.0) > 0.01:
