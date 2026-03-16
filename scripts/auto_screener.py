@@ -781,7 +781,8 @@ def comprehensive_scoring(
                      _min_conviction, _n_pass)
         # 안전망: 통과 종목이 top_n 미만이면 conviction 단계적 완화
         _relaxed = _min_conviction
-        while _n_pass < top_n and _relaxed > 1:
+        _min_floor = 2  # 최소 2개 카테고리 합의 필수 (1카테고리만 합의한 종목 제외)
+        while _n_pass < top_n and _relaxed > _min_floor:
             _relaxed -= 1
             mask = mask | (_conv_count >= _relaxed)
             _n_pass = mask.sum()
