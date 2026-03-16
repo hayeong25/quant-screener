@@ -489,8 +489,9 @@ def compute_sell_signals(
         _has_golden_cross = (_cached_ma50_now > _cached_ma200_now)
         _above_ma200 = (current > _cached_ma200_now)
     elif _cached_ma50_now is not None:
-        # MA200 데이터 부족 → MA50 대리 사용
-        _above_ma200 = (current > _cached_ma50_now)
+        # MA200 데이터 부족 → 반등 판정에 MA50 대리 사용하지 않음 (보수적)
+        # MA50 위라도 장기 추세 불명이므로 반등 확신도 낮음
+        pass
 
     # RSI 30 미만 = 과매도 → 반등 임박
     _rsi_val = rsi  # 기본값 50 (데이터 부족 시), 블록 앞에서 초기화됨
@@ -522,12 +523,17 @@ def compute_sell_signals(
     # ── 판정 ── (반등 가능성 반영)
     # 익절 시그널(수익 실현)은 반등 대기로 전환하지 않음 — 수익 확정이 목표
     # 건전성 체크리스트 발동 시에도 반등 대기 전환 금지 — 체크리스트 의도 보존
+    # 하드 손실 시그널(트레일링 스톱, 연속 하락)이 있으면 반등 대기 전환 금지 — 손실 확대 방지
     _is_profit_sell = pnl_pct >= cfg["partial_profit_pct"]
     _checklist_active = (checklist_data is not None) and (_cl_hits > 0)
+    _has_hard_loss_signal = pnl_pct < 0 and any(
+        kw in r for r in reasons for kw in ("트레일링 스톱", "연속", "하락 추세", "데스크로스")
+    )
 
     if urgency >= 5:
-        if _rebound_likely and not _is_profit_sell and not _checklist_active and pnl_pct > cfg["stop_loss_pct"]:
-            # 매도 시그널 강하지만 반등 구조 건재 + 손절 미도달 + 체크리스트 미발동
+        if (_rebound_likely and not _is_profit_sell and not _checklist_active
+                and not _has_hard_loss_signal and pnl_pct > cfg["stop_loss_pct"]):
+            # 매도 시그널 강하지만 반등 구조 건재 + 손절 미도달 + 하드 손실 없음
             action = "보유 (반등 대기)"
             # 긴급도 완화: "보유(반등 대기)" action은 urgency 최대 4로 제한
             # (urgency >= 5는 sell_urgency_label="즉시 매도"이므로 action과 모순 방지)
@@ -536,7 +542,7 @@ def compute_sell_signals(
         else:
             action = "전량 매도"
     elif urgency >= 3:
-        if _rebound_likely and not _is_profit_sell and not _checklist_active:
+        if _rebound_likely and not _is_profit_sell and not _checklist_active and not _has_hard_loss_signal:
             action = "보유 (반등 대기)"
             urgency = max(urgency - 1, 1)
             reasons.append(f"반등 예상 ~{_rebound_date}")
