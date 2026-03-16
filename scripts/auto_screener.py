@@ -797,7 +797,10 @@ def comprehensive_scoring(
         if _high_nan > 0:
             logger.info("데이터 불완전 감점: NaN >50%% %d종목", _high_nan)
 
-    filtered = combined[mask].sort_values("final_score", ascending=False)
+    # 보조 키(ticker)로 동점 시 결정론적 순서 보장 (비결정적 리밸런싱 방지)
+    combined["_tk"] = combined.index
+    filtered = combined[mask].sort_values(["final_score", "_tk"], ascending=[False, True])
+    filtered = filtered.drop(columns=["_tk"])
 
     # TOP N 선별 — 상승 추세 + 하락 중 반등 전망 혼합
     # 상위: 상승 추세 종목 (200MA 위 + 골든크로스)
@@ -815,8 +818,9 @@ def comprehensive_scoring(
         logger.warning("필터 통과 종목 없음 — 빈 결과 반환")
         empty = pd.DataFrame(columns=["composite_score", "rank"])
         return empty, pd.DataFrame(columns=["weight", "composite_score"])
-    # 최종 점수순 재정렬
-    top = top.sort_values("final_score", ascending=False)
+    # 최종 점수순 재정렬 (동점 시 ticker 알파벳순 — 결정론적)
+    top["_tk"] = top.index
+    top = top.sort_values(["final_score", "_tk"], ascending=[False, True]).drop(columns=["_tk"])
 
     logger.info("  상승 추세: %d종목, 하락 중 반등 전망: %d종목",
                 min(n_uptrend, len(uptrend)), min(n_dip, len(dip_buy)))
@@ -846,9 +850,11 @@ def comprehensive_scoring(
                     _candidates = _candidates[~_candidates["sector"].isin(_at_limit_sectors)]
                 if not _candidates.empty:
                     _n_fill = len(_to_remove)
-                    _fill = _candidates.sort_values("final_score", ascending=False).head(_n_fill)
+                    _candidates["_tk"] = _candidates.index
+                    _fill = _candidates.sort_values(["final_score", "_tk"], ascending=[False, True]).drop(columns=["_tk"]).head(_n_fill)
                     top = pd.concat([top, _fill])
-                    top = top.sort_values("final_score", ascending=False)
+                    top["_tk"] = top.index
+                    top = top.sort_values(["final_score", "_tk"], ascending=[False, True]).drop(columns=["_tk"])
                     logger.info("섹터 분산 보충: %d종목 추가", len(_fill))
 
     # 섹터 분포 로그
