@@ -116,7 +116,7 @@ def load_checklist_data(
                 t for t in scr_df[tcol].dropna().astype(str).tolist() if t != "nan"
             )
     except Exception as e:
-        logger.debug("체크리스트 screening 로드 실패: %s", e)
+        logger.warning("체크리스트 screening 로드 실패 (매도 시그널 정확도 저하): %s", e)
 
     try:
         fac_df = load_latest_csv(output_dir, "factors", market_code)
@@ -125,7 +125,7 @@ def load_checklist_data(
             fac_df[tcol] = fac_df[tcol].astype(str)
             factors_map = fac_df.set_index(tcol).to_dict("index")
     except Exception as e:
-        logger.debug("체크리스트 factors 로드 실패: %s", e)
+        logger.warning("체크리스트 factors 로드 실패 (EPS/어닝 체크 불가): %s", e)
 
     try:
         trend_df = load_latest_csv(output_dir, "trend_analysis", market_code)
@@ -134,7 +134,7 @@ def load_checklist_data(
             trend_df[tcol] = trend_df[tcol].astype(str)
             trend_map = trend_df.set_index(tcol).to_dict("index")
     except Exception as e:
-        logger.debug("체크리스트 trend 로드 실패: %s", e)
+        logger.warning("체크리스트 trend 로드 실패 (MA200 체크 불가): %s", e)
 
     return screening_tickers, factors_map, trend_map
 

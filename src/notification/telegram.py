@@ -162,7 +162,7 @@ def _send_message(text: str, parse_mode: str = "HTML", _retries: int = 3) -> boo
             time.sleep(wait)
             continue
         except Exception as e:
-            logger.error("텔레그램 전송 실패: %s", type(e).__name__)
+            logger.error("텔레그램 전송 실패: %s — %s", type(e).__name__, e)
             return False
     logger.error("텔레그램 전송 실패: %d회 재시도 후 포기", _retries)
     return False
