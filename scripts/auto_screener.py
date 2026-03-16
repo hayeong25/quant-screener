@@ -810,7 +810,8 @@ def comprehensive_scoring(
     # 하위 20%: 하락 중이지만 펀더멘털 강한 종목 (200MA 아래 or 골든크로스 아님)
     # factor_score 기준으로 선별 (추세 무관 순수 펀더멘털 상위)
     dip_buy = filtered[~(filtered["above_ma200"] & filtered["golden_cross"])]
-    dip_buy = dip_buy.sort_values("factor_score", ascending=False)
+    dip_buy["_tk"] = dip_buy.index
+    dip_buy = dip_buy.sort_values(["factor_score", "_tk"], ascending=[False, True]).drop(columns=["_tk"])
     n_dip = top_n - min(n_uptrend, len(uptrend))
 
     top = pd.concat([uptrend.head(n_uptrend), dip_buy.head(n_dip)])
@@ -837,7 +838,9 @@ def comprehensive_scoring(
                 _excess = _sec_cnt - _max_per_sector
                 _sec_tickers = top[top["sector"] == _sec_name].index
                 # 해당 섹터 내 점수 낮은 종목부터 제외
-                _sec_ranked = top.loc[_sec_tickers].sort_values("final_score", ascending=True)
+                _sec_sub = top.loc[_sec_tickers].copy()
+                _sec_sub["_tk"] = _sec_sub.index
+                _sec_ranked = _sec_sub.sort_values(["final_score", "_tk"], ascending=[True, True]).drop(columns=["_tk"])
                 _to_remove.extend(_sec_ranked.index[:_excess].tolist())
                 logger.info("섹터 집중 제한: %s %d→%d종목 (초과 %d종목 제외)",
                             _sec_name, _sec_cnt, _max_per_sector, _excess)
