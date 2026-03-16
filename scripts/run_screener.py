@@ -387,12 +387,12 @@ def _extract_financial_statements(tk_obj, row: dict) -> dict:
 
 
 def _safe_float(val) -> float | None:
-    """NaN/None-safe 변환."""
+    """NaN/None/inf-safe 변환."""
     if val is None:
         return None
     try:
         f = float(val)
-        return f if not np.isnan(f) else None
+        return f if np.isfinite(f) else None
     except (ValueError, TypeError):
         return None
 

@@ -43,9 +43,10 @@ class TestSafeFloat:
     def test_negative(self):
         assert _safe_float(-999.99) == pytest.approx(-999.99)
 
-    def test_inf(self):
-        result = _safe_float(float("inf"))
-        assert result == float("inf")
+    def test_inf_returns_none(self):
+        """inf는 금융 데이터에 유해하므로 None 반환."""
+        assert _safe_float(float("inf")) is None
+        assert _safe_float(float("-inf")) is None
 
 
 class TestApplyUniverseFilter:
