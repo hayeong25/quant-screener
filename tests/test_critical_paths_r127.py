@@ -157,10 +157,6 @@ class TestReboundDateEstimation:
 class TestRegimeBoundary:
     """레짐 경계값 및 확신도 계산 정확성."""
 
-    def _make_flat_series(self, n: int = 200, base: float = 100.0) -> pd.Series:
-        """완전 횡보 시리즈 — bull_score를 수동으로 제어하기 위한 베이스."""
-        return pd.Series(base, index=pd.bdate_range("2022-01-01", periods=n))
-
     def test_exact_bull_score_3_gives_bull_regime(self):
         """강한 상승 구조(bull_score>=3)는 항상 bull 레짐을 반환해야 한다."""
         from src.scoring.regime import detect_regime

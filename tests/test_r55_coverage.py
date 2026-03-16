@@ -9,17 +9,6 @@ import pytest
 # ── risk_manager 테스트 ──────────────────────────────────────────────
 
 
-def _make_prices(n: int = 120, start: float = 100.0, daily_ret: float = 0.0,
-                 vol: float = 0.01, seed: int = 42) -> pd.DataFrame:
-    """테스트용 가격 데이터 생성."""
-    rng = np.random.RandomState(seed)
-    dates = pd.bdate_range("2025-01-01", periods=n)
-    prices = [start]
-    for _ in range(n - 1):
-        prices.append(prices[-1] * (1 + daily_ret + rng.normal(0, vol)))
-    return pd.DataFrame({"A": prices, "B": [p * 1.05 for p in prices]}, index=dates)
-
-
 class TestRiskManagerWarnings:
     """risk_manager.analyze_portfolio_risk 경고 경로 테스트."""
 

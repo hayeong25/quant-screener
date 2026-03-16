@@ -46,15 +46,6 @@ import pytest
 class TestMutation1UrgencyThresholdsDirect:
     """M1: urgency 임계값 1/3/5 정확한 경계 검증."""
 
-    def _make_urgency_scenario(self, target_urgency: int):
-        """urgency 를 정확히 N으로 만드는 시나리오.
-
-        stop_loss 발동 시 urgency += 5 → 가장 강한 단일 시그널.
-        partial_profit 발동 시 urgency += 1.
-        """
-        from src.scoring.sell_signals import compute_sell_signals
-        return compute_sell_signals
-
     def test_stop_loss_urgency_exactly_5_minimum(self):
         """손절 발동 → urgency >= 5 (최소 5).
 

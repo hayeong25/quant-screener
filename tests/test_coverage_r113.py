@@ -193,17 +193,6 @@ class TestHoldingScore3mDrawdownBranches:
     여기서는 동일한 가격 시계열로 from_high 수치를 계산해 실제 분기에 진입하는지 확인한다.
     """
 
-    def _make_flat_then_drop_ts(self, flat_val: float, current: float, n: int = 70) -> pd.Series:
-        """RSI 중립(횡보) 후 마지막 구간만 하락하는 시계열.
-
-        - 처음 n-10일: flat_val로 횡보 (MA20 = flat_val, RSI ~50)
-        - 마지막 10일: flat_val → current 하락
-        이 구조는 from_high = (current/flat_val - 1)*100이 된다.
-        """
-        base = [flat_val] * (n - 10)
-        drop = np.linspace(flat_val, current, 10).tolist()
-        return pd.Series(base + drop)
-
     def test_from_high_below_25pct_penalty_applied(self):
         """3M 고점 대비 -30% 하락 시 score_deep <= score_shallow — 감점 분기 진입 확인."""
         from src.scoring.holdings import compute_holding_score
