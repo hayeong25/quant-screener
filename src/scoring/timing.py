@@ -190,6 +190,9 @@ def compute_timing_score(
         # (5일 -5% 이상 급락 + MA20 대비 -3% 이하 동시 발생 시)
         if pct_from_ma20 < -3:
             score -= 1
+        # 강화된 낙하 칼날 방어: -10% 이상 급락 시 추가 감점 (패닉 매도 구간)
+        if recent_trend < -10:
+            score -= 2  # -10%+ 급락은 반등 아닌 추세 전환 가능성
 
     if pct_from_1w < -2:
         score += 1
