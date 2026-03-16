@@ -1072,9 +1072,15 @@ def _validate_and_save_results(
     """
     # 빈/저품질 결과 보호: 이전 결과를 덮어쓰지 않음
     if screening.empty or portfolio.empty:
-        logger.warning("포트폴리오 결과가 비어있습니다! "
-                       "(필터 통과 종목 0개 — 시장 폭락 또는 데이터 부재 확인 필요)")
+        logger.error("포트폴리오 결과가 비어있습니다! "
+                     "(필터 통과 종목 0개 — 시장 폭락 또는 데이터 부재 확인 필요)")
         logger.warning("기존 결과 보호를 위해 파일 저장을 건너뜁니다.")
+        # 긴급 알림: 빈 포트폴리오는 보유 종목 손절이 작동하지 않을 수 있음
+        try:
+            from src.notification.telegram import send_error_alert
+            send_error_alert(market, "포트폴리오 0종목! 필터 전체 실패. 보유 종목 수동 점검 필요.")
+        except Exception as _alert_err:
+            logger.debug("빈 포트폴리오 긴급 알림 실패: %s", _alert_err)
         return False
 
     # 결과 품질 검증
