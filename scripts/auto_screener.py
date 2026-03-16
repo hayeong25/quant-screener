@@ -849,7 +849,7 @@ def comprehensive_scoring(
                 top = top.drop(index=_to_remove)
                 # 제외한 만큼 다른 섹터에서 보충 (한도 도달 섹터 제외)
                 _at_limit_sectors = set(_over_sectors.index)
-                _candidates = filtered[~filtered.index.isin(top.index)]
+                _candidates = filtered[~filtered.index.isin(top.index)].copy()
                 if "sector" in _candidates.columns:
                     _candidates = _candidates[~_candidates["sector"].isin(_at_limit_sectors)]
                 if not _candidates.empty:
