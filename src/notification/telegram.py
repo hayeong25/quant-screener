@@ -699,6 +699,11 @@ def send_screening_alert(market: str = "US") -> bool:
 
     if sell_alerts:
         lines.append("")
+        # 동시 매도 대량 경고 (패닉 매도 방지)
+        if len(sell_alerts) >= 8:
+            lines.append(f"⚠️ <b>주의: 보유 종목 {_sell_ratio:.0%}에 매도 시그널!</b>")
+            lines.append("시장 전반 하락 시 일괄 매도보다 단계적 대응 권장")
+            lines.append("")
         lines.append(f"🚨 <b>3. 매도/손절</b> ({action_date} 실행)")
         _sell_display = sell_alerts[:10]
         for sa in _sell_display:
