@@ -809,7 +809,7 @@ def comprehensive_scoring(
 
     # 하위 20%: 하락 중이지만 펀더멘털 강한 종목 (200MA 아래 or 골든크로스 아님)
     # factor_score 기준으로 선별 (추세 무관 순수 펀더멘털 상위)
-    dip_buy = filtered[~(filtered["above_ma200"] & filtered["golden_cross"])]
+    dip_buy = filtered[~(filtered["above_ma200"] & filtered["golden_cross"])].copy()
     dip_buy["_tk"] = dip_buy.index
     dip_buy = dip_buy.sort_values(["factor_score", "_tk"], ascending=[False, True]).drop(columns=["_tk"])
     n_dip = top_n - min(n_uptrend, len(uptrend))
