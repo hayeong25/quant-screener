@@ -68,6 +68,8 @@ def _sanitize_for_json(obj):
         return None
     if isinstance(obj, (pd.Timestamp, pd.Period)):
         return str(obj)
+    if isinstance(obj, set):
+        return [_sanitize_for_json(v) for v in sorted(obj, key=str)]
     return obj
 
 

@@ -145,7 +145,7 @@ class TestAtomicJsonWriteFailure:
 
         # 직렬화 불가능한 객체로 덮어쓰기 시도
         with pytest.raises(TypeError):
-            atomic_json_write(filepath, {"bad": set([1, 2, 3])})
+            atomic_json_write(filepath, {"bad": object()})
 
         # 원본 파일 보존
         with open(filepath, encoding="utf-8") as f:
