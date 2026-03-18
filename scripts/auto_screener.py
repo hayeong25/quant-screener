@@ -817,6 +817,11 @@ def comprehensive_scoring(
     n_dip = top_n - min(n_uptrend, len(uptrend))
 
     top = pd.concat([uptrend.head(n_uptrend), dip_buy.head(n_dip)])
+    # 포트폴리오 부족분 보충: dip_buy가 비어서 top_n 미달 시 uptrend에서 추가 선발
+    if len(top) < top_n and len(uptrend) > n_uptrend:
+        _fill_from_uptrend = uptrend.iloc[n_uptrend:].head(top_n - len(top))
+        top = pd.concat([top, _fill_from_uptrend])
+        logger.info("uptrend 보충: %d종목 추가 (dip_buy 부족)", len(_fill_from_uptrend))
     if top.empty:
         logger.warning("필터 통과 종목 없음 — 빈 결과 반환")
         empty = pd.DataFrame(columns=["composite_score", "rank"])
