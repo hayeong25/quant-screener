@@ -281,14 +281,15 @@ def load_prices_and_fx(tickers: tuple[str, ...], market: str = "US") -> tuple[pd
         if _fx_src in ("spot", "prev_close"):
             try:
                 fx_data = yf.download("KRW=X", period="5d", progress=False, timeout=10)["Close"]
+                fx_valid = fx_data.dropna()
                 if _fx_src == "spot":
-                    if len(fx_data) > 0:
-                        fx_rate = float(fx_data.values.flat[-1])
+                    if len(fx_valid) > 0:
+                        fx_rate = float(fx_valid.values.flat[-1])
                 else:
-                    if len(fx_data) >= 2:
-                        fx_rate = float(fx_data.values.flat[-2])
-                    elif len(fx_data) > 0:
-                        fx_rate = float(fx_data.values.flat[-1])
+                    if len(fx_valid) >= 2:
+                        fx_rate = float(fx_valid.values.flat[-2])
+                    elif len(fx_valid) > 0:
+                        fx_rate = float(fx_valid.values.flat[-1])
             except Exception as e:
                 logger.warning("환율(KRW=X) 조회 실패, 기본값 사용: %s", e)
 

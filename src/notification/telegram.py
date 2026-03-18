@@ -314,7 +314,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         fx = 1.0
     else:
         try:
-            fx = float(yf.Ticker("USDKRW=X").history(period="1d", timeout=30)["Close"].iloc[-1])
+            _fx_raw = yf.Ticker("USDKRW=X").history(period="1d", timeout=30)["Close"].dropna()
+            fx = float(_fx_raw.iloc[-1]) if not _fx_raw.empty else DEFAULT_FX_RATE_KRW
         except Exception as e:
             logger.warning("USDKRW 환율 조회 실패, 기본값 1450 사용: %s", e)
             fx = DEFAULT_FX_RATE_KRW
