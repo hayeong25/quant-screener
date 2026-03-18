@@ -1236,8 +1236,12 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         return _download_prices_with_retry(tickers)
 
     def _task_benchmark():
-        _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False, timeout=30)
-        return _bm_raw
+        try:
+            _bm_raw = yf.download(benchmark_ticker, period="2y", auto_adjust=True, progress=False, timeout=30)
+            return _bm_raw
+        except Exception as e:
+            logger.error("벤치마크(%s) 다운로드 실패: %s", benchmark_ticker, e)
+            return pd.DataFrame()
 
     def _task_fundamentals():
         return _fetch_fundamentals_with_rate_limit_wait(tickers, market)
