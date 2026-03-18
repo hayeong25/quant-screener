@@ -871,7 +871,7 @@ if my_holdings:
                     "매도 판단": _sig.action,
                     "긴급도": sell_urgency_label(_sig.urgency),
                     "매도 비율": _sell_pct_str,
-                    "수익률": f"{_pnl:+.1f}%",
+                    "수익률": f"{(_pnl if abs(_pnl) >= 0.05 else 0.0):+.1f}%",
                     "예상 반등": _sig.rebound_date if _sig.rebound_date else "-",
                     "사유": " / ".join(_sig.reasons[:3]),
                 })

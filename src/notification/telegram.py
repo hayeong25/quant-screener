@@ -725,7 +725,7 @@ def send_screening_alert(market: str = "US") -> bool:
                 _label = _action
             lines.append(
                 f"🔴 {_esc_name}({_esc_tk}) — "
-                f"<b>{_label}</b> ({_pnl:+.1f}%)"
+                f"<b>{_label}</b> ({(_pnl if abs(_pnl) >= 0.05 else 0.0):+.1f}%)"
             )
         if len(sell_alerts) > len(_sell_display):
             lines.append(f"   ... 외 {len(sell_alerts) - len(_sell_display)}건")
@@ -755,8 +755,8 @@ def send_screening_alert(market: str = "US") -> bool:
 
             lines.append(
                 f"{_icon} {_esc_name}({_esc_tk}) — "
-                f"<b>{_advice_label}</b> ({_cur_pnl:+.1f}%, "
-                f"전회 대비 {_pnl_chg:+.1f}pp)"
+                f"<b>{_advice_label}</b> ({(_cur_pnl if abs(_cur_pnl) >= 0.05 else 0.0):+.1f}%, "
+                f"전회 대비 {(_pnl_chg if abs(_pnl_chg) >= 0.05 else 0.0):+.1f}pp)"
             )
             if _detail:
                 lines.append(f"   → {html_mod.escape(_detail)}")
