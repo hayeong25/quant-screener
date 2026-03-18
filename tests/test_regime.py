@@ -155,9 +155,6 @@ class TestRegimeNaNHandling:
         assert result.regime == "sideways"
         assert result.confidence == 0.0
 
-class TestETFScoring:
-    """ETF 스코어링 모듈 테스트."""
-
 class TestRegimeMDDSignal:
     """MDD 시그널 및 경계 조건 테스트."""
 
@@ -194,9 +191,6 @@ class TestRegimeMDDSignal:
         result = detect_regime(ts)
         # -5%는 MDD 페널티 임계값(-10%) 미만 → 상승장 유지
         assert result.regime == "bull"
-
-class TestETFHighVolatility:
-    """ETF 고변동성 엣지 케이스."""
 
 class TestRegimeConfidenceSymmetry:
     """R119 fix: 레짐별 확신도 계산 대칭성 검증."""
