@@ -143,6 +143,7 @@ class PortfolioConstructor:
             sector_map: 티커 -> 섹터 매핑 Series
         """
         result = portfolio.copy()
+        result["weight"] = result["weight"].fillna(0.0)
 
         # 개별 종목 비중 제한
         result["weight"] = result["weight"].clip(upper=max_position)
