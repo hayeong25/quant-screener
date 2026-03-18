@@ -41,7 +41,9 @@ if not holdings:
 
 def _fetch_naver_fx():
     """네이버 금융 매매기준율 스크래핑."""
-    import ssl, urllib.request, re
+    import ssl
+    import urllib.request
+    import re
     try:
         ctx = ssl.create_default_context()
         req = urllib.request.Request(
@@ -86,7 +88,9 @@ print(f"환율: {fx_rate:.2f}원/$ ({_fx_source})")
 
 def _fetch_naver_stock_prices(tickers_list):
     """네이버 증권 해외주식 API에서 최신 시세를 조회한다."""
-    import ssl, urllib.request, json as _json
+    import ssl
+    import urllib.request
+    import json as _json
     result = {}
     ctx = ssl.create_default_context()
     _ssl_fallback_ctx = ssl.create_default_context()

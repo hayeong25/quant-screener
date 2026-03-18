@@ -75,7 +75,7 @@ def _clamp_weights(
     반복 수렴: 정규화 후 max_change를 초과하면 재클램핑 (최대 10회).
     """
     clamped = dict(new_weights)
-    for _ in range(10):
+    for _ in range(20):
         # 클램핑
         for k in clamped:
             base = baseline.get(k, clamped[k])
