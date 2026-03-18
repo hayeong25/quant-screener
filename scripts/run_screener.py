@@ -742,19 +742,23 @@ def calculate_factors(
     # 영업효율성 (2점): 매출총이익률>0(프록시), 자산회전율 증가(DART 전기비교)
     f_score = pd.Series(0, index=tickers, dtype=int)
 
-    # 수익성 4점
-    f_score += (fundamentals["netIncomeToCommon"].fillna(0) > 0).astype(int)
-    f_score += (fundamentals["operatingCashflow"].fillna(0) > 0).astype(int)
-    f_score += (fundamentals["returnOnAssets"].fillna(0) > 0).astype(int)
-    _ocf = fundamentals["operatingCashflow"]
-    _ni = fundamentals["netIncomeToCommon"]
-    f_score += (_ocf.notna() & _ni.notna() & (_ocf > _ni)).astype(int)
+    # 수익성 4점 (컬럼 부재 시 0점 — yfinance API 변동 방어)
+    _empty = pd.Series(0.0, index=tickers)
+    _ni = fundamentals.get("netIncomeToCommon", _empty).reindex(tickers).fillna(0)
+    _ocf = fundamentals.get("operatingCashflow", _empty).reindex(tickers).fillna(0)
+    _roa = fundamentals.get("returnOnAssets", _empty).reindex(tickers).fillna(0)
+    f_score += (_ni > 0).astype(int)
+    f_score += (_ocf > 0).astype(int)
+    f_score += (_roa > 0).astype(int)
+    _ocf_raw = fundamentals.get("operatingCashflow", _empty).reindex(tickers)
+    _ni_raw = fundamentals.get("netIncomeToCommon", _empty).reindex(tickers)
+    f_score += (_ocf_raw.notna() & _ni_raw.notna() & (_ocf_raw > _ni_raw)).astype(int)
 
     # 재무건전성 3점
     # D/E 데이터 없으면 0점 (감점 아님), 있으면 < 100일 때 +1점
-    _de = fundamentals["debtToEquity"]
+    _de = fundamentals.get("debtToEquity", _empty).reindex(tickers)
     f_score += (_de.notna() & (_de < 100)).astype(int)
-    f_score += (fundamentals["currentRatio"].fillna(0) > 1).astype(int)
+    f_score += (fundamentals.get("currentRatio", _empty).reindex(tickers).fillna(0) > 1).astype(int)
     # 발행주식수 미증가 (+1점): DART prev shares 또는 yfinance 추정
     _shares_cur = fundamentals.get("sharesOutstanding", pd.Series(dtype=float)).reindex(tickers)
     _shares_prev = fundamentals.get("fs_shares_prev", pd.Series(dtype=float)).reindex(tickers)
