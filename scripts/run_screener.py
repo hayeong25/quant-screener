@@ -677,7 +677,10 @@ def calculate_factors(
     # --- 퀄리티 팩터 ---
     factor_df["roe"] = fundamentals["returnOnEquity"] * 100
     factor_df["gross_margin"] = fundamentals["grossMargins"] * 100
-    factor_df["debt_to_equity"] = fundamentals["debtToEquity"]
+    # 음수 D/E(자본잠식) → 999로 치환 (direction=asc에서 최악으로 평가)
+    _dte = fundamentals["debtToEquity"].copy()
+    _dte = _dte.where(_dte >= 0, 999.0)
+    factor_df["debt_to_equity"] = _dte
 
     # ROIC = NOPAT / Invested Capital (%)
     # NOPAT = EBIT × (1 - effective_tax_rate)

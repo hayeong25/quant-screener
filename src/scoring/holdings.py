@@ -202,11 +202,15 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
 
     dte = fund_info.get("debtToEquity")
     if pd.notna(dte) and bench.get("de", 0) > 0:
-        ratio = dte / bench.get("de", 0)
-        if ratio < 0.6:
-            score += 1
-        elif ratio > 1.8:
-            score -= 1
+        if dte < 0:
+            # 음수 D/E = 자본잠식 (부채 > 자산) → 심각한 재무 위험
+            score -= 2
+        else:
+            ratio = dte / bench.get("de", 0)
+            if ratio < 0.6:
+                score += 1
+            elif ratio > 1.8:
+                score -= 1
 
     rev_g = fund_info.get("revenueGrowth")
     if pd.notna(rev_g):

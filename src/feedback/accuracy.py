@@ -222,6 +222,7 @@ def evaluate_accuracy(
                 "score_value": rec.get("score_value", 0),
                 "score_momentum": rec.get("score_momentum", 0),
                 "score_growth": rec.get("score_growth", 0),
+                "score_sentiment": rec.get("score_sentiment", 0),
                 "rsi_14": rec.get("rsi_14", np.nan),
                 "ma20_distance_pct": rec.get("ma20_distance_pct", np.nan),
                 "adx_14": rec.get("adx_14", np.nan),

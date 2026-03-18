@@ -540,16 +540,15 @@ def compute_sell_signals(
                 and not _has_hard_loss_signal and pnl_pct > cfg["stop_loss_pct"]):
             # 매도 시그널 강하지만 반등 구조 건재 + 손절 미도달 + 하드 손실 없음
             action = "보유 (반등 대기)"
-            # 긴급도 완화: "보유(반등 대기)" action은 urgency 최대 4로 제한
-            # (urgency >= 5는 sell_urgency_label="즉시 매도"이므로 action과 모순 방지)
-            urgency = min(max(urgency - 2, 2), 4)
+            # 긴급도 완화: urgency < 3 (주의 관찰 레벨) — "매도 권장"(3+)과 모순 방지
+            urgency = min(max(urgency - 3, 1), 2)
             reasons.append(f"반등 예상 ~{_rebound_date}")
         else:
             action = "전량 매도"
     elif urgency >= 3:
         if _rebound_likely and not _is_profit_sell and not _checklist_active and not _has_hard_loss_signal:
             action = "보유 (반등 대기)"
-            urgency = max(urgency - 1, 1)
+            urgency = max(urgency - 2, 1)
             reasons.append(f"반등 예상 ~{_rebound_date}")
         else:
             action = "일부 매도"

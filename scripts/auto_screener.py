@@ -742,7 +742,7 @@ def comprehensive_scoring(
     mdd = factors["max_drawdown"].reindex(combined.index) if "max_drawdown" in factors.columns else pd.Series(-0.2, index=combined.index)
     rsi = factors["rsi_14"].reindex(combined.index) if "rsi_14" in factors.columns else pd.Series(50.0, index=combined.index)
 
-    mask = (
+    _stability_mask = (
         (beta.fillna(99) <= _max_beta)
         & (vol.fillna(99) <= _max_vol)
         & (mdd.fillna(-99) >= _max_mdd)
@@ -750,6 +750,7 @@ def comprehensive_scoring(
         & (combined["smoothness"] < _max_smooth)
         & (rsi.fillna(50) <= _max_rsi)
     )
+    mask = _stability_mask.copy()
 
     # 컨빅션 필터: N개 이상의 카테고리에서 상위 50%인 종목만 통과
     _conv_cfg = _uni_all.get("conviction", {})
@@ -780,11 +781,12 @@ def comprehensive_scoring(
         logger.info("컨빅션 필터: 최소 %d개 카테고리 상위 50%% → %d종목 통과",
                      _min_conviction, _n_pass)
         # 안전망: 통과 종목이 top_n 미만이면 conviction 단계적 완화
+        # 안정성 필터는 유지 (고위험 종목 재진입 방지)
         _relaxed = _min_conviction
         _min_floor = 2  # 최소 2개 카테고리 합의 필수 (1카테고리만 합의한 종목 제외)
         while _n_pass < top_n and _relaxed > _min_floor:
             _relaxed -= 1
-            mask = mask | (_conv_count >= _relaxed)
+            mask = mask | (_stability_mask & (_conv_count >= _relaxed))
             _n_pass = mask.sum()
             logger.info("컨빅션 완화: %d → %d (통과 %d종목)", _relaxed + 1, _relaxed, _n_pass)
 
