@@ -190,6 +190,9 @@ def maybe_optimize_weights(output_dir: Path, config_dir: str, market: str = "US"
     # 블렌드 가중치 재정규화 (사용 가능한 horizon만)
     avail_blend = {h: HORIZON_BLEND[h] for h in windowed}
     blend_total = sum(avail_blend.values())
+    if blend_total <= 0:
+        logger.warning("블렌드 가중치 합계 0 — 최적화 건너뜀")
+        return
     avail_blend = {h: w / blend_total for h, w in avail_blend.items()}
 
     # window_data 합치기 (train/validate 분할용 — primary horizon 기준)
