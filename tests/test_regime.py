@@ -198,12 +198,6 @@ class TestRegimeMDDSignal:
 class TestETFHighVolatility:
     """ETF 고변동성 엣지 케이스."""
 
-    def test_high_vol_zeros_volatility_component(self):
-        """vol >= 0.30 → 변동성 점수 0."""
-    def test_negative_return_no_contribution(self):
-        """음수 3개월 수익률 → 수익 컴포넌트 0."""
-    def test_etf_qty_all_negative(self):
-        """모든 팩터 부정적 → 추천 없음."""
 class TestRegimeConfidenceSymmetry:
     """R119 fix: 레짐별 확신도 계산 대칭성 검증."""
 
