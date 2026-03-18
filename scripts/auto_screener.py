@@ -783,7 +783,7 @@ def comprehensive_scoring(
         # 안전망: 통과 종목이 top_n 미만이면 conviction 단계적 완화
         # 안정성 필터는 유지 (고위험 종목 재진입 방지)
         _relaxed = _min_conviction
-        _min_floor = 2  # 최소 2개 카테고리 합의 필수 (1카테고리만 합의한 종목 제외)
+        _min_floor = max(1, _min_conviction - 2)  # 최대 2단계 완화 (bull:2→1, sideways:3→1, bear:4→2)
         while _n_pass < top_n and _relaxed > _min_floor:
             _relaxed -= 1
             mask = mask | (_stability_mask & (_conv_count >= _relaxed))
