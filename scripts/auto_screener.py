@@ -940,6 +940,7 @@ def run_pipeline(
     Returns:
         True if pipeline succeeded, False otherwise.
     """
+    _last_error = ""
     for attempt in range(1, max_retries + 1):
         _universe_cfg_cache.clear()  # 매 실행마다 config 변경 반영
         output_dir = Path(config_dir).parent / "output"
@@ -949,6 +950,7 @@ def run_pipeline(
         try:
             success = _run_pipeline_inner(config_dir, top_n, market)
         except Exception as e:
+            _last_error = f"{type(e).__name__}: {e}"
             logger.error("파이프라인 예외 (시도 %d/%d): %s", attempt, max_retries, e, exc_info=True)
             success = False
         finally:
@@ -968,7 +970,8 @@ def run_pipeline(
             logger.error("[%s] 파이프라인 %d회 시도 모두 실패", market, max_retries)
             try:
                 from src.notification.telegram import send_error_alert
-                send_error_alert(market, f"파이프라인 {max_retries}회 연속 실패. 수동 확인 필요.")
+                _err_detail = f"\n마지막 오류: {_last_error}" if _last_error else ""
+                send_error_alert(market, f"파이프라인 {max_retries}회 연속 실패. 수동 확인 필요.{_err_detail}")
             except Exception as te:
                 logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
 
