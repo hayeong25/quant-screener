@@ -875,6 +875,17 @@ def comprehensive_scoring(
     for sc in score_cols:
         result[sc] = scored.loc[result.index, sc]
     result["composite_score"] = result["final_score"]
+    # 방어: composite_score NaN 방지 (scored의 원본 composite_score로 fallback)
+    _nan_cs = result["composite_score"].isna()
+    if _nan_cs.any():
+        _fallback = scored.loc[result.index[_nan_cs], "composite_score"]
+        result.loc[_nan_cs, "composite_score"] = _fallback
+        _still_nan = result["composite_score"].isna().sum()
+        if _still_nan > 0:
+            # 최종 fallback: score_* 컬럼 평균으로 대체
+            _sc_mean = result.loc[result["composite_score"].isna(), score_cols].mean(axis=1)
+            result.loc[result["composite_score"].isna(), "composite_score"] = _sc_mean
+        logger.warning("composite_score NaN %d건 복구 (scored fallback)", int(_nan_cs.sum()))
     result["rank"] = range(1, len(result) + 1)
 
     # 예측 관련 컬럼 포함
