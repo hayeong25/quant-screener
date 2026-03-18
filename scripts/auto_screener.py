@@ -1233,10 +1233,11 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         _f_bm = ex.submit(_task_benchmark)
         _f_fund = ex.submit(_task_fundamentals)
         _raw = _f_prices.result()
-    if _raw.empty:
+    if _raw.empty or "Close" not in _raw.columns.get_level_values(0):
+        logger.error("가격 데이터 구조 이상 (Close 컬럼 부재) — 파이프라인 중단")
         return False
     close = _raw["Close"]
-    volume = _raw["Volume"]
+    volume = _raw["Volume"] if "Volume" in _raw.columns.get_level_values(0) else pd.DataFrame(index=_raw.index)
     # 단일 ticker → Series 반환 시 DataFrame으로 변환
     if isinstance(close, pd.Series):
         close = close.to_frame(name=tickers[0])
@@ -1269,8 +1270,8 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     logger.info("가격 데이터: %d일 × %d종목", *close.shape)
 
     _bm_raw = _f_bm.result()
-    if _bm_raw.empty:
-        logger.error("벤치마크(%s) 다운로드 실패", benchmark_ticker)
+    if _bm_raw.empty or "Close" not in _bm_raw.columns.get_level_values(0) if hasattr(_bm_raw.columns, 'get_level_values') else "Close" not in _bm_raw.columns:
+        logger.error("벤치마크(%s) 다운로드 실패 또는 구조 이상", benchmark_ticker)
         return False
     spy = _bm_raw["Close"]
     if isinstance(spy, pd.DataFrame):
