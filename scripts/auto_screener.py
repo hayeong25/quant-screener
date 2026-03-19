@@ -473,27 +473,51 @@ def analyze_trend_quality(prices: pd.DataFrame) -> pd.DataFrame:
     _monthly_all = _prices_1y[_valid_tickers].resample("ME").last().pct_change(fill_method=None)
     _pos_months_vec = (_monthly_all > 0).sum()
 
-    for idx, ticker in enumerate(_valid_tickers):
-        col_vals = _vals[:, idx]
-        col_mask = ~_nan_mask[:, idx]
-        x_c = _x[col_mask]
-        y_c = col_vals[col_mask]
+    # ── 벡터화 선형 회귀 (전 종목 동시 — 개별 polyfit 루프 제거) ──
+    _valid_mask = ~_nan_mask  # (252, n_tickers)
+    _x_col = _x[:, None]  # (252, 1)
+    _x_masked = np.where(_valid_mask, _x_col, 0.0)
+    _y_masked = np.where(_valid_mask, _vals, 0.0)
+    _n_valid_f = _valid_mask.sum(axis=0).astype(float)  # (n_tickers,)
 
-        # 선형 회귀
-        slope, intercept = np.polyfit(x_c, y_c, 1)
-        y_pred = slope * x_c + intercept
-        ss_res = np.sum((y_c - y_pred) ** 2)
-        ss_tot = np.sum((y_c - np.mean(y_c)) ** 2)
-        r_squared_arr[idx] = 1 - (ss_res / ss_tot) if ss_tot > 0 else 0
-        trend_return_arr[idx] = (slope * 252 / y_c[0]) * 100 if abs(y_c[0]) > 1e-10 else 0.0
+    _sum_x = _x_masked.sum(axis=0)
+    _sum_y = _y_masked.sum(axis=0)
+    _sum_xy = (_x_masked * _y_masked).sum(axis=0)
+    _sum_x2 = (_x_masked ** 2).sum(axis=0)
 
-        # smoothness
-        dr = _daily_ret_all[ticker].dropna()
-        if len(dr) >= 10:
-            _mean_abs = abs(dr.mean())
-            smoothness_arr[idx] = min(dr.std() / _mean_abs, 200.0) if _mean_abs > 1e-10 else 200.0
+    _denom = _n_valid_f * _sum_x2 - _sum_x ** 2
+    _safe_denom = np.where(np.abs(_denom) > 1e-10, _denom, np.nan)
+    _slope = (_n_valid_f * _sum_xy - _sum_x * _sum_y) / _safe_denom
+    _intercept = (_sum_y - _slope * _sum_x) / np.where(_n_valid_f > 0, _n_valid_f, 1)
 
-        pos_months_arr[idx] = int(_pos_months_vec[ticker])
+    # R² 벡터화
+    _y_pred = _slope[None, :] * _x_col + _intercept[None, :]
+    _y_mean = np.where(_n_valid_f > 0, _sum_y / _n_valid_f, 0)[None, :]
+    _ss_res = np.where(_valid_mask, (_vals - _y_pred) ** 2, 0).sum(axis=0)
+    _ss_tot = np.where(_valid_mask, (_vals - _y_mean) ** 2, 0).sum(axis=0)
+    _safe_ss_tot = np.where(_ss_tot > 0, _ss_tot, 1.0)  # 0 방지
+    r_squared_arr = np.where(_ss_tot > 0, 1 - _ss_res / _safe_ss_tot, 0.0)
+    r_squared_arr = np.nan_to_num(r_squared_arr, nan=0.0)
+
+    # trend_return: slope * 252 / first_valid_price * 100
+    _first_valid = np.zeros(n_tickers)
+    for _ti in range(n_tickers):
+        _fv_idx = np.argmax(_valid_mask[:, _ti])
+        _first_valid[_ti] = _vals[_fv_idx, _ti] if _valid_mask[_fv_idx, _ti] else 0
+    _safe_first = np.where(np.abs(_first_valid) > 1e-10, _first_valid, np.nan)
+    trend_return_arr = np.nan_to_num(_slope * 252 / _safe_first * 100, nan=0.0)
+
+    # smoothness 벡터화
+    _dr_std = _daily_ret_all[_valid_tickers].std()
+    _dr_mean_abs = _daily_ret_all[_valid_tickers].mean().abs()
+    _dr_counts = _daily_ret_all[_valid_tickers].count()
+    smoothness_arr = np.where(
+        (_dr_mean_abs > 1e-10) & (_dr_counts >= 10),
+        np.minimum(_dr_std / _dr_mean_abs, 200.0),
+        200.0
+    )
+
+    pos_months_arr = _pos_months_vec.reindex(_valid_tickers).fillna(0).astype(int).values
 
     # 결과 DataFrame 조립
     _ma50_valid = _ma50_all.reindex(_valid_tickers)
