@@ -893,6 +893,10 @@ if my_holdings:
                 logger.warning("매도 시그널 분석 실패 (%s): %s", _tk, _sell_err)
         if _sell_rows:
             _sell_df = pd.DataFrame(_sell_rows)
+            # 긴급도 높은 순 정렬 (즉시 매도 > 매도 권장 > 주의 관찰 > 안전)
+            _urgency_order = {"즉시 매도": 0, "매도 권장": 1, "주의 관찰": 2, "안전": 3, "분석 불가": 4}
+            _sell_df["_sort"] = _sell_df["긴급도"].map(_urgency_order).fillna(9)
+            _sell_df = _sell_df.sort_values("_sort").drop(columns=["_sort"])
             st.dataframe(_sell_df, width="stretch", hide_index=True)
         else:
             st.info("매도 시그널 없음")
