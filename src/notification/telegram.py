@@ -353,12 +353,17 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
         else:
             pnl_pct = round((current / cost_per_share - 1) * 100, 6)
 
-        # 추가 매수 평가
-        try:
-            fund_info = yf.Ticker(tk).info or {}
-        except Exception as e:
-            logger.debug("보유종목 %s 펀더멘탈 조회 실패: %s", tk, e)
-            fund_info = {}
+        # 추가 매수 평가 (factors CSV에서 로드 — yfinance API 32회 호출 제거)
+        _fmap = _factors_map.get(tk, {})
+        fund_info = {
+            "trailingPE": _fmap.get("pe_ratio"),
+            "returnOnEquity": _fmap.get("roe", 0) / 100 if _fmap.get("roe") else None,
+            "operatingMargins": _fmap.get("operating_margin", 0) / 100 if _fmap.get("operating_margin") else None,
+            "debtToEquity": _fmap.get("debt_to_equity"),
+            "revenueGrowth": _fmap.get("revenue_growth_yoy", 0) / 100 if _fmap.get("revenue_growth_yoy") else None,
+            "earningsGrowth": _fmap.get("eps_growth_yoy", 0) / 100 if _fmap.get("eps_growth_yoy") else None,
+            "sector": _fmap.get("sector", ""),
+        }
 
         # 매도 시그널 분석 (매수 평가보다 먼저 — 매도가 매수에 우선)
         hold_days = 0
