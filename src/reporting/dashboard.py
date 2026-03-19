@@ -595,7 +595,7 @@ if not display_df.empty and "상승 가능성" in display_df.columns:
         display_df = display_df.sort_values(["_s1", "_s2"]).drop(columns=["_s1", "_s2"])
 
 # 두 표의 통일 높이 계산
-st.subheader("TOP 30")
+st.subheader(f"TOP {len(display_df) if not display_df.empty else 30}")
 if display_df.empty or "상승 가능성" not in display_df.columns:
     st.info("표시할 추천 종목이 없습니다.")
 else:
