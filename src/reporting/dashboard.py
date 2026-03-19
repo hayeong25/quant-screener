@@ -472,7 +472,11 @@ _regime_data = _meta.get("regime", {})
 if _regime_data:
     _regime_label = _regime_data.get("label", "알 수 없음")
     _regime_emoji = {"상승장": "🟢", "하락장": "🔴", "횡보장": "🟡"}.get(_regime_label, "⚪")
-    st.caption(f"시장 레짐: {_regime_emoji} {_regime_label}")
+    _regime_cash = _regime_data.get("adjustments", {}).get("cash_ratio", 0)
+    _regime_text = f"시장 레짐: {_regime_emoji} {_regime_label}"
+    if _regime_cash > 0:
+        _regime_text += f" (현금 {_regime_cash*100:.0f}%)"
+    st.caption(_regime_text)
 
 # 섹터, 기업명 매핑
 
