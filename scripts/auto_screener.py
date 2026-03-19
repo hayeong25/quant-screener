@@ -1025,24 +1025,62 @@ def run_pipeline(
 def _download_prices_with_retry(
     tickers: list[str], period: str = "2y", max_retries: int = 3, retry_delay: float = 30,
 ) -> pd.DataFrame:
-    """가격 데이터를 다운로드한다 (최대 max_retries회 재시도).
+    """가격 데이터를 다운로드한다 (배치 분할 + 재시도).
+
+    500종목씩 배치 분할하여 yfinance rate limit으로 인한 NaN 비율을 줄인다.
 
     Returns:
         yfinance raw DataFrame (Close, Volume 등). 실패 시 빈 DataFrame.
     """
     logger.info("가격 데이터 다운로드 (%d종목)...", len(tickers))
-    for attempt in range(max_retries):
-        try:
-            raw = yf.download(tickers, period=period, auto_adjust=True, progress=False, timeout=30)
-            if not raw.empty:
-                return raw
-        except Exception as e:
-            logger.warning("가격 다운로드 시도 %d/%d 실패: %s", attempt + 1, max_retries, e)
-        if attempt < max_retries - 1:
-            logger.info("%.0f초 후 재시도...", retry_delay)
-            time.sleep(retry_delay)
-    logger.error("가격 데이터 다운로드 실패 (%d회 시도)", max_retries)
-    return pd.DataFrame()
+
+    # 500종목 이하: 단일 다운로드
+    if len(tickers) <= 500:
+        for attempt in range(max_retries):
+            try:
+                raw = yf.download(tickers, period=period, auto_adjust=True, progress=False, timeout=30)
+                if not raw.empty:
+                    return raw
+            except Exception as e:
+                logger.warning("가격 다운로드 시도 %d/%d 실패: %s", attempt + 1, max_retries, e)
+            if attempt < max_retries - 1:
+                time.sleep(retry_delay)
+        logger.error("가격 데이터 다운로드 실패 (%d회 시도)", max_retries)
+        return pd.DataFrame()
+
+    # 500종목 초과: 배치 분할 후 병합 (NaN 비율 감소)
+    batch_size = 500
+    all_dfs = []
+    for i in range(0, len(tickers), batch_size):
+        batch = tickers[i:i + batch_size]
+        batch_num = i // batch_size + 1
+        total_batches = (len(tickers) + batch_size - 1) // batch_size
+        logger.info("  가격 배치 %d/%d (%d종목)...", batch_num, total_batches, len(batch))
+        for attempt in range(max_retries):
+            try:
+                raw = yf.download(batch, period=period, auto_adjust=True, progress=False, timeout=30)
+                if not raw.empty:
+                    all_dfs.append(raw)
+                    break
+            except Exception as e:
+                logger.warning("가격 배치 %d 시도 %d/%d 실패: %s", batch_num, attempt + 1, max_retries, e)
+            if attempt < max_retries - 1:
+                time.sleep(retry_delay)
+        time.sleep(1.0)  # 배치 간 rate limit 방어
+
+    if not all_dfs:
+        logger.error("가격 데이터 다운로드 실패 (모든 배치)")
+        return pd.DataFrame()
+
+    # 배치 결과 병합
+    if len(all_dfs) == 1:
+        return all_dfs[0]
+    # MultiIndex 컬럼 병합: (Close, AAPL), (Close, MSFT), ...
+    combined = pd.concat(all_dfs, axis=1)
+    # 중복 컬럼 제거 (동일 날짜의 동일 티커가 여러 배치에 포함된 경우)
+    combined = combined.loc[:, ~combined.columns.duplicated()]
+    logger.info("가격 데이터 병합 완료: %d일 × %d종목", *combined.shape if len(combined.shape) == 2 else (len(combined), 1))
+    return combined
 
 
 def _fetch_fundamentals_with_rate_limit_wait(
