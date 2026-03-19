@@ -376,9 +376,9 @@ def compute_sell_signals(
                 _cl_reasons.append("⚠ 시스템 추천 제외 (스크리닝 미포함)")
                 _cl_hits += 1
 
-        # 체크 ②: 200일 이평선 이탈
+        # 체크 ②: 200일 이평선 이탈 (NaN/None → 패스, False → 페널티)
         _cl_above_ma200 = _cl.get("above_ma200")
-        if _cl_above_ma200 is not None:
+        if _cl_above_ma200 is not None and not pd.isna(_cl_above_ma200):
             if not _cl_above_ma200:
                 _cl_reasons.append("⚠ 200일 이평선 이탈")
                 _cl_hits += 1
