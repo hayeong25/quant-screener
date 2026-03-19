@@ -736,7 +736,9 @@ def send_screening_alert(market: str = "US") -> bool:
                 f"<b>{_label}</b> ({(_pnl if abs(_pnl) >= 0.05 else 0.0):+.1f}%)"
             )
         if len(sell_alerts) > len(_sell_display):
-            lines.append(f"   ... 외 {len(sell_alerts) - len(_sell_display)}건")
+            _overflow = sell_alerts[len(_sell_display):]
+            _overflow_names = ", ".join(html_mod.escape(s.get("ticker", "?")) for s in _overflow)
+            lines.append(f"   ... 외 {len(_overflow)}건: {_overflow_names}")
 
     # ── 5. 미실행 매도 후속 분석 ──
     if followup_alerts:
