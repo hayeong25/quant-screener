@@ -1,4 +1,6 @@
 """보유 종목 12개 종합 분석 스크립트."""
+from __future__ import annotations
+
 import sys
 if sys.stdout is not None:
     sys.stdout.reconfigure(encoding="utf-8")

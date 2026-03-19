@@ -1,4 +1,6 @@
 """거래내역서 PDF 파싱 및 수익률 분석 스크립트."""
+from __future__ import annotations
+
 import os
 import pypdf
 import re

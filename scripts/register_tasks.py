@@ -4,6 +4,8 @@
   python scripts/register_tasks.py
 """
 
+from __future__ import annotations
+
 import subprocess
 from pathlib import Path
 

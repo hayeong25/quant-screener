@@ -3,6 +3,8 @@
 사용법: python scripts/test_telegram.py
 """
 
+from __future__ import annotations
+
 import sys
 import io
 from pathlib import Path
