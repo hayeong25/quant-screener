@@ -234,7 +234,8 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
                     futures[executor.submit(_fetch_single_fundamental, tk_obj, symbol, fields)] = symbol
                 except Exception as e:
                     err_str = str(e)
-                    if "Rate" in err_str or "Too Many" in err_str or "rate" in err_str:
+                    if ("Rate" in err_str or "Too Many" in err_str or "rate" in err_str
+                            or "NoneType" in err_str):
                         rate_limited_tickers.append(symbol)
                     else:
                         logger.warning("  %s 건너뜀: %s", symbol, e)
@@ -247,7 +248,9 @@ def fetch_fundamentals(tickers: list[str]) -> pd.DataFrame:
                         records.append(row)
                 except Exception as e:
                     err_str = str(e)
-                    if "Rate" in err_str or "Too Many" in err_str or "rate" in err_str:
+                    # NoneType iterable = yfinance rate limit (info returns None)
+                    if ("Rate" in err_str or "Too Many" in err_str or "rate" in err_str
+                            or "NoneType" in err_str):
                         rate_limited_tickers.append(symbol)
                     else:
                         logger.warning("  %s 건너뜀: %s", symbol, e)
