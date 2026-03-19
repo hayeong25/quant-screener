@@ -676,6 +676,9 @@ def send_screening_alert(market: str = "US") -> bool:
         _breadth_val = meta.get("market_breadth_pct", 0)
         if pd.notna(_breadth_val) and abs(float(_breadth_val)) < 1e6:
             _parts.append(f"광폭 {float(_breadth_val):.0f}%")
+        _cash_ratio = _regime_info.get("adjustments", {}).get("cash_ratio", 0)
+        if _cash_ratio > 0:
+            _parts.append(f"현금 {_cash_ratio*100:.0f}%")
         _regime_line = f"🌐 {' | '.join(_parts)}"
 
     lines = [
