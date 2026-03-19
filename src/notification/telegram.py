@@ -771,7 +771,9 @@ def send_screening_alert(market: str = "US") -> bool:
             if _detail:
                 lines.append(f"   → {html_mod.escape(_detail)}")
         if len(followup_alerts) > 10:
-            lines.append(f"   ... 외 {len(followup_alerts) - 10}건")
+            _fu_overflow = followup_alerts[10:]
+            _fu_names = ", ".join(html_mod.escape(f.get("ticker", "?")) for f in _fu_overflow)
+            lines.append(f"   ... 외 {len(_fu_overflow)}건: {_fu_names}")
 
     msg = "\n".join(lines)
     logger.info("텔레그램 알림 전송 중... (%d자)", len(msg))
