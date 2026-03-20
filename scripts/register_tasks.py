@@ -73,7 +73,28 @@ def _make_tasks():
 TASKS = _make_tasks()
 
 
+def _regenerate_vbs_files():
+    """VBS 런처 파일을 현재 Python 경로로 재생성한다."""
+    pythonw = PYTHON.parent / "pythonw.exe"
+    if not pythonw.exists():
+        pythonw = PYTHON  # fallback to python.exe
+    vbs_configs = {
+        "run_kr_hourly.vbs": f'--kr-hourly',
+        "run_us_hourly.vbs": f'--us-hourly',
+    }
+    for vbs_name, args in vbs_configs.items():
+        vbs_path = SCRIPTS_DIR / vbs_name
+        content = (
+            f'Set WshShell = CreateObject("WScript.Shell")\n'
+            f'WshShell.CurrentDirectory = "{PROJECT_ROOT}"\n'
+            f'WshShell.Run """{pythonw}"" ""{AUTO_SCREENER}"" {args}", 0, False\n'
+        )
+        vbs_path.write_text(content, encoding="utf-8")
+        print(f"  VBS 재생성: {vbs_name}")
+
+
 def register():
+    _regenerate_vbs_files()
     for task in TASKS:
         cmd = [
             "schtasks", "/create",
