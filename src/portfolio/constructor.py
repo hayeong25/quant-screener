@@ -189,14 +189,19 @@ class PortfolioConstructor:
                     # 모든 섹터 초과 → 비례 배분 (수학적으로 불가능한 제약)
                     break
 
-            # Phase 2 후 개별 종목 비중 재확인
+            # Phase 2 후 개별 종목 비중 재확인 (섹터 캡 유지하면서)
             for _ in range(5):
                 if result["weight"].max() <= max_position + 1e-10:
                     break
                 result["weight"] = result["weight"].clip(upper=max_position)
                 _total = result["weight"].sum()
                 if _total > 1e-10:
-                    result["weight"] = result["weight"] / _total
+                    # 정규화 전 섹터 위반 확인
+                    _test_w = result["weight"] / _total
+                    _test_sw = _test_w.groupby(sectors).sum()
+                    if (_test_sw > max_sector_weight + 0.01).any():
+                        break  # 정규화하면 섹터 캡 위반 → 스킵
+                    result["weight"] = _test_w
 
         # 최종 정규화 보장 (섹터 제약이 불가능한 경우 정규화 스킵)
         _total = result["weight"].sum()
