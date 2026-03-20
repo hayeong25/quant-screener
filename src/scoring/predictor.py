@@ -66,11 +66,11 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
 
     # ── 비율 피처: 유해 팩터 대비 유용 팩터 비율 ──
     if "score_value" in out.columns and "score_momentum" in out.columns:
-        denom = out["score_momentum"].replace(0, 1)
-        out["value_over_momentum"] = out["score_value"] / denom
+        denom = out["score_momentum"].clip(lower=1)  # 0~1 범위 → 최소 1 (극단 비율 방지)
+        out["value_over_momentum"] = (out["score_value"] / denom).clip(-200, 200)
     if "score_risk" in out.columns and "score_growth" in out.columns:
-        denom = out["score_growth"].replace(0, 1)
-        out["risk_over_growth"] = out["score_risk"] / denom
+        denom = out["score_growth"].clip(lower=1)
+        out["risk_over_growth"] = (out["score_risk"] / denom).clip(-200, 200)
 
     # ── 순위 피처: composite_score 대비 개별 카테고리 편차 ──
     if "composite_score" in out.columns:
@@ -245,22 +245,31 @@ def _get_macro_features(macro_signals: dict | None = None) -> dict[str, float]:
     """
     features = {}
 
+    def _safe_macro(key: str, default: float) -> float:
+        """macro_signals에서 값을 가져오되, NaN이면 default를 반환한다."""
+        v = macro_signals.get(key, default)  # type: ignore[union-attr]
+        try:
+            fv = float(v)
+            return fv if not np.isnan(fv) else default
+        except (TypeError, ValueError):
+            return default
+
     if macro_signals:
-        # pipeline에서 이미 수집한 데이터 재활용
-        features["fear_greed"] = float(macro_signals.get("fear_greed_value", 50.0))
+        # pipeline에서 이미 수집한 데이터 재활용 (NaN 방어: 키는 존재하나 값이 NaN인 경우)
+        features["fear_greed"] = _safe_macro("fear_greed_value", 50.0)
         fg_val = features["fear_greed"]
         features["fear_greed_extreme_fear"] = 1.0 if fg_val < 25 else 0.0
         features["fear_greed_extreme_greed"] = 1.0 if fg_val > 75 else 0.0
-        features["vix_level"] = float(macro_signals.get("vix_level", 20.0))
-        vix_ma = float(macro_signals.get("vix_ma20", features["vix_level"]))
+        features["vix_level"] = _safe_macro("vix_level", 20.0)
+        vix_ma = _safe_macro("vix_ma20", features["vix_level"])
         features["vix_above_ma20"] = 1.0 if features["vix_level"] > vix_ma else 0.0
         # 적응적 VIX 임계값: vix_ma20의 1.3배를 고VIX 기준으로 사용
         _vix_high_thresh = vix_ma * 1.3 if vix_ma > 10 else 25.0
         features["vix_high"] = 1.0 if features["vix_level"] > _vix_high_thresh else 0.0
         # 추가 매크로 시그널 (pipeline에서만 가능)
-        features["yield_curve_spread"] = float(macro_signals.get("yield_curve_spread", 0.0))
+        features["yield_curve_spread"] = _safe_macro("yield_curve_spread", 0.0)
         features["yield_curve_inverted"] = 1.0 if macro_signals.get("yield_curve_signal") == "inverted" else 0.0
-        features["market_breadth"] = float(macro_signals.get("market_breadth_score", 0.0))
+        features["market_breadth"] = _safe_macro("market_breadth_score", 0.0)
         return features
 
     # 폴백: 직접 수집 (테스트/독립 실행용)
