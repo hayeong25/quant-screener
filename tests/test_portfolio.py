@@ -318,7 +318,7 @@ class TestConstraintInteraction:
         assert result["weight"].max() <= 0.25 + 1e-8
 
     def test_all_same_sector(self, constructor):
-        """전체 동일 섹터 — 섹터 제약이 실제로 위반 불가 (100%)."""
+        """전체 동일 섹터 — 섹터 제약 불가능 시 정규화 스킵 (캡 유지)."""
         df = pd.DataFrame(
             {"weight": [0.5, 0.3, 0.2], "composite_score": [90, 80, 70]},
             index=["A", "B", "C"],
@@ -327,7 +327,8 @@ class TestConstraintInteraction:
         result = constructor.apply_constraints(
             df, max_position=0.4, max_sector_weight=0.50, sector_map=sector_map,
         )
-        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
+        # 단일 섹터: 50% 캡 적용 → 정규화하면 100%로 다시 위반 → 스킵
+        assert result["weight"].sum() <= 0.50 + 0.01
 
     def test_single_stock_portfolio(self, constructor):
         """종목 1개 포트폴리오 — 비중 1.0."""
@@ -722,11 +723,9 @@ class TestApplyConstraintsEdgeCases:
         result = pc.apply_constraints(
             df, max_position=0.05, max_sector_weight=0.25, sector_map=sector_map,
         )
-        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
         tech_w = result["weight"].sum()  # 전부 Tech
-        # 모든 종목이 동일 섹터이므로 제약이 불가능 → 제약 제한 내 유지 확인
-        # (단일 섹터 15종목: 정규화 후 제약 적용 반복, 수렴)
-        assert tech_w == pytest.approx(1.0, abs=1e-8)
+        # 단일 섹터: 25% 캡 → 정규화하면 100%로 위반 → 스킵하여 25% 유지
+        assert tech_w <= 0.25 + 0.01
 
     def test_multi_sector_constraint_strict(self, pc):
         """다중 섹터에서 각 섹터 제약이 엄격히 유지되는지 검증."""

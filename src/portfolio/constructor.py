@@ -198,10 +198,19 @@ class PortfolioConstructor:
                 if _total > 1e-10:
                     result["weight"] = result["weight"] / _total
 
-        # 최종 정규화 보장
+        # 최종 정규화 보장 (섹터 제약이 불가능한 경우 정규화 스킵)
         _total = result["weight"].sum()
         if abs(_total - 1.0) > 1e-10 and _total > 1e-10:
-            result["weight"] = result["weight"] / _total
+            # 정규화 후 섹터 제약 위반 여부 확인
+            _test_weights = result["weight"] / _total
+            _would_violate = False
+            if has_sector:
+                _test_sw = _test_weights.groupby(sectors).sum()
+                if (_test_sw > max_sector_weight + 0.01).any():
+                    _would_violate = True
+                    logger.warning("섹터 수 부족으로 정규화 스킵 (섹터 제약 불가능 — 비중 합 %.2f)", _total)
+            if not _would_violate:
+                result["weight"] = _test_weights
 
         if not result.empty:
             logger.info("제약 적용 후: max=%.2f%%, min=%.2f%%",

@@ -171,7 +171,8 @@ class TestConstructorExtreme:
         )
         sector_map = pd.Series(["Tech"] * 10, index=df.index)
         result = pc.apply_constraints(df, sector_map=sector_map)
-        assert result["weight"].sum() == pytest.approx(1.0, abs=0.01)
+        # 단일 섹터 25% 캡 → 정규화 스킵 (위반 방지)
+        assert result["weight"].sum() <= 0.25 + 0.01
 
 
 # ── 4) regime 극한 데이터 ──────────────────────────────────────────

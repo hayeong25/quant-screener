@@ -585,9 +585,9 @@ class TestApplyConstraintsEdgeCases:
         # 각 섹터의 최종 비중 확인
         tech_w = result.loc[["A", "B"], "weight"].sum()
         health_w = result.loc[["C", "D"], "weight"].sum()
-        assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
-        # 재정규화 후 절대 제약은 보장 안 되지만 집중도는 줄어야 함
-        assert tech_w < 0.75  # 원래 0.7에서 줄었어야 함
+        # 2섹터 각 30% 캡 → 합계 60%, 정규화하면 각 50%로 위반 → 스킵
+        assert tech_w <= 0.30 + 0.01
+        assert health_w <= 0.30 + 0.01
 
 
 class TestCompositeRankUniqueness:
