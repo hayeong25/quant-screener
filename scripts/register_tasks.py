@@ -79,8 +79,8 @@ def _regenerate_vbs_files():
     if not pythonw.exists():
         pythonw = PYTHON  # fallback to python.exe
     vbs_configs = {
-        "run_kr_hourly.vbs": f'--kr-hourly',
-        "run_us_hourly.vbs": f'--us-hourly',
+        "run_kr_hourly.vbs": '--kr-hourly',
+        "run_us_hourly.vbs": '--us-hourly',
     }
     for vbs_name, args in vbs_configs.items():
         vbs_path = SCRIPTS_DIR / vbs_name
