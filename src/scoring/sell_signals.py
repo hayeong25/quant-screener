@@ -184,6 +184,8 @@ def compute_sell_signals(
     if pd.isna(current) or not (float("-inf") < current < float("inf")):
         return SellSignal(action="보유", urgency=0, reasons=["데이터 부족"])
     pnl_pct = round((current / cost_price - 1) * 100, 6)
+    if pnl_pct == 0:
+        pnl_pct = 0.0  # -0.0 방지
 
     # ── 종목별 동적 익절 기준 산출 ──
     if cfg.get("dynamic_profit_targets", True):
