@@ -13,8 +13,9 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 
-# Python 실행 경로
-PYTHON = Path(r"C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe")
+# Python 실행 경로 (현재 인터프리터 자동 감지)
+import sys
+PYTHON = Path(sys.executable)
 AUTO_SCREENER = PROJECT_ROOT / "scripts" / "auto_screener.py"
 
 # Task Scheduler 작업 정의 (경로는 동적으로 구성)
