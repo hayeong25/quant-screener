@@ -57,7 +57,7 @@ class TestNormalizerProperties:
         result = Normalizer.zscore(s)
         valid = result.dropna()
         if not valid.empty:
-            assert abs(valid.mean()) < 1e-4, f"mean={valid.mean()}"  # 극대값에서 부동소수점 정밀도 허용
+            assert abs(valid.mean()) < 1e-3, f"mean={valid.mean()}"  # 극대값(~1e12)에서 부동소수점 정밀도 허용
 
     @given(data=st.lists(finite_floats, min_size=2, max_size=50))
     @settings(max_examples=200)
