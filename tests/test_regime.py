@@ -221,8 +221,8 @@ class TestRegimeConfidenceSymmetry:
         # bull 최대 점수 9 → confidence ≤ 1.0
         assert r.confidence <= 1.0
 
-    def test_bear_confidence_uses_max_13(self):
-        """bear 레짐은 분모 13 사용 → 최대 확신도 = 13/13 = 1.0."""
+    def test_bear_confidence_uses_max_15(self):
+        """bear 레짐은 분모 15 사용 → 최대 확신도 = 15/15 = 1.0."""
         ts = pd.Series(
             np.linspace(300, 100, 260),
             index=pd.bdate_range("2024-01-01", periods=260),
@@ -231,8 +231,8 @@ class TestRegimeConfidenceSymmetry:
         assert r.regime == "bear"
         assert r.confidence <= 1.0
 
-    def test_sideways_negative_uses_denominator_9_not_13(self):
-        """R119 fix: sideways에서 score=-2 → 2/9=0.222, 이전(2/13=0.154)과 달라야 함."""
+    def test_sideways_negative_uses_denominator_10(self):
+        """sideways에서 분모 10 사용 (bull max=10 기준)."""
         # 약하게 하락 편향 시장 구성: sideways score=-1 또는 -2
         np.random.seed(77)
         ts = pd.Series(
@@ -241,10 +241,10 @@ class TestRegimeConfidenceSymmetry:
         )
         ts = ts.abs() + 50  # 음수 방지
         r = detect_regime(ts)
-        # sideways면 분모 9 사용 (수정 후)
+        # sideways면 분모 10 사용
         if r.regime == "sideways":
             score_val = abs(int(r.signals["종합점수"]))
-            expected_confidence = min(score_val / 9, 1.0)
+            expected_confidence = min(score_val / 10, 1.0)
             assert r.confidence == pytest.approx(expected_confidence, abs=0.01), (
                 f"sideways score={r.signals['종합점수']}, "
                 f"expected confidence={expected_confidence:.3f}, got {r.confidence:.3f}"

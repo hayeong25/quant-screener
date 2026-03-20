@@ -169,11 +169,10 @@ class TestRegimeBoundary:
         assert result.regime == "bull", f"기대: bull, 실제: {result.regime} (score={result.signals.get('종합점수')})"
         assert result.confidence > 0, "bull 레짐 확신도가 0이면 안 됨"
 
-    def test_exact_bear_score_uses_denominator_13(self):
-        """bear 레짐에서 확신도 분모가 13이어야 한다 (R119 fix).
+    def test_exact_bear_score_uses_denominator_15(self):
+        """bear 레짐에서 확신도 분모가 15이어야 한다.
 
-        bear 최대 점수는 -13. bull_score=-13이면 confidence=1.0.
-        bear_score=-3이면 confidence = 3/13 ≈ 0.231.
+        bear 최대 점수는 -15 (MA200-2, MA교차-1, 추세-2, 모멘텀-2, 변동성-1, VIX-2, MDD-3, 수익률곡선-2).
         """
         from src.scoring.regime import detect_regime
 
@@ -184,42 +183,32 @@ class TestRegimeBoundary:
 
         result = detect_regime(ts)
         if result.regime == "bear":
-            # 분모 13 사용 → confidence = abs(score)/13
+            # 분모 15 사용 → confidence = abs(score)/15
             score_str = result.signals.get("종합점수", "0")
             score = int(score_str)
-            expected_confidence = min(abs(score) / 13.0, 1.0)
+            expected_confidence = min(abs(score) / 15.0, 1.0)
             assert abs(result.confidence - expected_confidence) < 0.01, (
                 f"bear 레짐 확신도 오류: score={score}, "
                 f"expected={expected_confidence:.3f}, actual={result.confidence:.3f} "
                 f"(분모가 13이 아닌 경우 불일치)"
             )
 
-    def test_sideways_uses_denominator_9_not_13(self):
-        """횡보 레짐에서 확신도 분모가 9여야 한다 — R119 fix.
-
-        R119 이전: sideways(-2) → 분모 13 → confidence=2/13=0.154
-        R119 이후: sideways(-2) → 분모 9  → confidence=2/9=0.222
-        """
+    def test_sideways_uses_denominator_10(self):
+        """횡보 레짐에서 확신도 분모가 10이어야 한다 (bull max=10 기준)."""
         from src.scoring.regime import detect_regime
 
-        # 약한 하락 시장: bull_score가 -2 근방 (bear 기준 미달)
         n = 100
-        # MA50도 없고 200도 없으므로 단순 모멘텀과 추세로 점수 결정
-        # 100일 데이터: 완만한 하락으로 sideways에 머무는 시나리오
-        prices = np.linspace(105, 95, n)  # -9.5% 하락, 추세는 하락이나 강도 약
+        prices = np.linspace(105, 95, n)
         ts = pd.Series(prices, index=pd.bdate_range("2023-01-01", periods=n))
 
         result = detect_regime(ts)
         if result.regime == "sideways":
             score_str = result.signals.get("종합점수", "0")
             score = int(score_str)
-            # 분모 9 사용: confidence = abs(score)/9
-            expected_9 = min(abs(score) / 9.0, 1.0)
-            expected_13 = min(abs(score) / 13.0, 1.0)
-            assert abs(result.confidence - expected_9) < 0.01, (
-                f"sideways 레짐 분모 오류: score={score}, "
-                f"confidence={result.confidence:.3f}, "
-                f"expected(분모9)={expected_9:.3f}, expected(분모13)={expected_13:.3f}"
+            expected = min(abs(score) / 10.0, 1.0)
+            assert abs(result.confidence - expected) < 0.01, (
+                f"sideways 분모 오류: score={score}, "
+                f"confidence={result.confidence:.3f}, expected={expected:.3f}"
             )
 
     def test_bull_confidence_capped_at_1(self):
