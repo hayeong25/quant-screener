@@ -879,8 +879,10 @@ def comprehensive_scoring(
                             _sec_name, _sec_cnt, _max_per_sector, _excess)
             if _to_remove:
                 top = top.drop(index=_to_remove)
-                # 제외한 만큼 다른 섹터에서 보충 (한도 도달 섹터 제외)
-                _at_limit_sectors = set(_over_sectors.index)
+                # 제외한 만큼 다른 섹터에서 보충 (한도 도달 섹터 전부 제외)
+                # 기존 초과 섹터 + 이미 한도에 도달한 섹터 모두 제외
+                _post_counts = top["sector"].value_counts() if "sector" in top.columns else pd.Series(dtype=int)
+                _at_limit_sectors = set(_post_counts[_post_counts >= _max_per_sector].index)
                 _candidates = filtered[~filtered.index.isin(top.index)].copy()
                 if "sector" in _candidates.columns:
                     _candidates = _candidates[~_candidates["sector"].isin(_at_limit_sectors)]
