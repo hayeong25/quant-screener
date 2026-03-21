@@ -190,37 +190,37 @@ class TestEarningsProximityDampening:
 
     def test_earnings_imminent_dampens_positive(self):
         """실적 2일 전, 매수 시그널 → 강한 감점."""
-        # 강한 하락 시리즈 → 높은 매수 점수
+        # 강한 하락 시리즈 → 높은 매수 점수 (과매도 → 매수 기회)
         ts = pd.Series(np.linspace(120, 80, 60))
         _, score_no_ep, _, _ = compute_timing_score(ts)
         _, score_ep, _, _ = compute_timing_score(ts, earnings_days=2)
-        if score_no_ep > 0:
-            assert score_ep < score_no_ep
+        assert score_no_ep > 0, f"전제조건: 하락 시리즈는 양의 점수 필요, got {score_no_ep}"
+        assert score_ep < score_no_ep
 
     def test_earnings_imminent_dampens_negative(self):
         """실적 1일 전, 매도 시그널 → 감점 (중립 방향)."""
-        # 강한 상승 → 매도 시그널
+        # 강한 상승 → 매도 시그널 (과매수 → 매도 경고)
         ts = pd.Series(np.linspace(80, 130, 60))
         _, score_no_ep, _, _ = compute_timing_score(ts)
         _, score_ep, _, _ = compute_timing_score(ts, earnings_days=1)
-        if score_no_ep < 0:
-            assert score_ep > score_no_ep
+        assert score_no_ep < 0, f"전제조건: 상승 시리즈는 음의 점수 필요, got {score_no_ep}"
+        assert score_ep > score_no_ep
 
     def test_earnings_near_5days_mild_dampen(self):
         """실적 4일 전 → 약한 감점 (1점)."""
         ts = pd.Series(np.linspace(120, 80, 60))
         _, score_no_ep, _, _ = compute_timing_score(ts)
         _, score_ep, _, _ = compute_timing_score(ts, earnings_days=4)
-        if score_no_ep > 0:
-            assert score_ep <= score_no_ep
+        assert score_no_ep > 0, f"전제조건: 하락 시리즈는 양의 점수 필요, got {score_no_ep}"
+        assert score_ep <= score_no_ep
 
     def test_earnings_recent_negative_days(self):
         """실적 발표 후 1일(음수) → 강한 감점."""
         ts = pd.Series(np.linspace(120, 80, 60))
         _, score_no_ep, _, _ = compute_timing_score(ts)
         _, score_ep, _, _ = compute_timing_score(ts, earnings_days=-1)
-        if score_no_ep > 0:
-            assert score_ep < score_no_ep
+        assert score_no_ep > 0, f"전제조건: 하락 시리즈는 양의 점수 필요, got {score_no_ep}"
+        assert score_ep < score_no_ep
 
     def test_score_still_clamped(self):
         """실적 근접 감점 후에도 [-3, 3] 범위 유지."""

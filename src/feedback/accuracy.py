@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import numpy as np
@@ -236,6 +237,17 @@ def evaluate_accuracy(
 
     new_df = pd.DataFrame(new_rows, columns=ACCURACY_COLS)
 
+    # 파일 수준 락으로 동시 쓰기 방어 (TOCTOU 방지)
+    _acc_lock = accuracy_path.with_suffix(".lock")
+    try:
+        _lock_fd = os.open(str(_acc_lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.close(_lock_fd)
+    except FileExistsError:
+        logger.warning("적중률 파일 락 경합 — 이번 평가 건너뜀")
+        return
+    except OSError:
+        pass  # O_EXCL 미지원 → 락 없이 진행
+
     try:
         if accuracy_path.exists():
             existing_df = pd.read_csv(accuracy_path, on_bad_lines="skip", encoding="utf-8-sig")
@@ -261,6 +273,12 @@ def evaluate_accuracy(
         _trim_old_accuracy(accuracy_path, keep_days=360)
     except OSError as e:
         logger.error("적중률 평가 저장 실패: %s", e)
+    finally:
+        # 파일 락 해제
+        try:
+            _acc_lock.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _evaluate_prediction_accuracy(accuracy_path: Path) -> None:

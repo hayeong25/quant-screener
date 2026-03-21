@@ -691,10 +691,14 @@ def comprehensive_scoring(
             )
             _prediction_summary = get_prediction_summary(_pred_models)
             logger.info("ML 예측 필터 적용 완료: %d종목", len(scored))
-            # 예측 요약을 파일로 저장 (텔레그램 메시지에서 로드)
+            # 예측 요약을 파일로 저장 (텔레그램 메시지에서 로드) — 원자적 쓰기
             try:
                 _pred_path = PROJECT_ROOT / "output" / f"prediction_summary_{_mkt}.txt"
-                _pred_path.write_text(_prediction_summary, encoding="utf-8")
+                import tempfile as _tmpmod
+                _fd, _tmp = _tmpmod.mkstemp(dir=str(_pred_path.parent), suffix=".tmp")
+                with os.fdopen(_fd, "w", encoding="utf-8") as _fw:
+                    _fw.write(_prediction_summary)
+                os.replace(_tmp, str(_pred_path))
             except OSError:
                 pass
         else:
