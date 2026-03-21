@@ -249,3 +249,83 @@ class TestWinsorizeEdgeCases:
         s = pd.Series([3.0] * 10)
         result = norm.normalize(s, method="minmax", winsorize=False)
         assert all(abs(v - 0.5) < 1e-10 for v in result)
+
+
+class TestNormalizerBoundaryEdgeCases:
+    """정규화기 경계값 테스트."""
+
+    def test_empty_series_zscore(self):
+        """빈 Series → 빈 결과."""
+        norm = Normalizer()
+        s = pd.Series([], dtype=float)
+        result = norm.normalize(s, method="zscore", winsorize=False)
+        assert len(result) == 0
+
+    def test_empty_series_percentile(self):
+        norm = Normalizer()
+        s = pd.Series([], dtype=float)
+        result = norm.normalize(s, method="percentile_rank", winsorize=False)
+        assert len(result) == 0
+
+    def test_empty_series_minmax(self):
+        norm = Normalizer()
+        s = pd.Series([], dtype=float)
+        result = norm.normalize(s, method="minmax", winsorize=False)
+        assert len(result) == 0
+
+    def test_zscore_std_near_epsilon(self):
+        """std ≈ 1e-11 (< 1e-10 threshold) → 전부 0.0 반환."""
+        norm = Normalizer()
+        s = pd.Series([1.0, 1.0 + 1e-12, 1.0 - 1e-12])
+        result = norm.normalize(s, method="zscore", winsorize=False)
+        assert all(abs(v) < 1e-8 for v in result)
+
+    def test_minmax_range_near_epsilon(self):
+        """range ≈ 1e-11 (< 1e-10 threshold) → 전부 0.5 반환."""
+        norm = Normalizer()
+        s = pd.Series([5.0, 5.0 + 1e-12, 5.0 - 1e-12])
+        result = norm.normalize(s, method="minmax", winsorize=False)
+        assert all(abs(v - 0.5) < 1e-8 for v in result)
+
+    def test_all_negative_values(self):
+        """모든 값 음수 → 정상 정규화."""
+        norm = Normalizer()
+        s = pd.Series([-100.0, -50.0, -10.0])
+        result_pct = norm.normalize(s, method="percentile_rank", winsorize=False)
+        assert result_pct.dropna().between(0, 100).all()
+        # -10이 가장 크므로 최고 percentile
+        assert result_pct.iloc[2] > result_pct.iloc[0]
+
+        result_mm = norm.normalize(s, method="minmax", winsorize=False)
+        assert abs(result_mm.iloc[0]) < 1e-10  # -100 = min → 0.0
+        assert abs(result_mm.iloc[2] - 1.0) < 1e-10  # -10 = max → 1.0
+
+    def test_very_large_values(self):
+        """매우 큰 값 (1e15) → 수치 안정성."""
+        norm = Normalizer()
+        s = pd.Series([1e15, 2e15, 3e15])
+        result = norm.normalize(s, method="minmax", winsorize=False)
+        assert result.dropna().between(0, 1).all()
+        assert abs(result.iloc[0]) < 1e-10
+        assert abs(result.iloc[2] - 1.0) < 1e-10
+
+    def test_index_preservation(self):
+        """커스텀 인덱스 보존."""
+        norm = Normalizer()
+        s = pd.Series([1.0, 2.0, 3.0], index=["A", "B", "C"])
+        result = norm.normalize(s, method="percentile_rank", winsorize=False)
+        assert list(result.index) == ["A", "B", "C"]
+
+    def test_all_zeros_minmax(self):
+        """전부 0 → 0.5 반환 (범위 0)."""
+        norm = Normalizer()
+        s = pd.Series([0.0, 0.0, 0.0])
+        result = norm.normalize(s, method="minmax", winsorize=False)
+        assert all(abs(v - 0.5) < 1e-10 for v in result)
+
+    def test_zscore_mean_centered(self):
+        """zscore 출력의 평균 ≈ 0."""
+        norm = Normalizer()
+        s = pd.Series([10, 20, 30, 40, 50])
+        result = norm.normalize(s, method="zscore", winsorize=False)
+        assert abs(result.mean()) < 1e-10
