@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -220,6 +221,17 @@ def save_recommendations(
     new_df = pd.DataFrame(rows, columns=HISTORY_COLS)
 
     # 중복 방지: (date, ticker, source) 기존 존재 시 스킵
+    # 파일 수준 락으로 동시 쓰기 방지 (TOCTOU 방어)
+    _lock_path = history_path.parent / f".{history_path.stem}.lock"
+    try:
+        _lock_fd = os.open(str(_lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.close(_lock_fd)
+    except FileExistsError:
+        logger.warning("추천 이력 파일 락 경합 — 이번 저장 건너뜀")
+        return
+    except OSError:
+        pass  # O_EXCL 미지원 → 락 없이 진행
+
     try:
         if history_path.exists():
             try:
@@ -286,6 +298,12 @@ def save_recommendations(
         _trim_old_history(history_path, keep_days=180)
     except OSError as e:
         logger.error("추천 이력 저장 실패: %s", e)
+    finally:
+        # 파일 락 해제
+        try:
+            _lock_path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _trim_old_history(history_path: Path, keep_days: int = 180) -> None:

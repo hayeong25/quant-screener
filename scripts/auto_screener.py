@@ -145,10 +145,31 @@ class _PipelineLock:
             except (json.JSONDecodeError, OSError, KeyError):
                 logger.info("손상된 lock 파일 — 정리 후 계속")
 
+        # stale lock 제거 후 원자적 재생성
+        if self._path.exists():
+            try:
+                self._path.unlink()
+            except OSError:
+                pass
+
         lock_data = {"pid": os.getpid(), "started": datetime.now().isoformat()}
-        _atomic_json_write(self._path, lock_data)
-        self._acquired = True
-        return True
+        # 원자적 락 생성: O_CREAT|O_EXCL로 TOCTOU 경합 방지
+        try:
+            fd = os.open(str(self._path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(lock_data, f)
+            self._acquired = True
+            return True
+        except FileExistsError:
+            # 다른 프로세스가 먼저 락을 생성한 경우 (경합)
+            logger.warning("파이프라인 이미 실행 중 (경합 감지) — 건너뜀")
+            return False
+        except OSError as e:
+            # O_EXCL 미지원 파일시스템 → fallback
+            logger.debug("O_EXCL 락 실패 (%s) — fallback", e)
+            _atomic_json_write(self._path, lock_data)
+            self._acquired = True
+            return True
 
     def release(self) -> None:
         """락 해제."""
