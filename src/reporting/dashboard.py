@@ -763,8 +763,8 @@ if my_holdings:
                 "추천 수량": rec_qty,
                 "손절 판단": stop_loss,
                 "보유수량": f"{shares:.2f}" if (pd.notna(shares) and shares != int(shares)) else str(int(shares)) if pd.notna(shares) else "-",
-                "투자원금(원)": f"₩{cost:,}",
-                "현재가치(원)": f"₩{current_val:,}" if current_val else "-",
+                "투자원금(원)": f"₩{cost:,.0f}",
+                "현재가치(원)": f"₩{current_val:,.0f}" if current_val else "-",
                 "수익률": f"{(pnl_pct_display if abs(pnl_pct_display) >= 0.05 else 0.0):+.1f}%" if current_val else "-",
                 "현재가(원)": f"₩{current_krw:,}" if current_krw else "-",
                 "1주 평균(원)": f"₩{avg_1w:,}" if avg_1w else "-",
@@ -1083,10 +1083,10 @@ else:
 
             # 실현 손익 테이블
             _show_closed = _closed_df.copy()
-            _show_closed["매수(₩)"] = _show_closed["매수(₩)"].apply(lambda x: f"₩{x:,.0f}")
-            _show_closed["매도(₩)"] = _show_closed["매도(₩)"].apply(lambda x: f"₩{x:,.0f}")
-            _show_closed["실현손익(₩)"] = _show_closed["실현손익(₩)"].apply(lambda x: f"₩{(x if abs(x) >= 1 else 0):+,.0f}")
-            _show_closed["수익률(%)"] = _show_closed["수익률(%)"].apply(lambda x: f"{(x if abs(x) >= 0.05 else 0.0):+.1f}%")
+            _show_closed["매수(₩)"] = _show_closed["매수(₩)"].apply(lambda x: f"₩{x:,.0f}" if pd.notna(x) else "-")
+            _show_closed["매도(₩)"] = _show_closed["매도(₩)"].apply(lambda x: f"₩{x:,.0f}" if pd.notna(x) else "-")
+            _show_closed["실현손익(₩)"] = _show_closed["실현손익(₩)"].apply(lambda x: f"₩{(x if abs(x) >= 1 else 0):+,.0f}" if pd.notna(x) else "-")
+            _show_closed["수익률(%)"] = _show_closed["수익률(%)"].apply(lambda x: f"{(x if abs(x) >= 0.05 else 0.0):+.1f}%" if pd.notna(x) else "-")
             st.dataframe(_show_closed, hide_index=True, height=400)
 
         # 월별 실현 손익 차트 (0원 기준 양/음 막대)

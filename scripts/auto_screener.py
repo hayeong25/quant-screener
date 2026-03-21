@@ -699,8 +699,8 @@ def comprehensive_scoring(
                 with os.fdopen(_fd, "w", encoding="utf-8") as _fw:
                     _fw.write(_prediction_summary)
                 os.replace(_tmp, str(_pred_path))
-            except OSError:
-                pass
+            except OSError as _pred_err:
+                logger.warning("예측 요약 파일 쓰기 실패 (%s): %s", _pred_path, _pred_err)
         else:
             logger.info("ML 예측 모델 학습 건너뜀 (데이터 부족)")
     except Exception as e:
@@ -1266,21 +1266,21 @@ def _run_feedback_loop(
             volume=volume,
         )
     except Exception as e:
-        logger.warning("추천 이력 저장 오류 (무시): %s", e)
+        logger.warning("[%s] 추천 이력 저장 오류 (무시): %s", market, e)
 
     # 적중률 평가
     try:
         from src.feedback.accuracy import evaluate_accuracy
         evaluate_accuracy(prices=close, spy_prices=spy, output_dir=output_dir, market=market)
     except Exception as e:
-        logger.warning("적중률 평가 오류 (무시): %s", e)
+        logger.warning("[%s] 적중률 평가 오류 (무시): %s", market, e)
 
     # 가중치 자동 조정
     try:
         from src.feedback.optimizer import maybe_optimize_weights
         maybe_optimize_weights(output_dir=output_dir, config_dir=config_dir, market=market)
     except Exception as e:
-        logger.warning("가중치 자동 조정 오류 (무시): %s", e)
+        logger.warning("[%s] 가중치 자동 조정 오류 (무시): %s", market, e)
 
     # 텔레그램 알림 전송
     try:
