@@ -243,10 +243,23 @@ def evaluate_accuracy(
         _lock_fd = os.open(str(_acc_lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         os.close(_lock_fd)
     except FileExistsError:
-        logger.warning("적중률 파일 락 경합 — 이번 평가 건너뜀")
-        return
-    except OSError:
-        pass  # O_EXCL 미지원 → 락 없이 진행
+        # stale lock 감지: 10분 이상 된 락 파일은 자동 삭제
+        try:
+            import time as _time_mod
+            _lock_age = _time_mod.time() - _acc_lock.stat().st_mtime
+            if _lock_age > 600:
+                logger.warning("적중률 stale 락 감지 (%.0f초) — 삭제 후 재시도", _lock_age)
+                _acc_lock.unlink(missing_ok=True)
+                _lock_fd = os.open(str(_acc_lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.close(_lock_fd)
+            else:
+                logger.warning("적중률 파일 락 경합 — 이번 평가 건너뜀")
+                return
+        except (OSError, FileExistsError):
+            logger.warning("적중률 파일 락 경합 — 이번 평가 건너뜀")
+            return
+    except OSError as _lock_err:
+        logger.warning("적중률 락 생성 실패 (락 없이 진행): %s", _lock_err)
 
     try:
         if accuracy_path.exists():
