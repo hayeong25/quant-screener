@@ -53,7 +53,7 @@ class TestHoldingScoreBenchmarkBranch:
         }
         score = compute_holding_score(ts, pnl_pct=0.0, fund_info=fund)
         # PE 유리하지만 ROE/margin 불리 — 중립 근처
-        assert isinstance(score, (int, float))
+        assert isinstance(score, (int, float)) and -20 <= score <= 20
 
     @patch("src.scoring.holdings._refresh_benchmarks_if_stale", lambda: None)
     @patch("src.scoring.holdings.INDUSTRY_BENCH", {})
@@ -70,7 +70,7 @@ class TestHoldingScoreBenchmarkBranch:
             "operatingMargins": 0.20,
         }
         score = compute_holding_score(ts, pnl_pct=0.0, fund_info=fund)
-        assert isinstance(score, (int, float))
+        assert isinstance(score, (int, float)) and -20 <= score <= 20
 
     def test_forward_pe_alternatives(self):
         """forwardPE 없을 때 trailingPE / trailingPe 대체 키 사용."""
@@ -103,7 +103,7 @@ class TestHoldingScoreBenchmarkBranch:
         ts = pd.Series([100.0] * 10, index=pd.bdate_range("2025-01-01", periods=10))
         fund = {"forwardPE": 10, "returnOnEquity": 0.25}
         score = compute_holding_score(ts, pnl_pct=0.0, fund_info=fund)
-        assert isinstance(score, (int, float))
+        assert isinstance(score, (int, float)) and -20 <= score <= 20
 
     def test_pnl_deep_loss_penalty(self):
         """PnL -25% 이하 → -3점."""
