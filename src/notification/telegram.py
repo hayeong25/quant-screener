@@ -29,6 +29,17 @@ from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label, a
 logger = logging.getLogger(__name__)
 
 
+def _safe_float(val, default: float = 0.0) -> float:
+    """안전하게 float 변환 (NaN/None/문자열 방어)."""
+    if val is None:
+        return default
+    try:
+        v = float(val)
+        return v if pd.notna(v) and abs(v) < 1e6 else default
+    except (ValueError, TypeError):
+        return default
+
+
 def _get_action_date(market: str = "US") -> str:
     """매매 실행 권장일을 반환한다 (장중이면 오늘, 아니면 다음 거래일).
 
@@ -480,7 +491,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             _ts,
             _cost_per,
             prev_signal_date=_prev_data.get("date", ""),
-            prev_pnl_pct=float(_prev_data.get("pnl_pct") or 0),
+            prev_pnl_pct=_safe_float(_prev_data.get("pnl_pct")),
             prev_reasons=_prev_data.get("reasons", []),
             config=sell_cfg,
         )
@@ -664,18 +675,27 @@ def send_screening_alert(market: str = "US") -> bool:
     _macro_info = meta.get("macro", {})
     _regime_label = _regime_info.get("label", "")
     _regime_emoji = {"상승장": "🟢", "하락장": "🔴", "횡보장": "🟡"}.get(_regime_label, "")
-    _vix_val = _macro_info.get("vix_level", 0)
-    _fg_val = _macro_info.get("fear_greed_value", 0)
+    try:
+        _vix_val = float(_macro_info.get("vix_level", 0) or 0)
+    except (ValueError, TypeError):
+        _vix_val = 0.0
+    try:
+        _fg_val = float(_macro_info.get("fear_greed_value", 0) or 0)
+    except (ValueError, TypeError):
+        _fg_val = 0.0
     _regime_line = ""
     if _regime_label:
         _parts = [f"{_regime_emoji}{_regime_label}"]
-        if pd.notna(_vix_val) and abs(float(_vix_val)) < 1e6:
-            _parts.append(f"VIX {float(_vix_val):.1f}")
-        if pd.notna(_fg_val) and abs(float(_fg_val)) < 1e6:
-            _parts.append(f"F&amp;G {float(_fg_val):.0f}")
-        _breadth_val = meta.get("market_breadth_pct", 0)
-        if pd.notna(_breadth_val) and abs(float(_breadth_val)) < 1e6:
-            _parts.append(f"광폭 {float(_breadth_val):.0f}%")
+        if pd.notna(_vix_val) and abs(_vix_val) < 1e6:
+            _parts.append(f"VIX {_vix_val:.1f}")
+        if pd.notna(_fg_val) and abs(_fg_val) < 1e6:
+            _parts.append(f"F&amp;G {_fg_val:.0f}")
+        try:
+            _breadth_val = float(meta.get("market_breadth_pct", 0) or 0)
+        except (ValueError, TypeError):
+            _breadth_val = 0.0
+        if pd.notna(_breadth_val) and abs(_breadth_val) < 1e6:
+            _parts.append(f"광폭 {_breadth_val:.0f}%")
         _cash_ratio = _regime_info.get("adjustments", {}).get("cash_ratio", 0)
         if _cash_ratio > 0:
             _parts.append(f"현금 {_cash_ratio*100:.0f}%")
@@ -719,8 +739,12 @@ def send_screening_alert(market: str = "US") -> bool:
         for sa in _sell_display:
             _esc_name = html_mod.escape(sa["name"])
             _esc_tk = html_mod.escape(sa.get("ticker", ""))
-            _pnl_raw = sa.get('pnl_pct', 0)
-            _pnl = float(_pnl_raw) if pd.notna(_pnl_raw) and abs(float(_pnl_raw)) < 1e6 else 0.0
+            try:
+                _pnl = float(sa.get('pnl_pct', 0) or 0)
+                if not (pd.notna(_pnl) and abs(_pnl) < 1e6):
+                    _pnl = 0.0
+            except (ValueError, TypeError):
+                _pnl = 0.0
             _pnl_tag = "익절" if _pnl > 0 else "손절"
             _action = sa.get("action", "전량 매도")
             _sell_pct = sa.get("sell_pct", 0)
@@ -748,10 +772,18 @@ def send_screening_alert(market: str = "US") -> bool:
             _esc_name = html_mod.escape(fu["name"])
             _esc_tk = html_mod.escape(fu["ticker"])
             _prev_date = fu.get("prev_date", "")
-            _cur_pnl_raw = fu.get("current_pnl_pct", 0)
-            _cur_pnl = float(_cur_pnl_raw) if pd.notna(_cur_pnl_raw) and abs(float(_cur_pnl_raw)) < 1e6 else 0.0
-            _pnl_chg_raw = fu.get("pnl_change", 0)
-            _pnl_chg = float(_pnl_chg_raw) if pd.notna(_pnl_chg_raw) and abs(float(_pnl_chg_raw)) < 1e6 else 0.0
+            try:
+                _cur_pnl = float(fu.get("current_pnl_pct", 0) or 0)
+                if not (pd.notna(_cur_pnl) and abs(_cur_pnl) < 1e6):
+                    _cur_pnl = 0.0
+            except (ValueError, TypeError):
+                _cur_pnl = 0.0
+            try:
+                _pnl_chg = float(fu.get("pnl_change", 0) or 0)
+                if not (pd.notna(_pnl_chg) and abs(_pnl_chg) < 1e6):
+                    _pnl_chg = 0.0
+            except (ValueError, TypeError):
+                _pnl_chg = 0.0
             _advice = fu.get("advice", "즉시 매도")
             _detail = fu.get("advice_detail", "")
 

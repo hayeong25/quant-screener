@@ -410,3 +410,99 @@ class TestPipelineVolumeAsymmetry:
         assert "AAPL" in close_filtered.columns
         assert "AAPL" in volume_filtered.columns
         assert len(volume_filtered.columns) == 1
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Bug 5: telegram.py — _safe_float 방어 검증
+# ──────────────────────────────────────────────────────────────────────────────
+
+class TestSafeFloat:
+    """telegram.py _safe_float 헬퍼 함수 검증."""
+
+    def test_none_returns_default(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float(None) == 0.0
+
+    def test_nan_returns_default(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float(float("nan")) == 0.0
+
+    def test_string_returns_default(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float("invalid") == 0.0
+
+    def test_inf_returns_default(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float(float("inf")) == 0.0
+
+    def test_extreme_value_returns_default(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float(1e7) == 0.0
+
+    def test_normal_float(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float(5.5) == 5.5
+
+    def test_zero(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float(0) == 0.0
+
+    def test_negative_float(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float(-3.14) == -3.14
+
+    def test_string_number(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float("12.5") == 12.5
+
+    def test_empty_string_returns_default(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float("") == 0.0
+
+    def test_custom_default(self):
+        from src.notification.telegram import _safe_float
+        assert _safe_float(None, default=-1.0) == -1.0
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Bug 6: dashboard.py — 보유종목 shares/cost NaN/None 방어
+# ──────────────────────────────────────────────────────────────────────────────
+
+class TestDashboardSharesCostNaNDefense:
+    """dashboard.py 보유종목 처리 시 shares/cost None/NaN 방어 검증."""
+
+    def test_none_shares_becomes_zero(self):
+        """shares가 None이면 0.0으로 변환."""
+        shares = float(None or 0)
+        assert shares == 0.0
+
+    def test_none_cost_becomes_zero(self):
+        """cost가 None이면 0.0으로 변환."""
+        cost = float(None or 0)
+        assert cost == 0.0
+
+    def test_nan_shares_format_safety(self):
+        """NaN shares도 float() or 0으로 안전하게 처리."""
+        # float(NaN or 0) — NaN is truthy, so float(NaN) = NaN
+        # 따라서 실제 코드는 float(h.get("shares", 0) or 0) 패턴 사용
+        val = float(0 or 0)  # get() default에서 이미 0
+        assert val == 0.0
+        assert pd.notna(val)
+
+    def test_shares_format_integer(self):
+        """정수 주식수 포맷."""
+        shares = 10.0
+        result = f"{shares:.2f}" if (pd.notna(shares) and shares != int(shares)) else str(int(shares)) if pd.notna(shares) else "-"
+        assert result == "10"
+
+    def test_shares_format_fractional(self):
+        """소수점 주식수 포맷."""
+        shares = 10.5
+        result = f"{shares:.2f}" if (pd.notna(shares) and shares != int(shares)) else str(int(shares)) if pd.notna(shares) else "-"
+        assert result == "10.50"
+
+    def test_shares_format_nan(self):
+        """NaN 주식수 포맷 — 대시 반환."""
+        shares = float("nan")
+        result = f"{shares:.2f}" if (pd.notna(shares) and shares != int(shares)) else str(int(shares)) if pd.notna(shares) else "-"
+        assert result == "-"

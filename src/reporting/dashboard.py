@@ -691,8 +691,8 @@ if my_holdings:
             continue
         try:
             nm = h.get("name", tk)
-            shares = h.get("shares", 0)
-            cost = h.get("cost_krw", h.get("cost", 0))
+            shares = float(h.get("shares", 0) or 0)
+            cost = float(h.get("cost_krw", h.get("cost", 0)) or 0)
             total_cost += cost
 
             current_krw = avg_1w = None
@@ -761,7 +761,7 @@ if my_holdings:
                 "추가 매수 추천": add_buy,
                 "추천 수량": rec_qty,
                 "손절 판단": stop_loss,
-                "보유수량": f"{shares:.2f}" if shares != int(shares) else str(int(shares)),
+                "보유수량": f"{shares:.2f}" if (pd.notna(shares) and shares != int(shares)) else str(int(shares)) if pd.notna(shares) else "-",
                 "투자원금(원)": f"₩{cost:,}",
                 "현재가치(원)": f"₩{current_val:,}" if current_val else "-",
                 "수익률": f"{(pnl_pct_display if abs(pnl_pct_display) >= 0.05 else 0.0):+.1f}%" if current_val else "-",

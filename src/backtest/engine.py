@@ -187,7 +187,11 @@ class BacktestEngine:
             turnover = self._calc_turnover(prev_holdings, actual_new_holdings)
             round_trip_cost = turnover * self._round_trip_cost
 
-            port_daily = (period_ret[avail_tickers] * weights).sum(axis=1)
+            # NaN 종목 가중치 재정규화: 특정 일에 가격 데이터 누락 시 나머지 종목으로 보정
+            _daily_ret = period_ret[avail_tickers]
+            _valid = _daily_ret.notna()
+            _adj_w = (weights * _valid).div((weights * _valid).sum(axis=1).replace(0, 1.0), axis=0)
+            port_daily = (_daily_ret.fillna(0) * _adj_w).sum(axis=1)
 
             # 리밸런싱 첫 날에 거래비용 차감
             if len(port_daily) > 0:

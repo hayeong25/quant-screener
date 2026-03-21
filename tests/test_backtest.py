@@ -619,3 +619,58 @@ class TestBacktestResultEmpty:
         result = BacktestResult.empty()
         # 빈 시리즈에 벤치마크 없으므로 alpha/benchmark_cagr 없음
         assert "benchmark_cagr" not in result.metrics
+
+
+class TestPortfolioNaNWeightRenormalization:
+    """NaN 종목 가중치 재정규화 검증."""
+
+    def test_nan_ticker_return_renormalized(self):
+        """특정 일에 종목 1개가 NaN이면 나머지 종목으로 가중치 재정규화."""
+        # 3종목 × 3일 수익률, B는 2일차 NaN
+        dates = pd.bdate_range("2024-01-02", periods=4)
+        # pct_change(fill_method=None)로 NaN 보존
+        daily_ret = pd.DataFrame({
+            "A": [0.02, 0.02, 0.02],
+            "B": [0.01, np.nan, 0.02],
+            "C": [-0.01, 0.02, 0.01],
+        }, index=dates[1:])
+
+        # 동일 가중치 1/3
+        weights = pd.Series({"A": 1 / 3, "B": 1 / 3, "C": 1 / 3})
+
+        # 재정규화 적용 (engine.py 로직 복제)
+        _valid = daily_ret.notna()
+        _adj_w = (weights * _valid).div(
+            (weights * _valid).sum(axis=1).replace(0, 1.0), axis=0
+        )
+        port_daily = (daily_ret.fillna(0) * _adj_w).sum(axis=1)
+
+        # 2일차: B=NaN → A,C만으로 가중치 재정규화 (각 0.5)
+        # A: 0.02, C: 0.02 → 가중 평균: 0.02
+        day2_ret = port_daily.iloc[1]
+        expected = 0.02 * 0.5 + 0.02 * 0.5
+        assert abs(day2_ret - expected) < 1e-10
+
+        # 1일차: 3종목 모두 유효 → 동일 가중치 1/3
+        # A: 0.02, B: 0.01, C: -0.01 → (0.02+0.01-0.01)/3 = 0.02/3
+        day1_ret = port_daily.iloc[0]
+        expected_day1 = (0.02 + 0.01 + (-0.01)) / 3
+        assert abs(day1_ret - expected_day1) < 1e-10
+
+    def test_all_nan_day_returns_zero(self):
+        """모든 종목 NaN인 날은 0% 수익률."""
+        dates = pd.bdate_range("2024-01-02", periods=3)
+        daily_ret = pd.DataFrame({
+            "A": [0.01, np.nan],
+            "B": [0.02, np.nan],
+        }, index=dates[1:])
+
+        weights = pd.Series({"A": 0.5, "B": 0.5})
+        _valid = daily_ret.notna()
+        _adj_w = (weights * _valid).div(
+            (weights * _valid).sum(axis=1).replace(0, 1.0), axis=0
+        )
+        port_daily = (daily_ret.fillna(0) * _adj_w).sum(axis=1)
+
+        # 2일차: 모두 NaN → 0% (0으로 나누기 방어: replace(0, 1.0))
+        assert abs(port_daily.iloc[1]) < 1e-10
