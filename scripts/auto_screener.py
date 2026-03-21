@@ -245,9 +245,10 @@ def analyze_market_sentiment() -> dict[str, float]:
         # 1개월 수익률
         _base_1m = float(ts.iloc[-21]) if len(ts) >= 21 else 0
         ret_1m = (ts.iloc[-1] / _base_1m - 1) if abs(_base_1m) > 1e-10 else 0
-        # 200MA 위/아래
-        ma200 = ts.rolling(min(200, len(ts))).mean().iloc[-1]
-        above_ma = 1.0 if (pd.notna(ma200) and ts.iloc[-1] > ma200) else -0.5
+        # MA 위/아래 (US: 200일, config에서 조정 가능)
+        _ma_period = _sent_cfg.get("ma_period_us", 200)
+        _ma_val = ts.rolling(min(_ma_period, len(ts))).mean().iloc[-1]
+        above_ma = 1.0 if (pd.notna(_ma_val) and ts.iloc[-1] > _ma_val) else -0.5
 
         raw_score = ret_3m * _r3w + ret_1m * _r1w + above_ma * _maw
         multiplier = 1.0 + max(-_max_adj, min(_max_adj, raw_score))
@@ -406,7 +407,8 @@ def analyze_kr_market_sentiment() -> dict[str, float]:
         ret_3m = (ts.iloc[-1] / _base_3m - 1) if abs(_base_3m) > 1e-10 else 0
         _base_1m = float(ts.iloc[-21]) if len(ts) >= 21 else 0
         ret_1m = (ts.iloc[-1] / _base_1m - 1) if abs(_base_1m) > 1e-10 else 0
-        ma_len = min(120, len(ts))
+        _ma_period_kr = _sent_cfg.get("ma_period_kr", 120)
+        ma_len = min(_ma_period_kr, len(ts))
         ma = ts.rolling(ma_len).mean().iloc[-1]
         above_ma = 1.0 if (pd.notna(ma) and ts.iloc[-1] > ma) else -0.5
 

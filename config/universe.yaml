@@ -50,6 +50,7 @@ scoring:
   factor_weight: 0.55              # 팩터(밸류/품질/리스크) 중심 (기존 0.40)
   trend_weight: 0.25               # 추세 비중 축소 (기존 0.40) — "이미 올라간" 종목 편향 제거
   uptrend_ratio: 0.65              # 하락장 반등 후보 비중 확대 (35%) (기존 20%)
+  max_sector_pct: 0.40             # TOP N 선별 시 단일 섹터 최대 비율 (포트폴리오 0.25와 별도)
 
 # 추세 보너스/감점
 trend_bonuses:
@@ -65,6 +66,8 @@ sector_sentiment:
   ret_1m_weight: 0.30
   above_ma_weight: 0.05
   max_adjustment: 0.15
+  ma_period_us: 200               # US 섹터 센티멘트 이동평균 기간
+  ma_period_kr: 120               # KR 섹터 ETF는 상장 기간이 짧아 120일 사용
 
 # 세율 (ROIC 계산용)
 tax_rates:
