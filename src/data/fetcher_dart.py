@@ -51,7 +51,11 @@ class DartFetcher:
                     with open(CORP_CODE_CACHE, encoding="utf-8") as f:
                         return json.load(f)
                 except (json.JSONDecodeError, OSError) as e:
-                    logger.warning("캐시 파일 손상, 재다운로드: %s", e)
+                    logger.warning("캐시 파일 손상, 삭제 후 재다운로드: %s", e)
+                    try:
+                        CORP_CODE_CACHE.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
         _params = urllib.parse.urlencode({"crtfc_key": self.api_key})
         url = f"{DART_BASE}/corpCode.xml?{_params}"
@@ -114,7 +118,7 @@ class DartFetcher:
             with urllib.request.urlopen(url, timeout=15) as resp:
                 data = json.loads(resp.read())
             if data.get("status") == "000":
-                return data.get("list", [])
+                return data.get("list") or []
         except Exception as e:
             logger.warning("DART API 호출 실패 (%s/%s): %s: %s", corp_code, bsns_year, type(e).__name__, e)
         return []
