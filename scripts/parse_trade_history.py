@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -19,7 +20,9 @@ def _num(s: str) -> float:
     return float(s.replace(",", ""))
 
 
-def parse_trade_pdf(pdf_path: str | Path, password: str = "970624") -> list[dict]:
+def parse_trade_pdf(pdf_path: str | Path, password: str | None = None) -> list[dict]:
+    if password is None:
+        password = os.environ.get("PDF_PASSWORD", "")
     """거래내역서 PDF에서 거래 내역을 파싱한다."""
     import pdfplumber
 

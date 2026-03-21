@@ -180,6 +180,7 @@ def _fetch_naver_fx() -> float | None:
             with urllib.request.urlopen(req, timeout=8, context=ctx) as resp:
                 html = resp.read().decode("euc-kr", errors="replace")
         except ssl.SSLError:
+            logger.warning("SSL 인증서 검증 실패 — 비검증 모드 fallback (네이버 환율)")
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
             with urllib.request.urlopen(req, timeout=8, context=ctx) as resp:
