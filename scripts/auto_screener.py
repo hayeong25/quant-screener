@@ -1381,6 +1381,14 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
         logger.error("유효한 가격 데이터 0종목 — 파이프라인 중단")
         return False
 
+    # 데이터 품질 검증: NaN 비율이 과도하면 부분 다운로드 의심
+    _nan_ratio = close.isna().mean().mean()
+    if _nan_ratio > 0.5:
+        logger.error("가격 데이터 NaN 비율 %.1f%% (50%% 초과) — 네트워크 이상 의심, 파이프라인 중단", _nan_ratio * 100)
+        return False
+    elif _nan_ratio > 0.3:
+        logger.warning("가격 데이터 NaN 비율 %.1f%% — 부분 데이터 품질 저하 가능", _nan_ratio * 100)
+
     # 데이터 신선도 검증
     _last_date = close.index[-1]
     if _last_date.tz is not None:
