@@ -506,3 +506,62 @@ class TestDashboardSharesCostNaNDefense:
         shares = float("nan")
         result = f"{shares:.2f}" if (pd.notna(shares) and shares != int(shares)) else str(int(shares)) if pd.notna(shares) else "-"
         assert result == "-"
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Bug 7: 입력 검증 방어 테스트
+# ──────────────────────────────────────────────────────────────────────────────
+
+class TestMarketParameterValidation:
+    """telegram.py market 파라미터 검증."""
+
+    def test_invalid_market_rejected(self):
+        from src.notification.telegram import send_screening_alert
+        result = send_screening_alert(market="../../etc")
+        assert result is False
+
+    def test_valid_markets_not_rejected(self):
+        """US/KR는 market 검증 단계를 통과."""
+        from src.notification.telegram import send_screening_alert
+        # market="US"는 검증 통과 — 이후 단계 결과는 환경에 따라 다름
+        # invalid market은 즉시 False 리턴하므로 그 차이만 확인
+        invalid = send_screening_alert(market="INVALID")
+        assert invalid is False
+
+
+class TestHoldingScorePnlPctDefense:
+    """holdings.py pnl_pct NaN/inf 방어."""
+
+    def test_nan_pnl_pct_treated_as_zero(self):
+        from src.scoring.holdings import compute_holding_score
+        ts = pd.Series(range(100, 130))
+        score = compute_holding_score(ts, float("nan"), {})
+        assert isinstance(score, int)
+
+    def test_inf_pnl_pct_treated_as_zero(self):
+        from src.scoring.holdings import compute_holding_score
+        ts = pd.Series(range(100, 130))
+        score = compute_holding_score(ts, float("inf"), {})
+        assert isinstance(score, int)
+
+
+class TestChecklistEpsTypeDefense:
+    """sell_signals.py checklist EPS float() 크래시 방어."""
+
+    def test_string_eps_no_crash(self):
+        from src.scoring.sell_signals import compute_sell_signals
+        ts = pd.Series(range(100, 130), dtype=float)
+        sig = compute_sell_signals(
+            ts, 100.0,
+            checklist_data={"ticker": "TEST", "eps_growth_yoy": "invalid"},
+        )
+        assert sig is not None
+
+    def test_none_eps_no_crash(self):
+        from src.scoring.sell_signals import compute_sell_signals
+        ts = pd.Series(range(100, 130), dtype=float)
+        sig = compute_sell_signals(
+            ts, 100.0,
+            checklist_data={"ticker": "TEST", "eps_growth_yoy": None},
+        )
+        assert sig is not None

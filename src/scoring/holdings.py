@@ -157,6 +157,9 @@ def compute_holding_score(ts: pd.Series, pnl_pct: float, fund_info: dict) -> int
 
     if ts is None or (hasattr(ts, '__len__') and len(ts) == 0):
         return score
+    # pnl_pct NaN/inf 방어
+    if not (pd.notna(pnl_pct) and abs(pnl_pct) < 1e6):
+        pnl_pct = 0.0
     if fund_info is None:
         fund_info = {}
 

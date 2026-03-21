@@ -388,9 +388,13 @@ def compute_sell_signals(
         # 체크 ③: 실적 악화 (EPS 성장률 음수)
         _cl_eps = _cl.get("eps_growth_yoy")
         if _cl_eps is not None and pd.notna(_cl_eps):
-            if float(_cl_eps) < 0:
-                _cl_reasons.append(f"⚠ 실적 악화 (EPS {float(_cl_eps):+.1f}%)")
-                _cl_hits += 1
+            try:
+                _cl_eps_f = float(_cl_eps)
+                if _cl_eps_f < 0:
+                    _cl_reasons.append(f"⚠ 실적 악화 (EPS {_cl_eps_f:+.1f}%)")
+                    _cl_hits += 1
+            except (ValueError, TypeError):
+                pass
 
         # 체크 ④: RSI 과매도 + 반등 없음 (RSI < 35 & 최근 3일 연속 하락)
         if len(ts) >= 20:
