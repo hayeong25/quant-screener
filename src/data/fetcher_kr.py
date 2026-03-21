@@ -58,7 +58,7 @@ def fetch_korean_universe(
         krx_desc_df = _fetch_listing_with_retry(fdr, "KRX-DESC")
         if "Code" in krx_desc_df.columns and "Sector" in krx_desc_df.columns:
             _valid = krx_desc_df[krx_desc_df["Code"].notna() & (krx_desc_df["Code"] != "") & krx_desc_df["Sector"].notna() & (krx_desc_df["Sector"] != "")]
-            krx_sector = dict(zip(_valid["Code"].astype(str), _valid["Sector"].astype(str)))
+            krx_sector = dict(zip(_valid["Code"].astype(str), _valid["Sector"].astype(str), strict=False))
         logger.info("  KRX 섹터 매핑: %d종목", len(krx_sector))
     except Exception as e:
         logger.warning("KRX-DESC 섹터 수집 실패 (무시): %s", e)
@@ -71,7 +71,7 @@ def fetch_korean_universe(
             kospi = kospi[kospi["Marcap"] > 0].nlargest(kospi_top_n, "Marcap")
             _codes = kospi["Code"].values
             _names = kospi["Name"].values
-            for _c, _n in zip(_codes, _names):
+            for _c, _n in zip(_codes, _names, strict=False):
                 tk = f"{_c}.KS"
                 tickers.append(tk)
                 name_map[tk] = _n
@@ -90,7 +90,7 @@ def fetch_korean_universe(
             kosdaq = kosdaq[kosdaq["Marcap"] > 0].nlargest(kosdaq_top_n, "Marcap")
             _codes = kosdaq["Code"].values
             _names = kosdaq["Name"].values
-            for _c, _n in zip(_codes, _names):
+            for _c, _n in zip(_codes, _names, strict=False):
                 tk = f"{_c}.KQ"
                 tickers.append(tk)
                 name_map[tk] = _n

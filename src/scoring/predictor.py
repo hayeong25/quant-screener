@@ -543,7 +543,7 @@ def train_predictor(
                 reg_w = np.array([model_weights[n] for n in reg_names])
                 _rw_sum = reg_w.sum()
                 reg_w = reg_w / _rw_sum if _rw_sum > 0 else np.ones(len(reg_w)) / len(reg_w)
-                ensemble_reg = sum(p * w for p, w in zip(reg_preds, reg_w))
+                ensemble_reg = sum(p * w for p, w in zip(reg_preds, reg_w, strict=False))
             else:
                 ensemble_reg = np.zeros(len(X_val))
 
@@ -552,7 +552,7 @@ def train_predictor(
                 cls_w = np.array([model_weights[n] for n in cls_names])
                 _cw_sum = cls_w.sum()
                 cls_w = cls_w / _cw_sum if _cw_sum > 0 else np.ones(len(cls_w)) / len(cls_w)
-                ensemble_prob = sum(p * w for p, w in zip(cls_probs, cls_w))
+                ensemble_prob = sum(p * w for p, w in zip(cls_probs, cls_w, strict=False))
             else:
                 ensemble_prob = np.full(len(X_val), 0.5)
 
@@ -669,7 +669,7 @@ def train_predictor(
             rw = np.array([final_weights[n] for n in reg_names])
             _rw_sum = rw.sum()
             rw = rw / _rw_sum if _rw_sum > 0 else np.ones(len(rw)) / len(rw)
-            ens_reg = sum(p * w for p, w in zip(final_reg_preds, rw))
+            ens_reg = sum(p * w for p, w in zip(final_reg_preds, rw, strict=False))
         else:
             ens_reg = np.zeros(len(X_val_final))
 
@@ -678,7 +678,7 @@ def train_predictor(
             cw = np.array([final_weights[n] for n in cls_names])
             _cw_sum = cw.sum()
             cw = cw / _cw_sum if _cw_sum > 0 else np.ones(len(cw)) / len(cw)
-            ens_prob = sum(p * w for p, w in zip(final_cls_probs, cw))
+            ens_prob = sum(p * w for p, w in zip(final_cls_probs, cw, strict=False))
         else:
             ens_prob = np.full(len(X_val_final), 0.5)
 
@@ -709,7 +709,7 @@ def train_predictor(
         top20_winrate = float((y_val_reg_final.values[top_idx] > 0).mean()) * 100
 
         # 피처 중요도 (XGBoost 기준)
-        importance = dict(zip(feature_cols, xgb_reg_f.feature_importances_))
+        importance = dict(zip(feature_cols, xgb_reg_f.feature_importances_, strict=False))
 
         # 워크포워드 CV 평균 메트릭
         cv_top20 = np.mean([fm["top20_return"] for fm in fold_metrics])
@@ -838,7 +838,7 @@ def predict_returns(
             rw = np.array([weights.get(n, 1.0) for n in reg_names])
             _rw_sum = rw.sum()
             rw = rw / _rw_sum if _rw_sum > 0 else np.ones(len(rw)) / len(rw)
-            ensemble_reg = sum(p * w for p, w in zip(reg_preds, rw))
+            ensemble_reg = sum(p * w for p, w in zip(reg_preds, rw, strict=False))
         else:
             ensemble_reg = np.mean(reg_preds, axis=0)
 
@@ -847,7 +847,7 @@ def predict_returns(
                 cw = np.array([weights.get(n, 1.0) for n in cls_names])
                 _cw_sum = cw.sum()
                 cw = cw / _cw_sum if _cw_sum > 0 else np.ones(len(cw)) / len(cw)
-                ensemble_prob = sum(p * w for p, w in zip(cls_probs, cw))
+                ensemble_prob = sum(p * w for p, w in zip(cls_probs, cw, strict=False))
             else:
                 ensemble_prob = np.mean(cls_probs, axis=0)
         else:
@@ -895,10 +895,10 @@ def predict_returns(
             else:
                 weights_h.append(1)
         wsum = sum(weights_h)
-        result["pred_return"] = sum(result[c] * (w / wsum) for c, w in zip(pred_cols, weights_h))
+        result["pred_return"] = sum(result[c] * (w / wsum) for c, w in zip(pred_cols, weights_h, strict=False))
 
         if prob_cols:
-            result["prob_up"] = sum(result[c] * (w / wsum) for c, w in zip(prob_cols, weights_h))
+            result["prob_up"] = sum(result[c] * (w / wsum) for c, w in zip(prob_cols, weights_h, strict=False))
         else:
             result["prob_up"] = 0.5
 

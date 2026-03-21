@@ -136,7 +136,7 @@ def fetch_universe() -> tuple[list[str], dict[str, str]]:
     all_stocks = all_stocks.drop_duplicates(subset="symbol", keep="first")
 
     tickers = all_stocks["symbol"].tolist()
-    name_map = dict(zip(all_stocks["symbol"], all_stocks["name"]))
+    name_map = dict(zip(all_stocks["symbol"], all_stocks["name"], strict=False))
 
     if not tickers:
         raise RuntimeError("유니버스 0종목 — Wikipedia 테이블 구조 변경 또는 네트워크 오류 확인 필요")
