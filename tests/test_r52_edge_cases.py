@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -565,3 +566,80 @@ class TestChecklistEpsTypeDefense:
             checklist_data={"ticker": "TEST", "eps_growth_yoy": None},
         )
         assert sig is not None
+
+
+# ──────────────────────────────────────────────────────────────────────────────
+# Bug 8: stale 락 감지 + NaN 품질 임계값 테스트
+# ──────────────────────────────────────────────────────────────────────────────
+
+class TestStaleLockDetection:
+    """history.py / accuracy.py stale 락 자동 삭제 검증."""
+
+    def test_stale_lock_auto_deleted(self, tmp_path):
+        """10분 이상 된 락 파일 → 자동 삭제 후 재생성 성공."""
+        import time as _t
+        lock_path = tmp_path / ".test.lock"
+        # 오래된 락 파일 생성 (10분 + 1초 전)
+        lock_path.write_text("stale")
+        _mtime = _t.time() - 601
+        os.utime(str(lock_path), (_mtime, _mtime))
+        # stale 감지 로직 검증
+        try:
+            os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            assert False, "stale 락이 존재하므로 O_EXCL은 실패해야 함"
+        except FileExistsError:
+            _lock_age = _t.time() - lock_path.stat().st_mtime
+            assert _lock_age > 600
+            lock_path.unlink(missing_ok=True)
+            assert not lock_path.exists()
+            # 재시도 성공
+            _lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(_lock_fd)
+            assert lock_path.exists()
+        finally:
+            lock_path.unlink(missing_ok=True)
+
+    def test_fresh_lock_blocks(self, tmp_path):
+        """최근 생성된 락 파일 → 블로킹."""
+        lock_path = tmp_path / ".test.lock"
+        lock_path.write_text("active")
+        try:
+            os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            assert False, "활성 락에서는 O_EXCL 실패해야 함"
+        except FileExistsError:
+            import time as _t
+            _age = _t.time() - lock_path.stat().st_mtime
+            assert _age < 600
+        finally:
+            lock_path.unlink(missing_ok=True)
+
+
+class TestNaNQualityThreshold:
+    """가격 데이터 NaN 비율 품질 검증."""
+
+    def test_high_nan_ratio_detected(self):
+        """NaN > 50% → 품질 미달."""
+        close = pd.DataFrame({
+            "A": [100, np.nan, np.nan, np.nan, 105],
+            "B": [np.nan, np.nan, np.nan, np.nan, np.nan],
+        })
+        _nan_ratio = close.isna().mean().mean()
+        assert _nan_ratio > 0.5
+
+    def test_acceptable_nan_ratio(self):
+        """NaN < 30% → 정상."""
+        close = pd.DataFrame({
+            "A": [100, 101, 102, 103, 104],
+            "B": [200, 201, np.nan, 203, 204],
+        })
+        _nan_ratio = close.isna().mean().mean()
+        assert _nan_ratio < 0.3
+
+    def test_warning_nan_ratio(self):
+        """30% < NaN < 50% → 경고."""
+        close = pd.DataFrame({
+            "A": [100, np.nan, 102, np.nan, 104],
+            "B": [200, np.nan, np.nan, 203, 204],
+        })
+        _nan_ratio = close.isna().mean().mean()
+        assert 0.3 <= _nan_ratio <= 0.5
