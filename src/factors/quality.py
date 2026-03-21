@@ -69,4 +69,16 @@ class QualityFactors:
         score += (gross_margin > gross_margin_prev).astype(int)
         score += (asset_turnover > asset_turnover_prev).astype(int)
 
+        # 모든 입력이 NaN인 종목은 0이 아닌 NaN 반환 (데이터 부재 ≠ 최악 품질)
+        all_inputs = pd.concat([
+            roa, roa_prev, operating_cf, net_income,
+            long_term_debt, long_term_debt_prev,
+            current_ratio, current_ratio_prev,
+            shares_outstanding, shares_outstanding_prev,
+            gross_margin, gross_margin_prev,
+            asset_turnover, asset_turnover_prev,
+        ], axis=1)
+        all_nan_mask = all_inputs.isna().all(axis=1)
+        score = score.where(~all_nan_mask, other=float("nan"))
+
         return score

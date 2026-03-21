@@ -176,3 +176,39 @@ class TestPiotroskiFScore:
         )
         assert len(score) == 3
         assert score.iloc[0] > score.iloc[1]  # 좋은 종목 > 나쁜 종목
+
+    def test_piotroski_all_nan_returns_nan(self):
+        """모든 입력이 NaN이면 0이 아닌 NaN 반환 (데이터 부재 ≠ 최악 품질)."""
+        nan_s = pd.Series([float("nan"), float("nan")])
+        score = QualityFactors.piotroski_f_score(
+            net_income=nan_s, roa=nan_s, roa_prev=nan_s,
+            operating_cf=nan_s, long_term_debt=nan_s,
+            long_term_debt_prev=nan_s, current_ratio=nan_s,
+            current_ratio_prev=nan_s, shares_outstanding=nan_s,
+            shares_outstanding_prev=nan_s, gross_margin=nan_s,
+            gross_margin_prev=nan_s, asset_turnover=nan_s,
+            asset_turnover_prev=nan_s,
+        )
+        assert pd.isna(score.iloc[0])
+        assert pd.isna(score.iloc[1])
+
+    def test_piotroski_partial_nan_returns_score(self):
+        """일부 입력만 NaN이면 유효 점수 반환 (NaN이 아님)."""
+        score = QualityFactors.piotroski_f_score(
+            net_income=pd.Series([100.0]),
+            roa=pd.Series([0.05]), roa_prev=pd.Series([float("nan")]),
+            operating_cf=pd.Series([50.0]),
+            long_term_debt=pd.Series([float("nan")]),
+            long_term_debt_prev=pd.Series([float("nan")]),
+            current_ratio=pd.Series([float("nan")]),
+            current_ratio_prev=pd.Series([float("nan")]),
+            shares_outstanding=pd.Series([float("nan")]),
+            shares_outstanding_prev=pd.Series([float("nan")]),
+            gross_margin=pd.Series([float("nan")]),
+            gross_margin_prev=pd.Series([float("nan")]),
+            asset_turnover=pd.Series([float("nan")]),
+            asset_turnover_prev=pd.Series([float("nan")]),
+        )
+        # roa>0=True(1), operating_cf>0=True(1) → 최소 2점
+        assert pd.notna(score.iloc[0])
+        assert score.iloc[0] >= 2
