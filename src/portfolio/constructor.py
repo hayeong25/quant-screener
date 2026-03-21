@@ -28,6 +28,9 @@ class PortfolioConstructor:
         Returns:
             ticker, weight, composite_score 컬럼의 DataFrame
         """
+        if scored_df.empty:
+            logger.warning("동일비중 포트폴리오: 입력 DataFrame 비어있음")
+            return pd.DataFrame(columns=["weight", "composite_score"])
         top = scored_df.nsmallest(self._top_n, "rank").copy()
         if top.empty:
             logger.warning("동일비중 포트폴리오: 선별 종목 없음")
@@ -45,6 +48,9 @@ class PortfolioConstructor:
         Returns:
             ticker, weight, composite_score 컬럼의 DataFrame
         """
+        if scored_df.empty:
+            logger.warning("점수비례 포트폴리오: 입력 DataFrame 비어있음")
+            return pd.DataFrame(columns=["weight", "composite_score"])
         top = scored_df.nsmallest(self._top_n, "rank").copy()
         if top.empty:
             logger.warning("점수비례 포트폴리오: 선별 종목 없음")
@@ -79,6 +85,9 @@ class PortfolioConstructor:
         Returns:
             ticker, weight, composite_score 컬럼의 DataFrame
         """
+        if scored_df.empty:
+            logger.warning("확신도 포트폴리오: 입력 DataFrame 비어있음")
+            return pd.DataFrame(columns=["weight", "composite_score"])
         top = scored_df.nsmallest(self._top_n, "rank").copy()
         if top.empty:
             logger.warning("확신도 포트폴리오: 선별 종목 없음")

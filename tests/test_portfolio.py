@@ -867,3 +867,26 @@ class TestConvictionWeightZeroConviction:
         # conviction = score * inv_vol = 0 → total=0 → equal weight
         assert result["weight"].sum() == pytest.approx(1.0, abs=1e-8)
         assert all(w == pytest.approx(1/3, abs=1e-8) for w in result["weight"])
+
+
+class TestEmptyDataFrameGuard:
+    """빈 DataFrame 입력 시 nsmallest TypeError 방어."""
+
+    def test_equal_weight_empty_df(self):
+        pc = PortfolioConstructor()
+        empty = pd.DataFrame(columns=["composite_score", "rank"])
+        result = pc.equal_weight(empty)
+        assert result.empty
+        assert "weight" in result.columns
+
+    def test_score_weight_empty_df(self):
+        pc = PortfolioConstructor()
+        empty = pd.DataFrame(columns=["composite_score", "rank"])
+        result = pc.score_weight(empty)
+        assert result.empty
+
+    def test_conviction_weight_empty_df(self):
+        pc = PortfolioConstructor()
+        empty = pd.DataFrame(columns=["composite_score", "rank"])
+        result = pc.conviction_weight(empty)
+        assert result.empty
