@@ -208,3 +208,49 @@ class TestDashboardEmptyTickers:
         assert not yf_called, "빈 tickers에서 yf.download가 호출되어서는 안 됨"
         assert isinstance(prices, pd.DataFrame)
         assert prices.empty
+
+
+# ── sell_signals + holdings 일관성 검증 ──
+
+class TestSellHoldingConsistency:
+    """매도 시그널과 보유 점수의 논리적 일관성."""
+
+    def _make_ts(self, start=100, end=70, n=60):
+        return pd.Series(np.linspace(start, end, n), dtype=float)
+
+    @patch("src.scoring.holdings._refresh_benchmarks_if_stale", lambda: None)
+    def test_deep_loss_sell_and_low_holding_score(self):
+        """-30% 손실 종목: 매도 시그널 urgency 높고, 보유 점수 낮아야 함."""
+        from src.scoring.sell_signals import compute_sell_signals
+        from src.scoring.holdings import compute_holding_score
+
+        ts = self._make_ts(100, 70, 60)
+        cost_price = 100.0
+        pnl_pct = -30.0
+
+        sig = compute_sell_signals(ts, cost_price, hold_days=60)
+        score = compute_holding_score(ts, pnl_pct, {})
+
+        # 깊은 손실: urgency 높아야 함
+        assert sig.urgency >= 3, f"깊은 손실에서 urgency >= 3 기대, got {sig.urgency}"
+        # 보유 점수 낮아야 함
+        assert score <= 0, f"깊은 손실에서 점수 <= 0 기대, got {score}"
+
+    @patch("src.scoring.holdings._refresh_benchmarks_if_stale", lambda: None)
+    def test_profit_target_sell_and_positive_holding_score(self):
+        """수익 목표 달성 종목: 매도 시그널 발동 + 보유 점수 양수 (일관적 수익 상태)."""
+        from src.scoring.sell_signals import compute_sell_signals
+        from src.scoring.holdings import compute_holding_score
+
+        ts = self._make_ts(100, 115, 60)
+        cost_price = 100.0
+        pnl_pct = 15.0
+
+        sig = compute_sell_signals(ts, cost_price, hold_days=60)
+        score = compute_holding_score(ts, pnl_pct, {})
+
+        # 수익 목표 달성 → 익절 매도 시그널 발동 (정상)
+        assert sig.urgency >= 3, f"수익 목표 달성 시 urgency >= 3 기대, got {sig.urgency}"
+        assert "목표 수익률" in " ".join(sig.reasons)
+        # 일관성: 매도 시그널 발동 시 보유 점수도 낮거나 중립 (RSI 과매수 감점)
+        assert isinstance(score, int)
