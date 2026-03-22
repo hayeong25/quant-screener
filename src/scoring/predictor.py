@@ -52,9 +52,12 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
 
     # 안전한 float 변환 + inf 제거 (XGBoost는 inf에서 크래시)
+    # earnings_proximity는 0=오늘 발표이므로 NaN→0이 아닌 NaN→999(먼 미래) 사용
+    _ep_fillna = {"earnings_proximity": 999.0}
     for c in BASE_FEATURE_COLS + TECH_FEATURE_COLS + ALT_FEATURE_COLS:
         if c in out.columns:
-            out[c] = pd.to_numeric(out[c], errors="coerce").replace([float("inf"), float("-inf")], float("nan")).fillna(0.0)
+            _fill = _ep_fillna.get(c, 0.0)
+            out[c] = pd.to_numeric(out[c], errors="coerce").replace([float("inf"), float("-inf")], float("nan")).fillna(_fill)
 
     # ── 교차 피처: 유용한 팩터 간 상호작용 ──
     if "score_value" in out.columns and "score_risk" in out.columns:
