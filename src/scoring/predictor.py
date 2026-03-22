@@ -52,11 +52,20 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
 
     # 안전한 float 변환 + inf 제거 (XGBoost는 inf에서 크래시)
-    # earnings_proximity는 0=오늘 발표이므로 NaN→0이 아닌 NaN→999(먼 미래) 사용
-    _ep_fillna = {"earnings_proximity": 999.0}
+    # ALT 피처: NaN→0이 의미적으로 잘못된 피처는 별도 sentinel 사용
+    # - earnings_proximity: 0=오늘 발표, NaN=데이터없음 → 999(먼 미래)
+    # - short_pct_float: 0=공매도 0%, NaN=데이터없음 → -1(범위 밖 sentinel)
+    # - insider_net_buy_ratio: 0=균형, NaN=거래없음 → -999(범위 밖)
+    # - earnings_surprise_pct: 0=예상적중, NaN=데이터없음 → -999(범위 밖)
+    _alt_fillna = {
+        "earnings_proximity": 999.0,
+        "short_pct_float": -1.0,
+        "insider_net_buy_ratio": -999.0,
+        "earnings_surprise_pct": -999.0,
+    }
     for c in BASE_FEATURE_COLS + TECH_FEATURE_COLS + ALT_FEATURE_COLS:
         if c in out.columns:
-            _fill = _ep_fillna.get(c, 0.0)
+            _fill = _alt_fillna.get(c, 0.0)
             out[c] = pd.to_numeric(out[c], errors="coerce").replace([float("inf"), float("-inf")], float("nan")).fillna(_fill)
 
     # ── 교차 피처: 유용한 팩터 간 상호작용 ──
@@ -123,13 +132,15 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
 
     # ── 공매도 스퀴즈 시그널 ──
     if "short_pct_float" in out.columns and "rsi_14" in out.columns:
-        spf = out["short_pct_float"].fillna(0)
+        spf = out["short_pct_float"].clip(lower=0)  # sentinel(-1) → 0 (데이터 없음 = 스퀴즈 아님)
         rsi = out["rsi_14"].fillna(50)
         out["short_squeeze_signal"] = ((spf > 10) & (rsi < 30)).astype(float)
 
     # ── 내부자 + 밸류 복합 ──
     if "insider_net_buy_ratio" in out.columns and "score_value" in out.columns:
-        ibr = out["insider_net_buy_ratio"].fillna(0)
+        ibr = out["insider_net_buy_ratio"]
+        # sentinel(-999) 또는 NaN → 0 (데이터 없음 = 중립 시그널)
+        ibr = ibr.where(ibr.between(-1, 1), 0.0)
         out["insider_value_signal"] = ibr * out["score_value"] / 100
 
     # ── 스코어 일관성: 카테고리 간 점수 분산이 낮으면 균형 잡힌 종목 ──
