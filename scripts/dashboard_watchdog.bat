@@ -3,8 +3,11 @@ REM Dashboard Watchdog - auto-restart Streamlit if it crashes
 REM Exponential backoff: 5s → 10s → 20s → ... → 300s (5min)
 REM 20회 연속 실패 시 10분 대기 후 카운터 리셋하여 재시도 (영구 종료 없음)
 
-set PYTHON=C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe
-set WORKDIR=C:\workspace\[Project] Quant Screener
+REM 동적 경로 탐지: 스크립트 위치에서 프로젝트 루트 추론
+set "WORKDIR=%~dp0.."
+REM Python 경로: PATH에서 탐색 (fallback: 로컬 설치)
+where python >nul 2>&1
+if %errorlevel%==0 (set PYTHON=python) else (set PYTHON=C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe)
 
 cd /d "%WORKDIR%"
 set PYTHONIOENCODING=utf-8
