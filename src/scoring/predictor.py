@@ -218,7 +218,7 @@ def _engineer_features(df: pd.DataFrame) -> pd.DataFrame:
 
     # ── 공매도 평균회귀 시그널 (high short% + oversold = 숏스퀴즈 셋업) ──
     if "short_pct_float" in out.columns and "rsi_14" in out.columns:
-        spf = out["short_pct_float"].fillna(0)
+        spf = out["short_pct_float"].clip(lower=0)  # sentinel(-1) → 0 (데이터 없음 = 중립)
         rsi = out["rsi_14"].fillna(50)
         # 공매도 15%+ & RSI<35 → 강한 숏스퀴즈 후보
         out["short_squeeze_strong"] = ((spf > 15) & (rsi < 35)).astype(float)
