@@ -624,7 +624,7 @@ def comprehensive_scoring(
     if abs(_blend_sum) < 1e-10:
         logger.warning("scoring blend 합 0 — 기본값(0.55/0.25) 복원")
         factor_w, trend_w = 0.55, 0.25
-    elif abs(_blend_sum - 0.80) > 0.15:
+    elif abs(_blend_sum - 0.80) > 0.05:
         logger.warning("scoring blend 합 %.2f (기대 0.80) — 비율 유지하며 0.80으로 정규화", _blend_sum)
         factor_w = factor_w / _blend_sum * 0.80
         trend_w = trend_w / _blend_sum * 0.80
