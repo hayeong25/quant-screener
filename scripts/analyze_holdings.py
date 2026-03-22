@@ -55,6 +55,7 @@ def _fetch_naver_fx():
         try:
             resp = urllib.request.urlopen(req, timeout=8, context=ctx)
         except ssl.SSLError:
+            print("  SSL 인증서 검증 실패 — 비검증 모드 fallback")
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
             resp = urllib.request.urlopen(req, timeout=8, context=ctx)
@@ -111,6 +112,7 @@ def _fetch_naver_stock_prices(tickers_list):
                 try:
                     resp = urllib.request.urlopen(req, timeout=5, context=ctx)
                 except ssl.SSLError:
+                    logger.debug("SSL fallback: %s", code)
                     resp = urllib.request.urlopen(req, timeout=5, context=_ssl_fallback_ctx)
                 data = _json.loads(resp.read().decode("utf-8"))
                 price_str = data.get("closePrice")
