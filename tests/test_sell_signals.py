@@ -1625,3 +1625,40 @@ class TestSkipRegimeStopFlag:
         compute_sell_signals(ts, cost_price=100.0, config=cfg, regime="bear")
         # 원본 cfg는 변경되지 않아야 함 (내부에서 {**DEFAULT_CONFIG, **config}로 복사)
         assert cfg["stop_loss_pct"] == -6.0, "원본 config가 변경되면 안 됨"
+
+
+class TestAllChecksMaxUrgency:
+    """13개 매도 check 전체 발동 시 urgency 상한 검증."""
+
+    def test_worst_case_urgency_capped_at_20(self):
+        """모든 매도 시그널 동시 발동 → urgency 20 상한."""
+        # 고점 200 → 급락 92 + 연속 하락
+        prices = (
+            [200.0] * 50
+            + list(np.linspace(200, 100, 100))
+            + list(np.linspace(100, 105, 20))
+            + list(np.linspace(105, 92, 10))
+        )
+        ts = pd.Series(prices, dtype=float)
+        cl = {
+            "ticker": "TEST",
+            "screening_tickers": set(),
+            "above_ma200": False,
+            "eps_growth_yoy": -15.0,
+            "earnings_proximity": 2,
+        }
+        sig = compute_sell_signals(ts, 180.0, hold_days=120, checklist_data=cl)
+        assert sig.urgency == 20, f"urgency 상한 20 기대, got {sig.urgency}"
+        assert sig.action == "전량 매도"
+        assert sig.sell_pct == 100
+        assert len(sig.reasons) >= 5
+
+    def test_worst_case_no_crash(self):
+        """극단 입력에도 크래시 없이 결과 반환."""
+        ts = pd.Series([100.0] * 5 + [0.01] * 5, dtype=float)
+        sig = compute_sell_signals(ts, 100.0, hold_days=999, checklist_data={
+            "ticker": "X", "screening_tickers": set(), "above_ma200": False,
+            "eps_growth_yoy": -99.0, "earnings_proximity": 0,
+        })
+        assert sig is not None
+        assert isinstance(sig.urgency, int)
