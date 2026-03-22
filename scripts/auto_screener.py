@@ -1396,6 +1396,13 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
     elif _nan_ratio > 0.3:
         logger.warning("가격 데이터 NaN 비율 %.1f%% — 부분 데이터 품질 저하 가능", _nan_ratio * 100)
 
+    # 음수/0 가격 방어: NaN으로 치환 (데이터 오류 방지)
+    _neg_mask = close <= 0
+    if _neg_mask.any().any():
+        _neg_count = _neg_mask.sum().sum()
+        logger.warning("음수/0 가격 %d건 → NaN 치환", _neg_count)
+        close = close.where(~_neg_mask)
+
     # 데이터 신선도 검증
     _last_date = close.index[-1]
     if _last_date.tz is not None:
