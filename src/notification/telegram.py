@@ -674,7 +674,11 @@ def send_screening_alert(market: str = "US") -> bool:
     updated = meta.get("last_updated", "알 수 없음")
 
     market_label = market
-    action_date = _get_action_date(market)
+    try:
+        action_date = _get_action_date(market)
+    except Exception:
+        from datetime import datetime as _dt_fb
+        action_date = _dt_fb.now().strftime("%m/%d")
     # 데이터 수집률 경고 (50% 미만 시 알림에 표시)
     _coverage_pct = meta.get("universe_coverage_pct", 100.0)
     if not pd.notna(_coverage_pct):
