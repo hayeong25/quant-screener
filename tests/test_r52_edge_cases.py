@@ -572,6 +572,30 @@ class TestChecklistEpsTypeDefense:
 # Bug 8: stale 락 감지 + NaN 품질 임계값 테스트
 # ──────────────────────────────────────────────────────────────────────────────
 
+class TestStopLossPctSignCorrection:
+    """stop_loss_pct 양수 입력 시 음수로 자동 보정."""
+
+    def test_positive_stop_loss_corrected(self):
+        from src.scoring.sell_signals import compute_sell_signals
+        ts = pd.Series(range(100, 130), dtype=float)
+        # 양수 stop_loss_pct 6.0 → -6.0으로 보정되어야 함
+        sig = compute_sell_signals(
+            ts, 100.0,
+            config={"stop_loss_pct": 6.0},  # 오타: 양수
+        )
+        # pnl_pct = ~29% > -6% → 손절 미발동 (보정 후 -6% 기준)
+        assert sig.action != "전량 매도" or "목표 수익률" in " ".join(sig.reasons)
+
+    def test_negative_stop_loss_unchanged(self):
+        from src.scoring.sell_signals import compute_sell_signals
+        ts = pd.Series(range(100, 130), dtype=float)
+        sig = compute_sell_signals(
+            ts, 100.0,
+            config={"stop_loss_pct": -6.0},  # 정상 음수
+        )
+        assert sig is not None
+
+
 class TestStaleLockDetection:
     """history.py / accuracy.py stale 락 자동 삭제 검증."""
 

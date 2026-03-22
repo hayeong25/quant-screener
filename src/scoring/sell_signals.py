@@ -156,6 +156,11 @@ def compute_sell_signals(
     for k, v in DEFAULT_CONFIG.items():
         if cfg.get(k) is None:
             cfg[k] = v
+    # stop_loss_pct 부호 검증: 양수면 음수로 보정 (오타 방어)
+    if cfg["stop_loss_pct"] > 0:
+        logger.warning("stop_loss_pct %.1f > 0 — 음수로 보정 (%.1f → %.1f)",
+                        cfg["stop_loss_pct"], cfg["stop_loss_pct"], -cfg["stop_loss_pct"])
+        cfg["stop_loss_pct"] = -cfg["stop_loss_pct"]
     # 알려지지 않은 키 경고 (오타 감지)
     _known_keys = set(DEFAULT_CONFIG) | {"_skip_regime_stop"}
     _unknown = [k for k in cfg if k not in _known_keys]
