@@ -4,11 +4,12 @@ REM Quant Screener - Windows Task Scheduler Registration (legacy bat wrapper)
 REM 권장: python scripts/register_tasks.py 사용 (경로 맹글링 없음)
 REM Run as Administrator
 
-set "VBS_US=C:\workspace\[Project] Quant Screener\scripts\run_scheduled_us.vbs"
-set "VBS_KR=C:\workspace\[Project] Quant Screener\scripts\run_scheduled_kr.vbs"
-set "VBS_KRH=C:\workspace\[Project] Quant Screener\scripts\run_kr_hourly.vbs"
-set "VBS_USH=C:\workspace\[Project] Quant Screener\scripts\run_us_hourly.vbs"
-set "VBS_DASH=C:\workspace\[Project] Quant Screener\scripts\start_dashboard.vbs"
+set "SCRIPTS_DIR=%~dp0"
+set "VBS_US=%SCRIPTS_DIR%run_scheduled_us.vbs"
+set "VBS_KR=%SCRIPTS_DIR%run_scheduled_kr.vbs"
+set "VBS_KRH=%SCRIPTS_DIR%run_kr_hourly.vbs"
+set "VBS_USH=%SCRIPTS_DIR%run_us_hourly.vbs"
+set "VBS_DASH=%SCRIPTS_DIR%start_dashboard.vbs"
 
 schtasks /create /tn "QuantScreener_US_AM" /tr "wscript.exe \"%VBS_US%\"" /sc daily /st 09:00 /f
 schtasks /create /tn "QuantScreener_US_PM" /tr "wscript.exe \"%VBS_US%\"" /sc daily /st 20:00 /f
