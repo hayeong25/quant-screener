@@ -1234,7 +1234,8 @@ def _validate_and_save_results(
         _cash_ratio_meta = meta.get("regime", {}).get("adjustments", {}).get("cash_ratio", 0)
         _expected_sum = 1.0 - _cash_ratio_meta
         if abs(_wsum - _expected_sum) > 0.05:
-            logger.warning("포트폴리오 비중 합 %.4f != %.4f — 보정 필요", _wsum, _expected_sum)
+            logger.warning("포트폴리오 비중 합 %.4f != %.4f (차이 %.1f%%, 섹터 캡 보존으로 인한 미투자분)",
+                           _wsum, _expected_sum, (_expected_sum - _wsum) * 100)
 
     try:
         _atomic_csv_write(output_dir / f"screening_{suffix}.csv", screening, index=True, encoding="utf-8-sig")
