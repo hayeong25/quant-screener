@@ -119,6 +119,10 @@ class DartFetcher:
                 data = json.loads(resp.read())
             if data.get("status") == "000":
                 return data.get("list") or []
+            _dart_status = data.get("status", "?")
+            _dart_msg = data.get("message", data.get("msg", ""))
+            if _dart_status not in ("013",):  # 013=조회 데이터 없음 (정상)
+                logger.debug("DART API 상태 %s (%s/%s): %s", _dart_status, corp_code, bsns_year, _dart_msg)
         except Exception as e:
             logger.warning("DART API 호출 실패 (%s/%s): %s: %s", corp_code, bsns_year, type(e).__name__, e)
         return []
