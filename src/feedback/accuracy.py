@@ -183,16 +183,15 @@ def evaluate_accuracy(
 
             price_at_eval = float(ticker_prices.loc[eval_trade_date])
 
-            # SPY 평가일 가격 — searchsorted (종목 평가 거래일 기준)
-            spy_eval_idx = spy_valid.index.searchsorted(eval_trade_date, side="right")
-            if spy_eval_idx == 0:
-                # fallback: eval_trade_date 이후 가장 가까운 거래일
-                spy_eval_fwd = spy_valid.index.searchsorted(eval_trade_date, side="left")
-                if spy_eval_fwd >= len(spy_valid):
-                    continue
-                spy_at_eval = float(spy_valid.iloc[spy_eval_fwd])
-            else:
-                spy_at_eval = float(spy_valid.iloc[spy_eval_idx - 1])
+            # SPY 평가일 가격 — 종목 평가 거래일과 동일 날짜 기준
+            spy_eval_idx = spy_valid.index.searchsorted(eval_trade_date, side="left")
+            if spy_eval_idx >= len(spy_valid):
+                continue
+            _spy_eval_date = spy_valid.index[spy_eval_idx]
+            # SPY 거래일이 종목 거래일에서 너무 멀면 스킵
+            if abs((_spy_eval_date - eval_trade_date).days) > 5:
+                continue
+            spy_at_eval = float(spy_valid.iloc[spy_eval_idx])
 
             return_pct = (price_at_eval - price_at_rec) / price_at_rec * 100
             # 거래 비용 차감 (매수+매도 왕복)
