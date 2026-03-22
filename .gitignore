@@ -42,6 +42,11 @@ output/
 *.log
 logs/
 
+# Windows
+*.stackdump
+Thumbs.db
+desktop.ini
+
 # Personal / sensitive documents
 *.pdf
 
