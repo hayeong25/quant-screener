@@ -738,5 +738,64 @@ class TestCumulativeChartColumns:
 
 # =========================================================================
 
-# =========================================================================
+
+class TestFetchNaverStockPrices:
+    """dashboard.py _fetch_naver_stock_prices 테스트."""
+
+    @patch("urllib.request.urlopen")
+    def test_successful_fetch(self, mock_urlopen):
+        """정상 응답 시 가격 dict 반환."""
+        from src.reporting.dashboard import _fetch_naver_stock_prices
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = b'{"closePrice": "150.25"}'
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = MagicMock(return_value=False)
+        mock_urlopen.return_value = mock_resp
+        result = _fetch_naver_stock_prices.__wrapped__(("AAPL",))
+        assert "AAPL" in result
+        assert result["AAPL"] == 150.25
+
+    @patch("urllib.request.urlopen")
+    def test_missing_price_returns_empty(self, mock_urlopen):
+        """closePrice 없으면 빈 dict."""
+        from src.reporting.dashboard import _fetch_naver_stock_prices
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = b'{"stockName": "Apple"}'
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = MagicMock(return_value=False)
+        mock_urlopen.return_value = mock_resp
+        result = _fetch_naver_stock_prices.__wrapped__(("AAPL",))
+        assert "AAPL" not in result
+
+    @patch("urllib.request.urlopen")
+    def test_network_error_returns_empty(self, mock_urlopen):
+        """네트워크 오류 시 빈 dict."""
+        from src.reporting.dashboard import _fetch_naver_stock_prices
+        mock_urlopen.side_effect = Exception("Connection refused")
+        result = _fetch_naver_stock_prices.__wrapped__(("AAPL",))
+        assert result == {}
+
+    @patch("urllib.request.urlopen")
+    def test_zero_price_skipped(self, mock_urlopen):
+        """가격 0이면 스킵."""
+        from src.reporting.dashboard import _fetch_naver_stock_prices
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = b'{"closePrice": "0"}'
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = MagicMock(return_value=False)
+        mock_urlopen.return_value = mock_resp
+        result = _fetch_naver_stock_prices.__wrapped__(("AAPL",))
+        assert "AAPL" not in result
+
+    @patch("urllib.request.urlopen")
+    def test_comma_in_price_handled(self, mock_urlopen):
+        """쉼표 포함 가격 정상 처리."""
+        from src.reporting.dashboard import _fetch_naver_stock_prices
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = b'{"closePrice": "1,234.56"}'
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = MagicMock(return_value=False)
+        mock_urlopen.return_value = mock_resp
+        result = _fetch_naver_stock_prices.__wrapped__(("AAPL",))
+        assert result["AAPL"] == 1234.56
 
