@@ -315,6 +315,8 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, output_dir: Path, market
     dyn_market = {"sector": sector_bench}
     if market_default:
         dyn_market["market_default"] = market_default
+    # market_default 손실 방지: 새 계산이 빈 경우 기존 값 보존
+    # (데이터 부족 파이프라인 실행 시 이전 벤치마크 유지)
 
     output_dir.mkdir(exist_ok=True)
     dyn_path = output_dir / "benchmarks_dynamic.json"
@@ -353,6 +355,10 @@ def _update_dynamic_benchmarks(factor_df: pd.DataFrame, output_dir: Path, market
             existing.setdefault(market, {})
             existing[market] = {"sector": old_sector, "market_default": old_default}
 
+        # 기존 market_default 보존 (새 계산이 빈 경우)
+        if "market_default" not in dyn_market and market in existing and "market_default" in existing[market]:
+            dyn_market["market_default"] = existing[market]["market_default"]
+            logger.debug("동적 벤치마크 market_default 보존 (새 계산 없음)")
         existing[market] = dyn_market
         _atomic_json_write(dyn_path, existing)
     finally:
