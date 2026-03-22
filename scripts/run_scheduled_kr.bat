@@ -3,8 +3,9 @@ REM Quant Screener - KR Scheduled Task Runner
 REM Runs at 08:00 via Windows Task Scheduler (before KRX open)
 REM Usage: run_scheduled_kr.bat [--force]
 
-set WORKDIR=C:\workspace\[Project] Quant Screener
-set PYTHON=C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe
+set "WORKDIR=%~dp0.."
+where python >nul 2>&1
+if %errorlevel%==0 (set PYTHON=python) else (set PYTHON=C:\Users\hayeo\AppData\Local\Programs\Python\Python312\python.exe)
 
 cd /d "%WORKDIR%"
 set PYTHONIOENCODING=utf-8
