@@ -1041,3 +1041,54 @@ class TestHoldingScoreNoneInputs:
         ts = pd.Series([100] * 30, index=pd.bdate_range("2025-01-01", periods=30))
         score = compute_holding_score(ts, 0.0, None)
         assert isinstance(score, int)
+
+
+# ── 극단 VIX 레짐 감지 (COVID 2020 크래시 시나리오) ──
+
+class TestExtremeVIXRegime:
+    """VIX 80+ (COVID 수준) 극단값 레짐 감지 안정성."""
+
+    def _make_crash_data(self, n=300, vix_level=80.0):
+        """급락 시나리오: 고점→급락, 고VIX."""
+        dates = pd.bdate_range("2024-01-01", periods=n)
+        # 고점 200 → 급락 100 (50% 하락)
+        prices = np.concatenate([
+            np.linspace(200, 200, n // 2),
+            np.linspace(200, 100, n // 2),
+        ])[:n]
+        bench = pd.Series(prices, index=dates)
+        vix = pd.Series(np.full(n, vix_level), index=dates)
+        return bench, vix
+
+    def test_vix_80_triggers_bear(self):
+        """VIX=80 (COVID 수준) → 하락장 감지."""
+        from src.scoring.regime import detect_regime
+        bench, vix = self._make_crash_data(vix_level=80.0)
+        result = detect_regime(bench, vix_prices=vix)
+        assert result.label == "하락장", f"VIX=80에서 하락장 기대, got {result.label}"
+        assert result.confidence > 0.5, f"확신도 50%+ 기대, got {result.confidence:.2f}"
+
+    def test_vix_60_triggers_bear_or_sideways(self):
+        """VIX=60 → 하락장 또는 횡보장."""
+        from src.scoring.regime import detect_regime
+        bench, vix = self._make_crash_data(vix_level=60.0)
+        result = detect_regime(bench, vix_prices=vix)
+        assert result.label in ("하락장", "횡보장"), f"VIX=60에서 하락/횡보 기대, got {result.label}"
+
+    def test_extreme_vix_no_crash(self):
+        """VIX=100 → 크래시 없이 결과 반환."""
+        from src.scoring.regime import detect_regime
+        bench, vix = self._make_crash_data(vix_level=100.0)
+        result = detect_regime(bench, vix_prices=vix)
+        assert result is not None
+        assert hasattr(result, "label")
+        assert hasattr(result, "confidence")
+
+    def test_vix_zero_no_crash(self):
+        """VIX=0 (이론적 최저) → 크래시 없이 결과."""
+        from src.scoring.regime import detect_regime
+        dates = pd.bdate_range("2024-01-01", periods=300)
+        bench = pd.Series(np.linspace(100, 130, 300), index=dates)
+        vix = pd.Series(np.full(300, 0.01), index=dates)
+        result = detect_regime(bench, vix_prices=vix)
+        assert result is not None
