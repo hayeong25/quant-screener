@@ -114,17 +114,23 @@ class DartFetcher:
             "fs_div": fs_div,
         })
         url = f"{DART_BASE}/fnlttSinglAcntAll.json?{params}"
-        try:
-            with urllib.request.urlopen(url, timeout=15) as resp:
-                data = json.loads(resp.read())
-            if data.get("status") == "000":
-                return data.get("list") or []
-            _dart_status = data.get("status", "?")
-            _dart_msg = data.get("message", data.get("msg", ""))
-            if _dart_status not in ("013",):  # 013=조회 데이터 없음 (정상)
-                logger.debug("DART API 상태 %s (%s/%s): %s", _dart_status, corp_code, bsns_year, _dart_msg)
-        except Exception as e:
-            logger.warning("DART API 호출 실패 (%s/%s): %s: %s", corp_code, bsns_year, type(e).__name__, e)
+        for _attempt in range(3):
+            try:
+                with urllib.request.urlopen(url, timeout=15) as resp:
+                    data = json.loads(resp.read())
+                if data.get("status") == "000":
+                    return data.get("list") or []
+                _dart_status = data.get("status", "?")
+                _dart_msg = data.get("message", data.get("msg", ""))
+                if _dart_status not in ("013",):  # 013=조회 데이터 없음 (정상)
+                    logger.debug("DART API 상태 %s (%s/%s): %s", _dart_status, corp_code, bsns_year, _dart_msg)
+                break  # 비-000 상태는 재시도 불필요
+            except Exception as e:
+                if _attempt < 2:
+                    time.sleep(3 * (2 ** _attempt))  # 3s, 6s 지수 백오프
+                    continue
+                logger.warning("DART API 호출 실패 (%s/%s, %d회 재시도): %s: %s",
+                               corp_code, bsns_year, _attempt + 1, type(e).__name__, e)
         return []
 
     def _parse_amount(self, val: str | None) -> float | None:
