@@ -310,7 +310,7 @@ def save_recommendations(
         # 이력 무한 성장 방지: 180일 이전 데이터 삭제 (연 2회)
         _trim_old_history(history_path, keep_days=180)
     except OSError as e:
-        logger.error("추천 이력 저장 실패: %s", e)
+        logger.error("추천 이력 저장 실패 (%s): %s", history_path, e)
     finally:
         # 파일 락 해제
         try:

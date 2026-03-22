@@ -1036,7 +1036,7 @@ def run_pipeline(
             success = _run_pipeline_inner(config_dir, top_n, market)
         except Exception as e:
             _last_error = f"{type(e).__name__}: {e}"
-            logger.error("파이프라인 예외 (시도 %d/%d): %s", attempt, max_retries, e, exc_info=True)
+            logger.error("[%s] 파이프라인 예외 (시도 %d/%d): %s", market, attempt, max_retries, e, exc_info=True)
             success = False
         finally:
             lock.release()
@@ -1425,7 +1425,7 @@ def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") ->
             from src.data.fetcher_kr import fetch_kr_investor_flow
             kr_flow_df = fetch_kr_investor_flow(tickers, days=20)
         except Exception as e:
-            logger.warning("KR 수급 데이터 수집 오류 (무시): %s", e)
+            logger.warning("KR 수급 데이터 수집 오류 (%d종목, 무시): %s", len(tickers), e)
 
     # 유니버스 수집률 검증
     _coverage = len(fundamentals) / max(len(tickers), 1)

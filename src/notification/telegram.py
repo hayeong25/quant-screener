@@ -562,7 +562,7 @@ def send_screening_alert(market: str = "US") -> bool:
         with open(meta_path, encoding="utf-8") as f:
             meta = json.load(f)
     except (json.JSONDecodeError, OSError) as e:
-        logger.error("meta_%s.json 파싱 실패: %s", market, e)
+        logger.error("meta_%s.json 파싱 실패 (%s): %s", market, meta_path, e)
         return False
 
     # 최신 스크리닝 파일 (시장별)
