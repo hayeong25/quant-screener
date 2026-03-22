@@ -150,12 +150,20 @@ def _fetch_naver_investor_flow(code: str, days: int = 20) -> dict | None:
 
     for page in range(1, pages_needed + 1):
         url = f"https://finance.naver.com/item/frgn.naver?code={code}&page={page}"
-        try:
-            resp = requests.get(url, headers=headers, timeout=15)
-            if resp.status_code != 200:
-                break
-        except Exception as e_net:
-            logger.debug("Naver 외국인 데이터 요청 실패 (%s page %d): %s", code, page, e_net)
+        resp = None
+        for _nv_attempt in range(3):
+            try:
+                resp = requests.get(url, headers=headers, timeout=15)
+                if resp.status_code == 200:
+                    break
+                if _nv_attempt < 2:
+                    import time as _t; _t.sleep(2)
+            except Exception as e_net:
+                if _nv_attempt < 2:
+                    import time as _t; _t.sleep(2)
+                    continue
+                logger.debug("Naver 외국인 데이터 요청 실패 (%s page %d): %s", code, page, e_net)
+        if resp is None or resp.status_code != 200:
             break
 
         soup = BeautifulSoup(resp.text, "html.parser")
