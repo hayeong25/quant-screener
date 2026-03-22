@@ -730,7 +730,11 @@ def send_screening_alert(market: str = "US") -> bool:
 
     # 보유 종목 통합 분석 (가격 데이터 1회 다운로드)
     logger.info("보유 종목 통합 분석 중...")
-    agg_buy, _unused, sell_alerts, followup_alerts = _fetch_holdings_combined(market)
+    try:
+        agg_buy, _unused, sell_alerts, followup_alerts = _fetch_holdings_combined(market)
+    except Exception as _hold_err:
+        logger.warning("보유 종목 분석 실패 (알림은 계속): %s", _hold_err)
+        agg_buy, sell_alerts, followup_alerts = [], [], []
     if agg_buy:
         lines.append("")
         lines.append("🟢 <b>2. 보유 종목</b> (적극 추가 매수)")
@@ -747,7 +751,7 @@ def send_screening_alert(market: str = "US") -> bool:
         lines.append(f"🚨 <b>3. 매도/손절</b> ({action_date} 실행)")
         _sell_display = sell_alerts[:10]
         for sa in _sell_display:
-            _esc_name = html_mod.escape(sa["name"])
+            _esc_name = html_mod.escape(sa.get("name", sa.get("ticker", "?")))
             _esc_tk = html_mod.escape(sa.get("ticker", ""))
             try:
                 _pnl = float(sa.get('pnl_pct', 0) or 0)
@@ -779,8 +783,8 @@ def send_screening_alert(market: str = "US") -> bool:
         lines.append("")
         lines.append("🔔 <b>4. 미실행 매도 후속 분석</b>")
         for fu in followup_alerts[:10]:
-            _esc_name = html_mod.escape(fu["name"])
-            _esc_tk = html_mod.escape(fu["ticker"])
+            _esc_name = html_mod.escape(fu.get("name", fu.get("ticker", "?")))
+            _esc_tk = html_mod.escape(fu.get("ticker", ""))
             _prev_date = fu.get("prev_date", "")
             try:
                 _cur_pnl = float(fu.get("current_pnl_pct", 0) or 0)
