@@ -474,35 +474,38 @@ def _fill_kr_valuation(
 
             price = info.get("currentPrice") or info.get("regularMarketPrice")
 
-            # --- PE 보완 ---
-            if pd.isna(factor_df.loc[tk, "pe_ratio"]):
-                # 1차: forwardPE
-                fwd_pe = info.get("forwardPE")
-                if fwd_pe and fwd_pe > 0:
-                    factor_df.loc[tk, "pe_ratio"] = float(fwd_pe)
-                    filled_pe += 1
-                # 2차: trailingEps + currentPrice
-                elif price and price > 0:
-                    eps = info.get("trailingEps")
-                    if eps and eps > 0:
-                        factor_df.loc[tk, "pe_ratio"] = float(price / eps)
+            try:
+                # --- PE 보완 ---
+                if pd.isna(factor_df.loc[tk, "pe_ratio"]):
+                    # 1차: forwardPE
+                    fwd_pe = info.get("forwardPE")
+                    if fwd_pe and fwd_pe > 0:
+                        factor_df.loc[tk, "pe_ratio"] = float(fwd_pe)
                         filled_pe += 1
+                    # 2차: trailingEps + currentPrice
+                    elif price and price > 0:
+                        eps = info.get("trailingEps")
+                        if eps and eps > 0:
+                            factor_df.loc[tk, "pe_ratio"] = float(price / eps)
+                            filled_pe += 1
 
-            # --- PB 보완 ---
-            if pd.isna(factor_df.loc[tk, "pb_ratio"]):
-                # 1차: bookValue + currentPrice (yfinance 직접)
-                bv = info.get("bookValue")
-                if bv and bv > 0 and price and price > 0:
-                    factor_df.loc[tk, "pb_ratio"] = float(price / bv)
-                    filled_pb += 1
-                # 2차: balance_sheet equity / sharesOutstanding
-                elif price and price > 0 and tk in fundamentals.index:
-                    equity = fundamentals.loc[tk, "fs_stockholders_equity"] if "fs_stockholders_equity" in fundamentals.columns else None
-                    shares = fundamentals.loc[tk, "sharesOutstanding"] if "sharesOutstanding" in fundamentals.columns else None
-                    if pd.notna(equity) and pd.notna(shares) and equity > 0 and shares > 0:
-                        bv_per_share = float(equity) / float(shares)
-                        factor_df.loc[tk, "pb_ratio"] = float(price / bv_per_share)
+                # --- PB 보완 ---
+                if pd.isna(factor_df.loc[tk, "pb_ratio"]):
+                    # 1차: bookValue + currentPrice (yfinance 직접)
+                    bv = info.get("bookValue")
+                    if bv and bv > 0 and price and price > 0:
+                        factor_df.loc[tk, "pb_ratio"] = float(price / bv)
                         filled_pb += 1
+                    # 2차: balance_sheet equity / sharesOutstanding
+                    elif price and price > 0 and tk in fundamentals.index:
+                        equity = fundamentals.loc[tk, "fs_stockholders_equity"] if "fs_stockholders_equity" in fundamentals.columns else None
+                        shares = fundamentals.loc[tk, "sharesOutstanding"] if "sharesOutstanding" in fundamentals.columns else None
+                        if pd.notna(equity) and pd.notna(shares) and equity > 0 and shares > 0:
+                            bv_per_share = float(equity) / float(shares)
+                            factor_df.loc[tk, "pb_ratio"] = float(price / bv_per_share)
+                            filled_pb += 1
+            except (TypeError, ValueError) as _val_err:
+                logger.debug("KR 밸류에이션 %s 변환 오류: %s", tk, _val_err)
 
         time.sleep(1.0)
 
