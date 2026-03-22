@@ -13,18 +13,18 @@ import logging
 import os
 import time
 import urllib.error
-import urllib.request
 import urllib.parse
+import urllib.request
 from pathlib import Path
 
 import pandas as pd
 import yaml
 from dotenv import load_dotenv
 
-from src.utils import load_checklist_data, DEFAULT_FX_RATE_KRW
-from src.scoring.timing import compute_timing_score, classify_buy_style
 from src.scoring.holdings import compute_holding_score
-from src.scoring.sell_signals import compute_sell_signals, sell_urgency_label, analyze_followup_sell
+from src.scoring.sell_signals import analyze_followup_sell, compute_sell_signals, sell_urgency_label
+from src.scoring.timing import classify_buy_style, compute_timing_score
+from src.utils import DEFAULT_FX_RATE_KRW, load_checklist_data
 
 logger = logging.getLogger(__name__)
 

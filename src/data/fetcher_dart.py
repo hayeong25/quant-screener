@@ -12,13 +12,13 @@ import json
 import logging
 import os
 import time
+import urllib.parse
+import urllib.request
 import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
 import pandas as pd
-import urllib.request
-import urllib.parse
 
 logger = logging.getLogger(__name__)
 

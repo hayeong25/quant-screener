@@ -5,14 +5,14 @@
 
 from __future__ import annotations
 
-import sys
 import io
+import sys
 from pathlib import Path
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.notification.telegram import send_test_message, BOT_TOKEN, CHAT_ID
+from src.notification.telegram import BOT_TOKEN, CHAT_ID, send_test_message
 
 if not BOT_TOKEN or not CHAT_ID:
     print("[X] .env 파일에 TELEGRAM_BOT_TOKEN과 TELEGRAM_CHAT_ID를 설정해주세요.")

@@ -384,15 +384,15 @@ def train_predictor(
         dict: {horizon: {"models": [...], "metrics": {...}, "blacklist": {...}}}
     """
     try:
-        from xgboost import XGBRegressor, XGBClassifier
         from sklearn.ensemble import RandomForestRegressor
-        from sklearn.metrics import mean_absolute_error, r2_score, accuracy_score
+        from sklearn.metrics import accuracy_score, mean_absolute_error, r2_score
+        from xgboost import XGBClassifier, XGBRegressor
     except ImportError:
         logger.warning("xgboost/sklearn 미설치 — 예측 모듈 비활성")
         return None
 
     try:
-        from lightgbm import LGBMRegressor, LGBMClassifier
+        from lightgbm import LGBMClassifier, LGBMRegressor
         _has_lgbm = True
     except ImportError:
         _has_lgbm = False

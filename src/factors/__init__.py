@@ -1,9 +1,9 @@
-from .value import ValueFactors
+from .growth import GrowthFactors
 from .momentum import MomentumFactors
 from .quality import QualityFactors
-from .growth import GrowthFactors
-from .risk import RiskFactors
 from .registry import FactorRegistry
+from .risk import RiskFactors
+from .value import ValueFactors
 
 __all__ = [
     "ValueFactors",

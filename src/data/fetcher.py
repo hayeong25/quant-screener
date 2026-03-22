@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import time
 import logging
+import time
 
 import pandas as pd
-import yfinance as yf
 import yaml
+import yfinance as yf
 
 logger = logging.getLogger(__name__)
 

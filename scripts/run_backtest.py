@@ -70,7 +70,12 @@ def main():
     start = time.time()
 
     # 1. 유니버스 수집
-    from scripts.run_screener import fetch_universe, fetch_fundamentals, fetch_prices, calculate_factors
+    from scripts.run_screener import (
+        calculate_factors,
+        fetch_fundamentals,
+        fetch_prices,
+        fetch_universe,
+    )
 
     logger.info("=" * 70)
     logger.info("  WALK-FORWARD BACKTEST")
@@ -126,7 +131,7 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
     today = pd.Timestamp.now().strftime("%Y%m%d")
 
-    from src.utils import atomic_json_write, atomic_csv_write
+    from src.utils import atomic_csv_write, atomic_json_write
     atomic_csv_write(output_dir / f"returns_{today}.csv", result.portfolio_returns)
     atomic_csv_write(output_dir / f"periods_{today}.csv", result.period_returns, index=False)
     atomic_csv_write(output_dir / f"trades_{today}.csv", result.trades, index=False)

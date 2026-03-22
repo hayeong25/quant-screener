@@ -31,17 +31,24 @@ if sys.platform == "win32":
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
 import yaml
+import yfinance as yf
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from src.factors.registry import FactorRegistry
-from src.scoring.composite import CompositeScorer
-from src.scoring.predictor import train_predictor, predict_returns, apply_prediction_filter, get_prediction_summary, ALT_FEATURE_COLS
 from src.portfolio.constructor import PortfolioConstructor
-from src.utils import atomic_json_write as _atomic_json_write, atomic_csv_write as _atomic_csv_write
+from src.scoring.composite import CompositeScorer
+from src.scoring.predictor import (
+    ALT_FEATURE_COLS,
+    apply_prediction_filter,
+    get_prediction_summary,
+    predict_returns,
+    train_predictor,
+)
+from src.utils import atomic_csv_write as _atomic_csv_write
+from src.utils import atomic_json_write as _atomic_json_write
 
 logger = logging.getLogger("auto_screener")
 
@@ -1295,7 +1302,7 @@ def _run_feedback_loop(
 
 def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") -> bool:
     """파이프라인 내부 구현 (락 획득 후 호출). 성공 시 True 반환."""
-    from scripts.run_screener import calculate_factors, apply_universe_filter
+    from scripts.run_screener import apply_universe_filter, calculate_factors
 
     start = time.time()
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")

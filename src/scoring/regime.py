@@ -12,7 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from .moving_averages import safe_ma_value, detect_ma_crossover
+from .moving_averages import detect_ma_crossover, safe_ma_value
 
 logger = logging.getLogger(__name__)
 

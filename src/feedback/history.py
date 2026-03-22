@@ -10,8 +10,8 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from src.scoring.timing import compute_timing_score, classify_buy_style, compute_adx
 from src.scoring.holdings import recommend_qty
+from src.scoring.timing import classify_buy_style, compute_adx, compute_timing_score
 from src.utils import atomic_csv_write, safe_float
 
 logger = logging.getLogger(__name__)

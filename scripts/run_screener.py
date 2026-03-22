@@ -22,17 +22,17 @@ if sys.platform == "win32":
 
 import numpy as np
 import pandas as pd
-import yfinance as yf
 import yaml
+import yfinance as yf
 
 # 프로젝트 루트를 Python 경로에 추가
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.factors.value import ValueFactors
 from src.factors.registry import FactorRegistry
-from src.scoring.composite import CompositeScorer
+from src.factors.value import ValueFactors
 from src.portfolio.constructor import PortfolioConstructor
+from src.scoring.composite import CompositeScorer
 
 logger = logging.getLogger(__name__)
 

@@ -138,6 +138,7 @@ def fetch_korean_universe(
 def _fetch_naver_investor_flow(code: str, days: int = 20) -> dict | None:
     """네이버 금융에서 개별 종목의 외국인/기관 순매매량(주)을 수집한다."""
     import re
+
     import requests
     from bs4 import BeautifulSoup
 

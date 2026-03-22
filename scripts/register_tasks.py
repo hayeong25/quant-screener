@@ -15,6 +15,7 @@ SCRIPTS_DIR = PROJECT_ROOT / "scripts"
 
 # Python 실행 경로 (현재 인터프리터 자동 감지)
 import sys
+
 PYTHON = Path(sys.executable)
 AUTO_SCREENER = PROJECT_ROOT / "scripts" / "auto_screener.py"
 

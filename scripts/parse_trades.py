@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import os
-import pypdf
 import re
-import pandas as pd
 from collections import defaultdict
 from pathlib import Path
+
+import pandas as pd
+import pypdf
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_DIR = PROJECT_ROOT / "output"
@@ -402,7 +403,7 @@ def main():
         },
     }
 
-    from src.utils import atomic_json_write, atomic_csv_write
+    from src.utils import atomic_csv_write, atomic_json_write
     atomic_json_write(OUTPUT_DIR / "trade_analysis.json", result)
 
     # CSV for all trades

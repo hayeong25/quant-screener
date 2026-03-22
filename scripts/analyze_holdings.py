@@ -2,17 +2,20 @@
 from __future__ import annotations
 
 import sys
+
 if sys.stdout is not None:
     sys.stdout.reconfigure(encoding="utf-8")
 if sys.stderr is not None:
     sys.stderr.reconfigure(encoding="utf-8")
-import pandas as pd
-import numpy as np
-import yfinance as yf
 import logging
-import yaml
-from pathlib import Path
 import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import yaml
+import yfinance as yf
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from src.utils import DEFAULT_FX_RATE_KRW
 
@@ -43,9 +46,9 @@ if not holdings:
 
 def _fetch_naver_fx():
     """네이버 금융 매매기준율 스크래핑."""
+    import re
     import ssl
     import urllib.request
-    import re
     try:
         ctx = ssl.create_default_context()
         req = urllib.request.Request(
@@ -91,9 +94,9 @@ print(f"환율: {fx_rate:.2f}원/$ ({_fx_source})")
 
 def _fetch_naver_stock_prices(tickers_list):
     """네이버 증권 해외주식 API에서 최신 시세를 조회한다."""
+    import json as _json
     import ssl
     import urllib.request
-    import json as _json
     result = {}
     ctx = ssl.create_default_context()
     _ssl_fallback_ctx = ssl.create_default_context()
