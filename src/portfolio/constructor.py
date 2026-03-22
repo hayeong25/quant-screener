@@ -151,6 +151,10 @@ class PortfolioConstructor:
             max_sector_weight: 섹터 최대 비중 (기본 25%)
             sector_map: 티커 -> 섹터 매핑 Series
         """
+        # 파라미터 범위 검증
+        max_position = min(max(max_position, 0.01), 1.0)
+        max_sector_weight = min(max(max_sector_weight, 0.05), 1.0)
+
         result = portfolio.copy()
         result["weight"] = result["weight"].fillna(0.0)
 
