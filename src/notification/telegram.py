@@ -463,6 +463,7 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
 
     from datetime import datetime as _dt
     for _prev_tk, _prev_data in _prev_pending_map.items():
+      try:
         # 아직 보유 중인 종목만 (매도 완료한 종목은 제외)
         if _prev_tk not in _holding_tickers:
             continue
@@ -503,6 +504,8 @@ def _fetch_holdings_combined(market: str = "US") -> tuple[list[str], list[str], 
             "prev_pnl_pct": _prev_data.get("pnl_pct", 0),
             **_fu,
         })
+      except Exception as _fu_err:
+        logger.warning("후속 분석 %s 오류 (건너뜀): %s", _prev_tk, _fu_err)
 
     # ── 현재 sell_alerts를 pending_sells로 저장 ──
     # 전량 매도 / 손절 검토 등 urgency >= 3인 시그널만 저장
@@ -630,6 +633,7 @@ def send_screening_alert(market: str = "US") -> bool:
     # '높음 이상' + '지금 매수' 타이밍만 필터 → 점수 높은 순 최대 10개
     top_buy_now = []
     for ticker, row in high_upside.iterrows():
+      try:
         if not prices.empty and ticker in prices.columns:
             ts = prices[ticker].dropna()
             timing = _buy_timing_label(ts)
@@ -662,6 +666,8 @@ def send_screening_alert(market: str = "US") -> bool:
             top_buy_now.append(display_name)
         if len(top_buy_now) >= 10:
             break
+      except Exception as _buy_err:
+        logger.debug("TOP 매수 후보 %s 분석 오류 (건너뜀): %s", ticker, _buy_err)
     top_filtered = top_buy_now[:10]
 
     # ── 메시지 구성 ──
