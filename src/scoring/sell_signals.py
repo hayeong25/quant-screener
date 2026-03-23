@@ -530,8 +530,7 @@ def compute_sell_signals(
         else:
             _est_days = 45  # 급락 → 6주 내
 
-        from datetime import datetime as _dt
-        from datetime import timedelta as _td
+        from datetime import datetime as _dt, timedelta as _td
         _rebound_date = (_dt.now() + _td(days=_est_days)).strftime("%m/%d")
 
     # urgency 상한 클램프: 개별 시그널 누적 과다 방지 (action 판정에는 5가 최고 임계값)
@@ -617,8 +616,7 @@ def analyze_followup_sell(
             "rebound_target_date": str,  # 반등 후 매도인 경우 예상 매도 시점
         }
     """
-    from datetime import datetime as _dt
-    from datetime import timedelta as _td
+    from datetime import datetime as _dt, timedelta as _td
 
     cfg = {**DEFAULT_CONFIG, **(config or {})}
     for k, v in DEFAULT_CONFIG.items():
