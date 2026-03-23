@@ -54,3 +54,6 @@ line-length = 100
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+norecursedirs = [".git", ".pytest_cache", ".ruff_cache", "output", "notebooks"]
+addopts = ["-ra", "--strict-markers", "--tb=short"]
+filterwarnings = ["ignore::UserWarning:_hypothesis_pytestplugin"]
