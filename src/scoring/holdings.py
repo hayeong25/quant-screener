@@ -1,6 +1,6 @@
 """보유 종목 평가 — 섹터 상대 펀더멘탈 + 기술적 + PnL 통합 모듈.
 
-telegram, dashboard 모두 이 모듈을 단일 진입점으로 사용한다.
+dashboard 등에서 이 모듈을 단일 진입점으로 사용한다.
 """
 
 from __future__ import annotations

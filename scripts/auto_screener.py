@@ -1059,12 +1059,8 @@ def run_pipeline(
             time.sleep(delay)
         else:
             logger.error("[%s] 파이프라인 %d회 시도 모두 실패", market, max_retries)
-            try:
-                from src.notification.telegram import send_error_alert
-                _err_detail = f"\n마지막 오류: {_last_error}" if _last_error else ""
-                send_error_alert(market, f"파이프라인 {max_retries}회 연속 실패. 수동 확인 필요.{_err_detail}")
-            except Exception as te:
-                logger.warning("텔레그램 에러 알림 전송 실패: %s", te)
+            _err_detail = f" 마지막 오류: {_last_error}" if _last_error else ""
+            logger.error("[%s] 파이프라인 %s회 연속 실패. 수동 확인 필요.%s", market, max_retries, _err_detail)
 
     return False
 
@@ -1212,12 +1208,6 @@ def _validate_and_save_results(
         logger.error("포트폴리오 결과가 비어있습니다! "
                      "(필터 통과 종목 0개 — 시장 폭락 또는 데이터 부재 확인 필요)")
         logger.warning("기존 결과 보호를 위해 파일 저장을 건너뜁니다.")
-        # 긴급 알림: 빈 포트폴리오는 보유 종목 손절이 작동하지 않을 수 있음
-        try:
-            from src.notification.telegram import send_error_alert
-            send_error_alert(market, "포트폴리오 0종목! 필터 전체 실패. 보유 종목 수동 점검 필요.")
-        except Exception as _alert_err:
-            logger.debug("빈 포트폴리오 긴급 알림 실패: %s", _alert_err)
         return False
 
     # 결과 품질 검증
@@ -1295,16 +1285,6 @@ def _run_feedback_loop(
         maybe_optimize_weights(output_dir=output_dir, config_dir=config_dir, market=market)
     except Exception as e:
         logger.warning("[%s] 가중치 자동 조정 오류 (무시): %s", market, e)
-
-    # 텔레그램 알림 전송
-    try:
-        from src.notification.telegram import send_screening_alert
-        if send_screening_alert(market=market):
-            logger.info("텔레그램 알림 전송 완료 [%s]", market)
-        else:
-            logger.warning("텔레그램 알림 전송 실패 또는 미설정")
-    except Exception as e:
-        logger.warning("텔레그램 알림 오류 (무시): %s", e)
 
 
 def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") -> bool:

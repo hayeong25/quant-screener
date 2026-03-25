@@ -14,10 +14,10 @@ import numpy as np
 import pytest
 
 
-# ── 1) telegram.py R128: 레짐 meta JSON → sell_cfg 통합 ──────────────
+# ── 1) 레짐 meta JSON → sell_cfg 통합 ──────────────
 
 class TestRegimeStopLossIntegration:
-    """telegram.py의 레짐 기반 손절 기준 로드 로직 검증."""
+    """레짐 기반 손절 기준 로드 로직 검증."""
 
     def _make_meta_json(self, tmp_dir: Path, market: str, adjustments: dict) -> Path:
         meta_path = tmp_dir / f"meta_{market}.json"
@@ -37,7 +37,7 @@ class TestRegimeStopLossIntegration:
         output_dir.mkdir()
         self._make_meta_json(output_dir, "US", {"stop_loss_pct": -8.0})
 
-        # 로직 재현 (telegram.py 312-333)
+        # 로직 재현 (레짐 stop_loss 오버라이드)
         import yaml
         sell_cfg = None
         if settings.exists():

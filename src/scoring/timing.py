@@ -1,6 +1,6 @@
 """매수 타이밍 분석 — RSI·MACD·볼린저밴드·MA20·추세 기반 통합 모듈.
 
-telegram, dashboard, history 모두 이 모듈을 단일 진입점으로 사용한다.
+dashboard, history 모두 이 모듈을 단일 진입점으로 사용한다.
 """
 
 from __future__ import annotations

@@ -884,7 +884,7 @@ class TestCompositeToConstructorNaN:
 
 
 class TestSellSignalHTMLSafety:
-    """sell_signals + telegram: 특수문자 티커의 HTML 안전성 검증."""
+    """sell_signals: 특수문자 티커의 HTML 안전성 검증."""
 
     def test_kr_ticker_dot_ks_html_escape(self):
         """006400.KS 같은 KR 티커가 html.escape로 안전하게 처리."""
@@ -917,7 +917,7 @@ class TestSellSignalHTMLSafety:
         assert isinstance(summary, str)
         assert "전량 매도" in summary
 
-    def test_telegram_html_escape_in_sell_alert_format(self):
+    def test_html_escape_in_sell_alert_format(self):
         """매도 알림 메시지에서 특수문자 티커/사유가 HTML 이스케이프."""
         import html as html_mod
         sa = {

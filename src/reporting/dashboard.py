@@ -552,7 +552,7 @@ for ticker in top30_tickers:
         for _fk in ("score_quality", "score_value", "score_momentum", "score_growth", "score_risk"):
             if ticker in screening.index and _fk in screening.columns:
                 _fv = screening.loc[ticker, _fk]
-                if pd.notna(_fv):  # NaN 전파 방지 (telegram.py와 동일 패턴)
+                if pd.notna(_fv):  # NaN 전파 방지
                     _factor_scores[_fk] = float(_fv)
         buy_style, buy_style_reason = classify_buy_style(ts, _factor_scores)
 
