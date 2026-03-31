@@ -1286,6 +1286,110 @@ def _run_feedback_loop(
     except Exception as e:
         logger.warning("[%s] 가중치 자동 조정 오류 (무시): %s", market, e)
 
+    # 매도 시그널 생성 (보유 종목 분석)
+    try:
+        _generate_sell_signals(
+            screening=screening, factor_df=factor_df, trend=trend,
+            close=close, output_dir=output_dir, config_dir=config_dir,
+            market=market, regime=regime,
+        )
+    except Exception as e:
+        logger.warning("[%s] 매도 시그널 생성 오류 (무시): %s", market, e)
+
+
+def _generate_sell_signals(
+    screening: pd.DataFrame,
+    factor_df: pd.DataFrame,
+    trend: pd.DataFrame,
+    close: pd.DataFrame,
+    output_dir: Path,
+    config_dir: str,
+    market: str,
+    regime: str = "",
+) -> None:
+    """보유 종목에 대한 매도 시그널을 생성하여 pending_sells_{market}.json에 저장한다."""
+    import json
+    import yaml
+    from src.scoring.sell_signals import compute_sell_signals
+
+    holdings_path = Path(config_dir) / "my_holdings.yaml"
+    if not holdings_path.exists():
+        return
+
+    with open(holdings_path, encoding="utf-8") as f:
+        hcfg = yaml.safe_load(f) or {}
+
+    key = "holdings_kr" if market == "KR" else "holdings"
+    holdings = hcfg.get(key) or []
+    if not holdings:
+        # 보유 종목 없으면 빈 파일 저장
+        _atomic_json_write(output_dir / f"pending_sells_{market}.json", [])
+        logger.info("[%s] 보유 종목 없음 — 매도 시그널 스킵", market)
+        return
+
+    screening_tickers = list(screening.index) if screening is not None else []
+    sell_signals: list[dict] = []
+
+    for h in holdings:
+        ticker = h.get("ticker", "")
+        if not ticker:
+            continue
+
+        # 가격 시계열
+        if ticker not in close.columns:
+            logger.debug("[%s] %s: 가격 데이터 없음, 스킵", market, ticker)
+            continue
+        ts = close[ticker].dropna()
+        if len(ts) < 5:
+            continue
+
+        cost_price = h.get("buy_usd", 0)
+        buy_date = h.get("buy_date", "")
+        if buy_date:
+            hold_days = (pd.Timestamp.now() - pd.Timestamp(buy_date)).days
+        else:
+            hold_days = 90
+
+        # 건전성 체크리스트 데이터 구성
+        checklist: dict = {"ticker": ticker, "screening_tickers": screening_tickers}
+        if factor_df is not None and ticker in factor_df.index:
+            row = factor_df.loc[ticker]
+            if "eps_growth_yoy" in row and pd.notna(row.get("eps_growth_yoy")):
+                checklist["eps_growth_yoy"] = float(row["eps_growth_yoy"])
+            if "above_ma200" in row and pd.notna(row.get("above_ma200")):
+                checklist["above_ma200"] = bool(row["above_ma200"])
+        if trend is not None and ticker in trend.index:
+            trow = trend.loc[ticker]
+            if "above_ma200" not in checklist and "above_ma200" in trow and pd.notna(trow.get("above_ma200")):
+                checklist["above_ma200"] = bool(trow["above_ma200"])
+
+        sig = compute_sell_signals(
+            ts, cost_price, hold_days=hold_days,
+            checklist_data=checklist, regime=regime,
+        )
+
+        current_price = float(ts.iloc[-1])
+        pnl_pct = ((current_price / cost_price) - 1) * 100 if cost_price > 0 else 0.0
+
+        logger.info("[%s] 매도 시그널 %s: urgency=%d, pnl=%+.1f%%, %s",
+                     market, ticker, sig.urgency, pnl_pct, sig.action)
+
+        if sig.urgency > 0:
+            sell_signals.append({
+                "ticker": ticker,
+                "name": h.get("name", ticker),
+                "action": sig.action,
+                "urgency": sig.urgency,
+                "pnl_pct": round(pnl_pct, 2),
+                "sell_pct": sig.sell_pct,
+                "reasons": sig.reasons,
+                "date": pd.Timestamp.now().strftime("%Y-%m-%d"),
+            })
+
+    sell_signals.sort(key=lambda x: x["urgency"], reverse=True)
+    _atomic_json_write(output_dir / f"pending_sells_{market}.json", sell_signals)
+    logger.info("[%s] 매도 시그널 갱신 완료: %d건", market, len(sell_signals))
+
 
 def _run_pipeline_inner(config_dir: str, top_n: int = 30, market: str = "US") -> bool:
     """파이프라인 내부 구현 (락 획득 후 호출). 성공 시 True 반환."""
