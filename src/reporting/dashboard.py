@@ -416,7 +416,7 @@ st.markdown("""
     .block-container { padding-top: 1rem; }
     header[data-testid="stHeader"] { display: none; }
     /* 라디오 탭과 캡션 사이 여백 축소 */
-    div[data-testid="stRadio"] { margin-bottom: -2.5rem; }
+    div[data-testid="stRadio"] { margin-bottom: -0.5rem; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -822,7 +822,6 @@ st.markdown("---")
 
 # ── 매도 시그널 (보유 종목) ──
 if my_holdings:
-    st.markdown("---")
     st.subheader("매도 시그널")
     try:
         # 보유 종목 섹션에서 이미 로드된 설정 재사용 (중복 파일 I/O 제거)
