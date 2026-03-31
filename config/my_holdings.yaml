@@ -1,4 +1,4 @@
-# 내 보유 종목 (2026-03-14 기준)
+# 내 보유 종목 (2026-03-25 기준)
 # ticker: 티커 심볼 (yfinance 기준)
 # shares: 보유 수량
 # cost_krw: 투자 원금 (원화, USD × 매수 시 환율)
@@ -11,209 +11,83 @@ fx_source: "naver"
 price_source: "naver_yf"
 
 holdings:
-  - ticker: "DVN"
-    name: "데번 에너지"
-    shares: 1.0
-    cost_krw: 66580
-    buy_usd: 45.95
-
   - ticker: "MCY"
     name: "머큐리 제너럴"
     shares: 3.0
-    cost_krw: 382305
-    buy_date: "2026-02-19"
+    cost_krw: 381288
     buy_usd: 88.04
-
-  - ticker: "MRK"
-    name: "머크"
-    shares: 0.115135
-    cost_krw: 19989
-    buy_date: "2026-02-06"
-    buy_usd: 117.07
 
   - ticker: "MNST"
     name: "몬스터 베버리지"
     shares: 3.0
-    cost_krw: 336854
+    cost_krw: 339911
     buy_usd: 77.08
-
-  - ticker: "BG"
-    name: "번지 글로벌"
-    shares: 1.0
-    cost_krw: 182415
-    buy_usd: 125.91
 
   - ticker: "GOOGL"
     name: "알파벳 A"
-    shares: 0.401360
-    cost_krw: 181523
-    buy_date: "2025-12-01"
+    shares: 0.40136
+    cost_krw: 182777
     buy_usd: 311.80
-
-  - ticker: "GOOG"
-    name: "알파벳 C"
-    shares: 0.401219
-    cost_krw: 181463
-    buy_date: "2025-12-01"
-    buy_usd: 311.81
 
   - ticker: "AAPL"
     name: "애플"
-    shares: 8.892507
-    cost_krw: 3249865
-    buy_date: "2025-12-01"
+    shares: 9.024234
+    cost_krw: 3297265
     buy_usd: 251.95
-
-  - ticker: "APD"
-    name: "에어 프로덕츠 앤 케이컬스"
-    shares: 1.0
-    cost_krw: 421454
-    buy_usd: 290.85
-
-  - ticker: "WTS"
-    name: "와츠 워터 테크놀로지스"
-    shares: 1.0
-    cost_krw: 442523
-    buy_usd: 301.59
-
-  - ticker: "WWD"
-    name: "우드워드"
-    shares: 1.0
-    cost_krw: 544289
-    buy_usd: 379.19
-
-  - ticker: "INTC"
-    name: "인텔"
-    shares: 1.0
-    cost_krw: 66956
-    buy_usd: 46.21
-
-  - ticker: "GD"
-    name: "제너럴 다이내믹스"
-    shares: 2.0
-    cost_krw: 999380
-    buy_date: "2026-02-19"
-    buy_usd: 346.19
-
-  - ticker: "CTRE"
-    name: "케어트러스트 리츠"
-    shares: 1.0
-    cost_krw: 57642
-    buy_usd: 39.36
-
-  - ticker: "COP"
-    name: "코노코필립스"
-    shares: 1.0
-    cost_krw: 174450
-    buy_usd: 120.38
-
-  - ticker: "CDC"
-    name: "빅토리셰어즈 모닝스타 배당주 ETF"
-    shares: 0.09306
-    cost_krw: 9625
-    buy_usd: 71.45
-
-  - ticker: "DGRO"
-    name: "아이셰어즈 배당성장주 ETF"
-    shares: 0.093002
-    cost_krw: 9596
-    buy_usd: 71.28
 
   - ticker: "DGRW"
     name: "위즈덤트리 퀄리티 배당 성장 ETF"
-    shares: 0.073538
-    cost_krw: 9625
-    buy_usd: 90.42
+    shares: 0.445228
+    cost_krw: 59307
+    buy_usd: 89.48
 
   - ticker: "DIVO"
     name: "앰플리파이 배당 수익 ETF"
-    shares: 0.145271
-    cost_krw: 9596
-    buy_usd: 45.63
+    shares: 0.879315
+    cost_krw: 59567
+    buy_usd: 45.28
+
+  - ticker: "HDV"
+    name: "아이셰어즈 지속 가능 고배당 ETF"
+    shares: 0.246439
+    cost_krw: 49062
+    buy_usd: 134.71
 
   - ticker: "JEPI"
     name: "JP모건 커버드콜 옵션 ETF"
-    shares: 0.114966
-    cost_krw: 9596
-    buy_usd: 57.66
+    shares: 0.69427
+    cost_krw: 59565
+    buy_usd: 57.35
 
   - ticker: "JEPQ"
-    name: "JP모건 나스닥 프리미엄 인텀 ETF"
-    shares: 0.115873
-    cost_krw: 9625
-    buy_usd: 57.38
-
-  - ticker: "MGM"
-    name: "MGM 리조트 인터내셔널"
-    shares: 1.0
-    cost_krw: 53122
-    buy_usd: 36.66
+    name: "JP모건 나스닥 프리미엄 인컴 ETF"
+    shares: 0.697542
+    cost_krw: 58833
+    buy_usd: 57.11
 
   - ticker: "QQQ"
     name: "인베스코 QQQ ETF"
     shares: 1.039343
-    cost_krw: 927321
-    buy_date: "2025-12-01"
+    cost_krw: 942016
     buy_usd: 615.25
 
-  - ticker: "QYLD"
-    name: "글로벌엑스 나스닥100 커버드콜 ETF"
-    shares: 0.376373
-    cost_krw: 9625
-    buy_usd: 17.66
+  - ticker: "SCHD"
+    name: "슈왑 미국 배당주 ETF"
+    shares: 1.077428
+    cost_krw: 49672
+    buy_usd: 30.81
 
-  - ticker: "RDVY"
-    name: "퍼스트트러스트 배당성장주 ETF"
-    shares: 0.096183
-    cost_krw: 9625
-    buy_usd: 69.13
-
-  - ticker: "RTX"
-    name: "RTX"
-    shares: 1.0
-    cost_krw: 285429
-    buy_date: "2026-02-19"
-    buy_usd: 197.94
-
-  - ticker: "SDY"
-    name: "SPDR 배당증가기업 ETF"
-    shares: 0.044298
-    cost_krw: 9596
-    buy_usd: 149.66
-
-  - ticker: "SPHD"
-    name: "인베스코 고배당 저변동 ETF"
-    shares: 0.131839
-    cost_krw: 9596
-    buy_usd: 50.28
-
-  - ticker: "SPYD"
-    name: "SPDR S&P500 고배당 ETF"
-    shares: 0.143262
-    cost_krw: 9596
-    buy_usd: 46.27
+  - ticker: "VIG"
+    name: "뱅가드 미국 배당성장주 ETF"
+    shares: 0.152522
+    cost_krw: 49171
+    buy_usd: 218.67
 
   - ticker: "VOO"
     name: "뱅가드 S&P500 ETF"
     shares: 2.0
-    cost_krw: 1802734
+    cost_krw: 1826742
     buy_usd: 621.92
 
-  - ticker: "VYM"
-    name: "뱅가드 미국 고배당주 ETF"
-    shares: 0.044186
-    cost_krw: 9596
-    buy_usd: 150.04
-
-  - ticker: "XYLD"
-    name: "글로벌엑스 S&P500 커버드콜 ETF"
-    shares: 0.164399
-    cost_krw: 9596
-    buy_usd: 40.32
-
 # 한국 보유 종목
-holdings_kr:
-  - ticker: "251350.KS"
-    name: "KODEX MSCI 선진국"
-    shares: 1.0
-    cost_krw: 36530
+holdings_kr: []
